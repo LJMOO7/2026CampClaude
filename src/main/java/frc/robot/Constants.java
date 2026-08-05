@@ -4,6 +4,7 @@
 
 package frc.robot;
 
+import edu.wpi.first.cscore.VideoCamera.WhiteBalance;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
 import swervelib.math.Matter;
@@ -48,12 +49,26 @@ public final class Constants
     public static final double RIGHT_X_DEADBAND = 0.1;
     public static final double TURN_CONSTANT    = 6;
   }
-  public static class ShooterConstants {
-     public static final int kShooterMotorPort = 5;
-     public static final double kShooterKp = 0;
-     public static final double kShooterKi = 0;
-     public static final double kShooterKd = 0;
-     public static final double kShooterKv = 0;
-     
-  }
+public class Waterwheel {
+    public static final int motorCanId = 5; 
+    public static final double kArmKp = 0.01;
+    public static final double kArmKi = 0;
+    public static final double kArmKd =  0.005;
+    public static final double kArmEncoderGearing = 144.0; 
+    public static final double kArmKs = 0;
+    public static final double kArmCos = 0;
+    public static final double kArmKv = 0.0;
+    public static final double kArmMaxSpeed = 10;
+    public static final double kArmMaxAcceleration = 15;
+    public static final double kArmMaxError = Units.degreesToRotations(1);
+    public static final double kDefaultArmKp = 50.0;
+    public static final double kArmMass = 8.0; // Kilograms
+    public static final double kArmLength = Units.inchesToMeters(30);
+    public static final double kMinAngleRads = Units.degreesToRadians(-15);
+    public static final double kMaxAngleRads = Units.degreesToRadians(100);
+    public static final double kArmReduction = 64.0;
+    public static final double kArmEncoderDistPerPulse = 2.0 * Math.PI / 4096;
+     public static final String kArmPKey = "ArmP";
+    public static final double kIncrement = 1.0/6.0; 
+}
 }
