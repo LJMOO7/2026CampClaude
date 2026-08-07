@@ -38,7 +38,7 @@ import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkMax;
 
 public class TurnWaterWheel extends SubsystemBase {
-  private SparkMax spark1 = new SparkMax(52, MotorType.kBrushless);
+  private SparkMax spark1 = new SparkMax(Constants.Waterwheel.motorCanId, MotorType.kBrushless);
   private final RelativeEncoder m_encoder = spark1.getEncoder();
 
   SparkMaxConfig spark1Config = new SparkMaxConfig();
