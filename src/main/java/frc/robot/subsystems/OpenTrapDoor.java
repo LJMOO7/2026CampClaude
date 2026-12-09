@@ -16,6 +16,7 @@ import static edu.wpi.first.units.Units.Volts;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 
 import edu.wpi.first.math.controller.ElevatorFeedforward;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
@@ -71,12 +72,20 @@ public class OpenTrapDoor extends SubsystemBase {
 
   private final AbsoluteEncoder m_encoder = spark2.getAbsoluteEncoder();
 
+  // Last position the trapdoor was told to go to, shown on the dashboard.
+  private double m_setpoint = Constants.TrapDoor.kClosedPosition;
+
   @Override
   public void periodic() {
     // This method will be called once per scheduler run
+    // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
+    SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint == Constants.TrapDoor.kOpenPosition);
+    SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
+    SmartDashboard.putNumber("TrapDoor/Position", m_encoder.getPosition());
   }
 
   public void reachSetpoint(double setPoint) {
+    m_setpoint = setPoint;
     // setPoint += armUpPositionLimit;
     // System.out.print("Setting arm position: ");
     // System.out.println(setPoint);

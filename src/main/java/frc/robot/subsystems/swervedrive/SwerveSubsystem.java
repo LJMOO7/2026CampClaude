@@ -22,9 +22,12 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.math.kinematics.SwerveModuleState;
 import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.trajectory.Trajectory;
 import edu.wpi.first.math.util.Units;
+import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -159,6 +162,12 @@ public class SwerveSubsystem extends SubsystemBase {
     vision = new Vision(swerveDrive::getPose, swerveDrive.field);
   }
 
+  // Robot pose in WPILib's typed Pose2d format, for AdvantageScope.
+  // The Field2d pose (SmartDashboard/Field/Robot) stores the heading in degrees,
+  // which AdvantageScope reads as radians, so the robot looks like it spins about 57x too fast.
+  private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
+      .getStructTopic("/Robot/Pose", Pose2d.struct).publish();
+
   @Override
   public void periodic() {
     // When vision is enabled we must manually update odometry in SwerveDrive
@@ -166,6 +175,7 @@ public class SwerveSubsystem extends SubsystemBase {
       swerveDrive.updateOdometry();
       vision.updatePoseEstimation(swerveDrive);
     }
+    posePublisher.set(getPose());
   }
 
   @Override
@@ -711,6 +721,24 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void lock() {
     swerveDrive.lockPose();
+  }
+
+  /**
+   * Point all wheels straight ahead at zero speed. Used when the X lock is released:
+   * with no stick input, YAGSL keeps each wheel at its last angle, so without this
+   * the wheels would stay in the X and the robot would look like it was still locked.
+   */
+  public void straightenWheels() {
+    int count = swerveDrive.getModules().length;
+    // With zero speed requested, WPILib's swerve math returns the last saved wheel
+    // headings (the X from lockPose), so reset those too.
+    Rotation2d[] headings = new Rotation2d[count];
+    Arrays.fill(headings, Rotation2d.kZero);
+    swerveDrive.kinematics.resetHeadings(headings);
+    // force = true: YAGSL normally ignores angle changes at zero speed (anti-jitter).
+    for (var module : swerveDrive.getModules()) {
+      module.setDesiredState(new SwerveModuleState(0, Rotation2d.kZero), false, true);
+    }
   }
 
   /**

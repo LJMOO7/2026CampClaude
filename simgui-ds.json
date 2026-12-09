@@ -1,9 +1,4 @@
 {
-  "System Joysticks": {
-    "window": {
-      "enabled": false
-    }
-  },
   "keyboardJoysticks": [
     {
       "axisConfig": [
@@ -93,5 +88,13 @@
       "buttonCount": 0,
       "povCount": 0
     }
-  ]
+  ],
+  "robotJoysticks": [
+    {},
+    {
+      "guid": "Keyboard0"
+    }
+  ],
+  "zeroDisconnectedJoysticks": false,
+  "disable": true
 }

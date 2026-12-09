@@ -14,13 +14,14 @@ import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.Constants.OperatorConstants;
 import frc.robot.subsystems.OpenTrapDoor;
-import frc.robot.subsystems.TurnWaterWheel;
 import frc.robot.subsystems.swervedrive.SwerveSubsystem;
 
 import java.io.File;
@@ -43,17 +44,44 @@ public class RobotContainer {
   private final SwerveSubsystem drivebase = new SwerveSubsystem(new File(Filesystem.getDeployDirectory(),
       "swerve/neo"));
 
-  private final TurnWaterWheel TurnWaterWheel = new TurnWaterWheel();
   private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
 
   /**
    * Converts driver input into a field-relative ChassisSpeeds that is controlled
    * by angular velocity.
    */
+  // Whether the operator controller does anything (driving and trapdoor).
+  // Toggled by the driver's D-pad up.
+  private boolean operatorEnabled = true;
+
+  /**
+   * Chooses which controller's sticks drive the robot. The driver always has
+   * priority: the operator only drives while the operator is enabled and
+   * the driver's sticks are centered.
+   */
+  private CommandXboxController activeDriveController() {
+    return (operatorEnabled && !driverIsDriving()) ? opXbox : driverXbox;
+  }
+
+  /** True while the driver's sticks are outside the deadband (drive or turn). */
+  private boolean driverIsDriving() {
+    return Math.abs(driverXbox.getLeftX()) >= OperatorConstants.DEADBAND
+        || Math.abs(driverXbox.getLeftY()) >= OperatorConstants.DEADBAND
+        || Math.abs(driverXbox.getRightX()) >= OperatorConstants.DEADBAND;
+  }
+
+  /**
+   * Dashboard: Operator/Overridden is true while the operator is enabled but the
+   * driver is using their sticks, so the operator's sticks are being ignored.
+   */
+  private void updateOperatorStatus() {
+    SmartDashboard.putBoolean("Operator/Overridden", operatorEnabled && driverIsDriving());
+  }
+
   SwerveInputStream driveAngularVelocity = SwerveInputStream.of(drivebase.getSwerveDrive(),
-      () -> driverXbox.getLeftY() * -1,
-      () -> driverXbox.getLeftX() * -1)
-      .withControllerRotationAxis(() -> driverXbox.getRightX() * -1)
+      () -> activeDriveController().getLeftY() * -1,
+      () -> activeDriveController().getLeftX() * -1)
+      .withControllerRotationAxis(() -> activeDriveController().getRightX() * -1)
       .deadband(OperatorConstants.DEADBAND)
       .scaleTranslation(0.8)
       .allianceRelativeControl(true);
@@ -111,6 +139,12 @@ public class RobotContainer {
   public RobotContainer() {
     // Configure the trigger bindings
     configureBindings();
+    SmartDashboard.putBoolean("Drive/Locked", false);
+    SmartDashboard.putBoolean("Drive/Slow", false);
+    SmartDashboard.putBoolean("Operator/Enabled", operatorEnabled);
+    // Update Operator/Overridden every loop, even while disabled. Bound to the
+    // scheduler's button loop (not a command), so Robot's cancelAll() can't stop it.
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateOperatorStatus);
     DriverStation.silenceJoystickConnectionWarning(true);
     NamedCommands.registerCommand("test", Commands.print("I EXIST"));
   }
@@ -145,7 +179,7 @@ public class RobotContainer {
         driveDirectAngleKeyboard);
 
     if (RobotBase.isSimulation()) {
-      drivebase.setDefaultCommand(driveFieldOrientedDirectAngleKeyboard);
+      drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity); // TEMP: revert to driveFieldOrientedDirectAngleKeyboard after testing
     } else {
       drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity);
     }
@@ -166,8 +200,12 @@ public class RobotContainer {
                   Units.degreesToRadians(180))));
       driverXbox.start().onTrue(Commands.runOnce(() -> drivebase.resetOdometry(new Pose2d(3, 3, new Rotation2d()))));
       driverXbox.button(1).whileTrue(drivebase.sysIdDriveMotorCommand());
-      driverXbox.button(2).whileTrue(Commands.runEnd(() -> driveDirectAngleKeyboard.driveToPoseEnabled(true),
-          () -> driveDirectAngleKeyboard.driveToPoseEnabled(false)));
+      // X: pretend a camera saw the robot at (3, 3) facing 65 degrees. Sim only,
+      // since on the real robot it would throw off the robot's position.
+      driverXbox.x().onTrue(Commands.runOnce(drivebase::addFakeVisionReading));
+      // Disabled: B (button 2) is the defense lock toggle.
+      // driverXbox.button(2).whileTrue(Commands.runEnd(() -> driveDirectAngleKeyboard.driveToPoseEnabled(true),
+      //     () -> driveDirectAngleKeyboard.driveToPoseEnabled(false)));
 
       // driverXbox.b().whileTrue(
       // drivebase.driveToPose(
@@ -194,21 +232,40 @@ public class RobotContainer {
               drivebase.setFastSpeed();
               driveState = 0;
             }
+            SmartDashboard.putBoolean("Drive/Slow", driveState == 1);
           }));
 
-      driverXbox.leftTrigger().onTrue(OpenTrapDoor.TrapDoor(Constants.TrapDoor.kOpenPosition))
+      // Trapdoor stays open while the driver, or the operator (when enabled), holds left trigger.
+      // Turning the operator off while they hold it closes the trapdoor.
+      driverXbox.leftTrigger().or(opXbox.leftTrigger().and(() -> operatorEnabled))
+          .onTrue(OpenTrapDoor.TrapDoor(Constants.TrapDoor.kOpenPosition))
           .onFalse(OpenTrapDoor.TrapDoor(Constants.TrapDoor.kClosedPosition));
-      driverXbox.rightTrigger().onTrue(TurnWaterWheel.incrementWaterWheel());
-      driverXbox.a().onTrue((Commands.runOnce(drivebase::zeroGyro)));
-      driverXbox.x().onTrue(Commands.runOnce(drivebase::addFakeVisionReading));
+      // Zero facing away from the driver. On red alliance that is 180 degrees,
+      // so plain zeroGyro() would flip field-relative driving.
+      driverXbox.a().onTrue((Commands.runOnce(drivebase::zeroGyroWithAlliance)));
       driverXbox.start().whileTrue(Commands.none());
       driverXbox.back().whileTrue(Commands.none());
-      driverXbox.leftBumper().whileTrue(Commands.runOnce(drivebase::lock, drivebase).repeatedly());
+      // Toggle the whole operator controller on/off (driving and trapdoor).
+      driverXbox.povUp().onTrue(Commands.runOnce(() -> {
+        operatorEnabled = !operatorEnabled;
+        SmartDashboard.putBoolean("Operator/Enabled", operatorEnabled);
+      }));
+      // Defense lock (toggle): turn the wheels into an X and hold them so other robots
+      // can't push this one. Press again to unlock: the wheels straighten and the sticks
+      // drive again. While locked, this command owns the drivebase, so the sticks do nothing.
+      // Xbox B = right face button (A on a Switch controller).
+      driverXbox.b().toggleOnTrue(
+          Commands.run(drivebase::lock, drivebase)
+              .beforeStarting(() -> SmartDashboard.putBoolean("Drive/Locked", true))
+              .finallyDo(() -> {
+                drivebase.straightenWheels();
+                SmartDashboard.putBoolean("Drive/Locked", false);
+              })
+              .withName("X lock"));
       driverXbox.rightBumper().onTrue(Commands.none());
     }
-    if (true) {
-      // operator bindings
-    }
+    // Operator bindings: joystick drive (through activeDriveController) and
+    // trapdoor (left trigger, bound above together with the driver's).
   }
 
   /**

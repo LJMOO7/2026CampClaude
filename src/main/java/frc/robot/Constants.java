@@ -52,29 +52,6 @@ public final class Constants {
     public static final double TURN_CONSTANT = 6;
   }
 
-  public class Waterwheel {
-    public static final int motorCanId = 5;
-    public static final double kArmKp = 10.0;
-    public static final double kArmKi = 0;
-    public static final double kArmKd = 0.5;
-    public static final double kArmEncoderGearing = 144.0;
-    public static final double kArmKs = 0;
-    public static final double kArmCos = 0;
-    public static final double kArmKv = 0.0;
-    public static final double kArmMaxSpeed = 10;
-    public static final double kArmMaxAcceleration = 15;
-    public static final double kArmMaxError = Units.degreesToRotations(180);
-    public static final double kDefaultArmKp = 50.0;
-    public static final double kArmMass = 8.0; // Kilograms
-    public static final double kArmLength = Units.inchesToMeters(30);
-    public static final double kMinAngleRads = Units.degreesToRadians(-15);
-    public static final double kMaxAngleRads = Units.degreesToRadians(100);
-    public static final double kArmReduction = 64.0;
-    public static final double kArmEncoderDistPerPulse = 2.0 * Math.PI / 4096;
-    public static final String kArmPKey = "ArmP";
-    public static final double kIncrement = 1.0 / 6.0;
-  }
-
   public class TrapDoor {
     public static final int motorCanId = 6;
     public static final double kArmKp = 1.0;

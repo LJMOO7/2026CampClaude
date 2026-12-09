@@ -83,6 +83,8 @@ test {
 // Simulation configuration (e.g. environment variables).
 wpi.sim.addGui().defaultEnabled = true
 wpi.sim.addDriverstation()
+// WebSocket server (ws://localhost:3300/wpilibws) so Sim Controller Bridge (tools/sim-controller-bridge) can feed controllers and the keyboard into the sim. Sim only.
+wpi.sim.addWebsocketsServer().defaultEnabled = true
 
 // Setting up my Jar File. In this case, adding all libraries into the main jar ('fat jar')
 // in order to make them all available at runtime. Also adding the manifest so WPILib
