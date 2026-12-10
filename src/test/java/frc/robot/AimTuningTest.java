@@ -337,6 +337,8 @@ class AimTuningTest {
   }
 
   static double quickTol = Constants.QUICK_TURN_HOLD_DEGREES;
+  // A quick turn must end this close to the field heading (it used to stop up to 0.5 deg short).
+  static final double QUICK_LAND_DEGREES = 0.25;
   static int secondPressLoop = 5;
   static int secondPressPov = 180;
 
@@ -379,7 +381,7 @@ class AimTuningTest {
       System.out.printf("QUICK start %5.0f -> ended %8.3f (want %4.0f), turned %7.2f, most CW %.2f, within 0.5 deg to stay at %.2f s%n",
           c[0], r[0], c[1], r[1], -r[4], r[3]);
       org.junit.jupiter.api.Assertions.assertEquals(0,
-          Rotation2d.fromDegrees(r[0]).minus(Rotation2d.fromDegrees(c[1])).getDegrees(), Constants.QUICK_TURN_HOLD_DEGREES,
+          Rotation2d.fromDegrees(r[0]).minus(Rotation2d.fromDegrees(c[1])).getDegrees(), QUICK_LAND_DEGREES,
           "lands on the field heading");
       org.junit.jupiter.api.Assertions.assertTrue(r[3] > 0 && r[3] < 1.3 + Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS, "settles within 1.3 s after the double-press wait");
       org.junit.jupiter.api.Assertions.assertTrue(r[4] > -0.5, "never turns clockwise");
@@ -395,7 +397,7 @@ class AimTuningTest {
       System.out.printf("QUICK double press (2nd at %.1f s, POV %3.0f) from %5.0f -> ended %8.3f (want %4.0f), turned %7.2f, most CCW %.2f, settled at %.2f s%n",
           c[2] * 0.02, c[3], c[0], r[0], c[1], r[1], r[2], r[3]);
       org.junit.jupiter.api.Assertions.assertEquals(0,
-          Rotation2d.fromDegrees(r[0]).minus(Rotation2d.fromDegrees(c[1])).getDegrees(), Constants.QUICK_TURN_HOLD_DEGREES,
+          Rotation2d.fromDegrees(r[0]).minus(Rotation2d.fromDegrees(c[1])).getDegrees(), QUICK_LAND_DEGREES,
           "double press: clockwise");
       org.junit.jupiter.api.Assertions.assertTrue(r[2] < 0.5, "never turns counterclockwise");
     }
@@ -589,6 +591,94 @@ class AimTuningTest {
       if (blockedCount() > before) return (i + 2) * 0.02 - Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS;
     }
     return -1;
+  }
+
+  /**
+   * Pinned against something (can't move or turn) while the driver drives at {@code stick}
+   * (keyboard WASD is always full speed) and quick turns. Seconds from the start of the
+   * turn until it's detected (-1 = never).
+   */
+  static double pinnedQuickTurnWhileDriving(double stick) {
+    cancelQuickTurn();
+    double before = blockedCount();
+    Pose2d pinned = new Pose2d(8, 4, Rotation2d.fromDegrees(10));
+    drive.resetOdometry(pinned);
+    driver.setLeftY(-stick);
+    for (int i = 0; i < 10; i++) { drive.resetOdometry(pinned); step(); }
+    driver.setPOV(180); drive.resetOdometry(pinned); step(); driver.setPOV(-1);
+    double detected = -1;
+    for (int i = 0; i < 100; i++) {
+      drive.resetOdometry(pinned);
+      step();
+      if (blockedCount() > before) { detected = (i + 2) * 0.02 - Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS; break; }
+    }
+    driver.setLeftY(0);
+    for (int i = 0; i < 25; i++) step();
+    return detected;
+  }
+
+  /** Auto aim pinned while driving at {@code stick}: seconds until detected (-1 = never). */
+  static double pinnedAimWhileDriving(double stick) {
+    cancelQuickTurn();
+    double before = blockedCount();
+    Pose2d zone = new Pose2d(2.0, 0.8, Rotation2d.fromDegrees(-90)); // blue zone, facing away from the hub
+    drive.resetOdometry(zone);
+    driver.setLeftX(-stick);
+    for (int i = 0; i < 10; i++) { drive.resetOdometry(zone); step(); }
+    driver.setRightTriggerAxis(1);
+    double detected = -1;
+    for (int i = 0; i < 100; i++) {
+      drive.resetOdometry(zone);
+      step();
+      if (blockedCount() > before) { detected = (i + 1) * 0.02; break; }
+    }
+    driver.setRightTriggerAxis(0); driver.setLeftX(0);
+    for (int i = 0; i < 25; i++) step();
+    return detected;
+  }
+
+  /** Quick turns while driving flat out with nothing in the way: false alarms. */
+  static double quickTurnsWhileDriving(double stick) {
+    double before = blockedCount();
+    for (double[] c : new double[][] {{10, 0}, {80, 0}, {10, 1}, {-100, 1}}) {
+      cancelQuickTurn();
+      // Sideways across the blue alliance zone, where nothing is in the way (the middle of
+      // the field has the hub).
+      drive.resetOdometry(new Pose2d(2, 0.9, Rotation2d.fromDegrees(c[0])));
+      for (int i = 0; i < 10; i++) step();
+      driver.setLeftX(-stick); // field +y
+      for (int i = 0; i < 60; i++) {
+        driver.setPOV(i == 0 || (c[1] == 1 && i == 5) ? 180 : -1);
+        step();
+        if (Math.abs(drive.getSwerveDrive().getRobotVelocity().vxMetersPerSecond) < 0.05 && i > 30
+            && Math.hypot(drive.getFieldVelocity().vxMetersPerSecond, drive.getFieldVelocity().vyMetersPerSecond) < 0.2)
+          System.out.println("BLOCK warning: robot stopped moving in the clear lane at " + drive.getPose());
+      }
+      driver.setLeftX(0); driver.setPOV(-1);
+      for (int i = 0; i < 25; i++) step();
+    }
+    return blockedCount() - before;
+  }
+
+  @Test
+  void blockedWhileDrivingFullSpeed() throws Exception {
+    setUp();
+    // Keyboard driving is always full speed: pinned turns must still be caught.
+    double qt = pinnedQuickTurnWhileDriving(1.0);
+    double aim = pinnedAimWhileDriving(1.0);
+    double qtHalf = pinnedQuickTurnWhileDriving(0.6);
+    double falseAlarms = quickTurnsWhileDriving(1.0);
+    double before = blockedCount();
+    run(Constants.Aim.LOOKAHEAD_SECONDS, Constants.Aim.KP, Constants.Aim.KD, Constants.Aim.SPEED_CHANGE_SECONDS, 1.0, 1.2, false);
+    driver.setRightTriggerAxis(0); driver.setLeftX(0);
+    aimFromStandstill(-170);
+    falseAlarms += blockedCount() - before;
+    System.out.printf("BLOCK full-speed: pinned quick turn caught after %.2f s, pinned aim after %.2f s, 60%% stick quick turn %.2f s, false alarms %.0f%n",
+        qt, aim, qtHalf, falseAlarms);
+    org.junit.jupiter.api.Assertions.assertTrue(qt > 0 && qt < 0.6, "pinned quick turn caught while driving full speed: " + qt);
+    org.junit.jupiter.api.Assertions.assertTrue(aim > 0 && aim < 0.6, "pinned aim caught while driving full speed: " + aim);
+    org.junit.jupiter.api.Assertions.assertTrue(qtHalf > 0 && qtHalf < 0.6, "pinned quick turn caught at 60% stick: " + qtHalf);
+    org.junit.jupiter.api.Assertions.assertEquals(0, falseAlarms, "no false alarms turning while driving full speed");
   }
 
   @Test

@@ -13,6 +13,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.trajectory.TrapezoidProfile.Constraints;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -139,7 +140,9 @@ public class RobotContainer {
    * driver is using their sticks, so the operator's sticks are being ignored.
    */
   private void updateOperatorStatus() {
-    SmartDashboard.putBoolean("Operator/Overridden", operatorEnabled && driverIsDriving());
+    // While disabled the sticks do nothing, so nothing is overridden.
+    SmartDashboard.putBoolean("Operator/Overridden",
+        DriverStation.isEnabled() && operatorEnabled && driverIsDriving());
   }
 
   SwerveInputStream driveAngularVelocity = SwerveInputStream.of(drivebase.getSwerveDrive(),
@@ -162,11 +165,16 @@ public class RobotContainer {
   // Quick turn (D-pad down): turning toward quickTurnTarget, in radians counted
   // continuously (not wrapped to +-180) so a turn always goes the way it was asked to.
   private boolean quickTurnActive = false;
+  // True once the quick turn reached its target (within QUICK_TURN_SETTLE_DEGREES) and is
+  // holding still; it corrects again only if pushed more than QUICK_TURN_HOLD_DEGREES off.
+  private boolean quickTurnSettled = false;
   // Quick turn gains, copied from Constants so tests can try other values.
   double quickTurnKp = Constants.QUICK_TURN_KP;
   double quickTurnKd = Constants.QUICK_TURN_KD;
   double quickTurnDecel = Constants.QUICK_TURN_DECEL;
   double quickTurnMinDegreesPerSecond = Constants.QUICK_TURN_MIN_DEGREES_PER_SECOND;
+  double quickTurnSettleDegrees = Constants.QUICK_TURN_SETTLE_DEGREES;
+  double quickTurnCoastSeconds = Constants.QUICK_TURN_COAST_SECONDS;
   private double quickTurnTarget = 0;
   private double quickTurnHeading = 0; // continuous heading, radians
   private Rotation2d quickTurnLastHeading = Rotation2d.kZero;
@@ -231,10 +239,6 @@ public class RobotContainer {
    * while the robot itself doesn't turn.
    */
   private boolean turnBlocked(double commandedRate, ChassisSpeeds driving) {
-    // Driving hard uses up the motors, leaving little for turning, so the robot can't
-    // turn as fast as asked even with nothing in the way. Don't judge it then.
-    boolean drivingHard = Math.hypot(driving.vxMetersPerSecond, driving.vyMetersPerSecond)
-        > Constants.Blocked.SKIP_ABOVE_SPEED_FRACTION * drivebase.getSwerveDrive().getMaximumChassisVelocity();
     double now = Timer.getFPGATimestamp();
     Rotation2d heading = drivebase.getPose().getRotation();
     double actualRate = 0;
@@ -252,9 +256,9 @@ public class RobotContainer {
       expectedTurnRate = 0;
     }
     double alpha = dt > 0 && dt < 0.1 ? Math.min(1, dt / blockedResponseSeconds) : 0;
-    expectedTurnRate += alpha * (commandedRate - expectedTurnRate);
+    expectedTurnRate += alpha * (possibleTurnRate(commandedRate, driving) - expectedTurnRate);
 
-    boolean pushing = !drivingHard && Math.abs(expectedTurnRate) >= Math.toRadians(blockedMinDegPerSecond);
+    boolean pushing = Math.abs(expectedTurnRate) >= Math.toRadians(blockedMinDegPerSecond);
     // Turning the expected way at less than FRACTION of the expected rate (or the wrong way).
     boolean stuck = actualRate * Math.signum(expectedTurnRate) < blockedFraction * Math.abs(expectedTurnRate);
     if (!(pushing && stuck)) {
@@ -273,6 +277,23 @@ public class RobotContainer {
       return true;
     }
     return false;
+  }
+
+  /**
+   * How fast the robot can actually turn when asked to turn at {@code turnRate} while
+   * driving at {@code driving} (field-relative). Driving and turning share the wheels: if
+   * together they ask a wheel to go faster than it can, the drive scales every wheel down
+   * (as YAGSL does), so the turn is slower too. Driving fast, like the keyboard's full-speed
+   * WASD, leaves less for turning; the blocked check expects that slower turn instead of
+   * mistaking it for something in the way.
+   */
+  private double possibleTurnRate(double turnRate, ChassisSpeeds driving) {
+    var swerve = drivebase.getSwerveDrive();
+    ChassisSpeeds robotRelative = ChassisSpeeds.fromFieldRelativeSpeeds(
+        driving.vxMetersPerSecond, driving.vyMetersPerSecond, turnRate, drivebase.getPose().getRotation());
+    var states = swerve.kinematics.toSwerveModuleStates(robotRelative);
+    SwerveDriveKinematics.desaturateWheelSpeeds(states, swerve.getMaximumModuleDriveVelocity());
+    return swerve.kinematics.toChassisSpeeds(states).omegaRadiansPerSecond;
   }
 
   // Dashboard: Drive/Turn Blocked stays true for 2 s after a blocked turn is stopped.
@@ -319,6 +340,7 @@ public class RobotContainer {
     if (quickTurnActive) {
       // Already turning to or holding a stop: go one stop further from it.
       quickTurnTarget += direction * Math.PI / 2;
+      quickTurnSettled = false;
       return;
     }
     quickTurnLastHeading = drivebase.getPose().getRotation();
@@ -326,6 +348,28 @@ public class RobotContainer {
     // Round to the nearest multiple of 90 degrees.
     quickTurnTarget = Math.round((quickTurnHeading + direction * Math.PI / 2) / (Math.PI / 2)) * (Math.PI / 2);
     quickTurnActive = true;
+    quickTurnSettled = false;
+  }
+
+  /**
+   * The robot's heading was just redefined (gyro reset, position reset, vision reading).
+   * Forget the heading the quick turn was holding: it was measured the old way, so keeping
+   * it would turn the robot back to where it faced before. Also starts the blocked-turn
+   * check over, since the jump isn't real turning.
+   */
+  private void headingWasReset() {
+    quickTurnActive = false;
+    quickTurnPendingPress = Double.NaN;
+    blockCheckHeading = null;
+    turnBlockedSince = Double.NaN;
+  }
+
+  /** Runs {@code reset} (something that redefines the heading), then headingWasReset. */
+  private Command resettingHeading(Runnable reset) {
+    return Commands.runOnce(() -> {
+      reset.run();
+      headingWasReset();
+    });
   }
 
   /**
@@ -338,9 +382,20 @@ public class RobotContainer {
     quickTurnLastHeading = heading;
     double error = quickTurnTarget - quickTurnHeading;
     double measuredRate = drivebase.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond;
-    // Close enough: hold still. (It keeps holding the heading, correcting if it's pushed
-    // off, until the right stick moves, auto aim starts, or D-pad down is pressed again.)
-    if (Math.abs(error) < Math.toRadians(Constants.QUICK_TURN_HOLD_DEGREES)) {
+    // Close enough: hold still. Turning, it keeps going until within the small settle
+    // band, so it ends on the target rather than at the edge of the hold band. Holding, it
+    // corrects only if pushed past the hold band, so it doesn't jitter. (It keeps holding
+    // until the right stick moves, auto aim starts, or D-pad down is pressed again.)
+    // Settled is judged on where it will stop: after the turn command goes to 0, the
+    // robot keeps turning for about QUICK_TURN_COAST_SECONDS at its current rate.
+    double errorDeg = Math.abs(Math.toDegrees(error));
+    double stopErrorDeg = Math.abs(Math.toDegrees(error - measuredRate * quickTurnCoastSeconds));
+    if (quickTurnSettled && errorDeg > Constants.QUICK_TURN_HOLD_DEGREES) {
+      quickTurnSettled = false;
+    } else if (!quickTurnSettled && stopErrorDeg < quickTurnSettleDegrees) {
+      quickTurnSettled = true;
+    }
+    if (quickTurnSettled) {
       return 0;
     }
     // Slow down on the way in so it can stop on the target: no faster than it could
@@ -389,8 +444,17 @@ public class RobotContainer {
       SmartDashboard.putBoolean("Drive/Turn Blocked", false);
     }
     turnBlockedAlert.set(Timer.getFPGATimestamp() - lastBlockedTime <= 2);
-    boolean held = driverXbox.getRightTriggerAxis() > 0.5;
-    boolean aiming = aimingAtHub();
+    // While disabled the trigger does nothing, so it isn't shown as held or aiming,
+    // and aiming starts fresh once enabled.
+    boolean enabled = DriverStation.isEnabled();
+    boolean held = enabled && driverXbox.getRightTriggerAxis() > 0.5;
+    boolean aiming;
+    if (enabled) {
+      aiming = aimingAtHub();
+    } else {
+      aimingLatched = false;
+      aiming = false;
+    }
     Pose2d pose = drivebase.getPose();
     double errorDeg = facingHub().minus(pose.getRotation()).getDegrees();
     SmartDashboard.putBoolean("Aim/Aiming", aiming);
@@ -587,15 +651,15 @@ public class RobotContainer {
               0,
               new Constraints(Units.degreesToRadians(360),
                   Units.degreesToRadians(180))));
-      driverXbox.start().onTrue(Commands.runOnce(() -> drivebase.resetOdometry(new Pose2d(3, 3, new Rotation2d()))));
+      driverXbox.start().onTrue(resettingHeading(() -> drivebase.resetOdometry(new Pose2d(3, 3, new Rotation2d()))));
       driverXbox.button(1).whileTrue(drivebase.sysIdDriveMotorCommand());
       // X: pretend a camera saw the robot at (3, 3) facing 65 degrees. Sim only,
       // since on the real robot it would throw off the robot's position.
       // Hold X for FAKE_VISION_CLEAR_HOLD_SECONDS: remove all fake readings, including
       // the one this press added.
-      driverXbox.x().onTrue(Commands.runOnce(drivebase::addFakeVisionReading));
+      driverXbox.x().onTrue(resettingHeading(drivebase::addFakeVisionReading));
       driverXbox.x().debounce(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS)
-          .onTrue(Commands.runOnce(drivebase::removeFakeVisionReadings));
+          .onTrue(resettingHeading(drivebase::removeFakeVisionReadings));
       // Disabled: B (button 2) is the defense lock toggle.
       // driverXbox.button(2).whileTrue(Commands.runEnd(() -> driveDirectAngleKeyboard.driveToPoseEnabled(true),
       //     () -> driveDirectAngleKeyboard.driveToPoseEnabled(false)));
@@ -679,7 +743,9 @@ public class RobotContainer {
           .onFalse(Commands.runOnce(agitate::cancel));
       // Zero facing away from the driver. On red alliance that is 180 degrees,
       // so plain zeroGyro() would flip field-relative driving.
-      driverXbox.a().onTrue((Commands.runOnce(drivebase::zeroGyroWithAlliance)));
+      // Also drops any heading the D-pad quick turn was holding, so the robot stays
+      // facing where it is instead of turning back.
+      driverXbox.a().onTrue(resettingHeading(drivebase::zeroGyroWithAlliance));
       driverXbox.start().whileTrue(Commands.none());
       driverXbox.back().whileTrue(Commands.none());
       // Toggle the whole operator controller on/off (driving and trapdoor).

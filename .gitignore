@@ -186,3 +186,6 @@ compile_commands.json
 # Eclipse generated file for annotation processors
 .factorypath
 tools/sim-controller-bridge/build/
+
+# Windows Sim Controller Bridge build output
+tools/sim-controller-bridge-windows/build/

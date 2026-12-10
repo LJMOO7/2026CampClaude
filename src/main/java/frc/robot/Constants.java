@@ -49,17 +49,18 @@ public final class Constants {
    * shows it turning less than FRACTION of that for SECONDS, it stops turning.
    */
   public static final class Blocked {
-    // Tuned in sim (AimTuningTest.blockedSweep): catches a pinned robot in about 0.16 s
-    // with no false alarms in normal quick turns and aiming.
+    // Tuned in sim (AimTuningTest.blockedWhileDrivingFullSpeed and the other blocked tests):
+    // no false alarms in quick turns or aiming, standing still or driving at full speed
+    // (keyboard WASD always is), and a pinned turn is stopped within about 0.28 s.
+    // Raising MIN_TURN_DEG_PER_S or SECONDS, or lowering FRACTION, makes it slower to react.
     public static final double MIN_TURN_DEG_PER_S = 30;
-    public static final double FRACTION = 0.4;
-    public static final double SECONDS = 0.1;
+    public static final double FRACTION = 0.25;
+    public static final double SECONDS = 0.2;
     // How quickly the robot normally follows a turn command (seconds): the turn rate it
-    // should reach is the command smoothed over this long.
+    // should reach is the command smoothed over this long. Driving fast leaves less of the
+    // wheels' speed for turning, and the check expects that slower turn (see
+    // RobotContainer.possibleTurnRate), so it keeps working at any driving speed.
     public static final double RESPONSE_SECONDS = 0.15;
-    // Not checked while the driver asks for more than this fraction of top speed: then
-    // the motors are busy driving and the robot can't turn as fast as asked anyway.
-    public static final double SKIP_ABOVE_SPEED_FRACTION = 0.5;
   }
 
   public static final class Aim {
@@ -88,8 +89,15 @@ public final class Constants {
   // (turn clockwise). A single press waits this long before turning counterclockwise.
   // Longer than the left trigger's double-tap: D-pad presses are slower.
   public static final double QUICK_TURN_DOUBLE_PRESS_SECONDS = 0.3;
-  // D-pad down quick turn holds still within this many degrees of its target.
+  // D-pad down quick turn: turns until within QUICK_TURN_SETTLE_DEGREES of its target,
+  // then holds still, and only corrects again if pushed more than QUICK_TURN_HOLD_DEGREES off.
+  public static final double QUICK_TURN_SETTLE_DEGREES = 0.05;
   public static final double QUICK_TURN_HOLD_DEGREES = 0.5;
+  // After the quick turn stops asking to turn, the robot keeps turning for about this many
+  // seconds' worth of its current rate (motor lag). It stops asking this early, so it ends
+  // on the target instead of coasting past it. Tuned in sim with QUICK_TURN_SETTLE_DEGREES:
+  // ends 0.05 deg from the target on average, 0.21 deg at worst.
+  public static final double QUICK_TURN_COAST_SECONDS = 0.07;
   // Slowest the quick turn corrects near its target; slower than about 8 deg/s the swerve
   // modules don't move at all (YAGSL ignores module speeds under 1% of max).
   public static final double QUICK_TURN_MIN_DEGREES_PER_SECOND = 15;

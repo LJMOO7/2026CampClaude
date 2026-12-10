@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1208 Demo Bot: Software Guide</title>
+<style>
+:root {
+  --bg: #edf0f3; --panel: #ffffff; --ink: #172033; --muted: #5d6779; --line: #d3d9e1;
+  --blue: #1f5bd6; --blue-soft: #e3ebfb; --caution: #f2c200; --red: #c8322b; --code: #e4e8ee; --th: #e9ecf1;
+  --head: "Avenir Next Condensed", "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+  --text: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1d2431; --panel: #273040; --ink: #e6eaf1; --muted: #a3acbc; --line: #3a4456;
+    --blue: #7ea6ff; --blue-soft: #263a63; --red: #ff6b61; --code: #333c4d; --th: #2f394a; }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16.5px/1.6 var(--text); -webkit-font-smoothing: antialiased; }
+a { color: var(--blue); text-underline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--caution); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--head); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
+h1 { font-size: 52px; margin: 0 0 6px; }
+h2 { font-size: 38px; margin: 0 0 6px; }
+h3 { font-size: 23px; margin: 30px 0 8px; }
+p { margin: 6px 0 12px; max-width: 76ch; }
+ul, ol { max-width: 76ch; padding-left: 22px; }
+li { margin: 4px 0; }
+code, kbd { font: 0.84em/1.4 var(--mono); background: var(--code); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; font-weight: 600; }
+.muted { color: var(--muted); }
+
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; }
+nav.toc { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 30px 18px 30px 28px; border-right: 1px solid var(--line); font-size: 15px; }
+.toc .brand { font: 700 22px var(--head); margin-bottom: 18px; }
+.toc .brand span { display: block; font: 500 14px var(--text); color: var(--muted); }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc > ol > li { margin: 0 0 10px; }
+.toc a { color: var(--ink); text-decoration: none; }
+.toc a:hover { color: var(--blue); }
+.toc > ol > li > a { font-weight: 600; }
+.toc ol ol { margin: 3px 0 0 12px; }
+.toc ol ol a { color: var(--muted); font-size: 14px; }
+.toc .print { margin-top: 18px; font: 600 14px var(--text); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+
+main { padding: 40px 44px 80px; min-width: 0; }
+header.top { margin-bottom: 26px; }
+header.top p { font-size: 18px; color: var(--muted); }
+section.ch { padding: 34px 0 10px; border-top: 2px solid var(--ink); margin-top: 40px; }
+section.ch:first-of-type { margin-top: 10px; }
+.lead { font-size: 18px; color: var(--muted); margin-bottom: 18px; }
+
+table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 15.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--head); font-weight: 600; font-size: 16.5px; background: var(--th); }
+td:first-child { font-weight: 600; white-space: nowrap; }
+td.wrap { white-space: normal; }
+.tag { display: inline-block; font: 600 12px var(--text); padding: 1px 7px; border-radius: 99px; background: var(--th); color: var(--muted); margin-left: 4px; white-space: nowrap; }
+
+.steps { counter-reset: s; list-style: none; padding: 0; }
+.steps > li { counter-increment: s; position: relative; padding: 2px 0 10px 42px; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--bg); font: 600 15px/28px var(--head); text-align: center; }
+
+.note { background: var(--blue-soft); border-radius: 10px; padding: 11px 15px; margin: 12px 0 16px; max-width: 76ch; }
+.warn { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px 11px 28px; margin: 12px 0 16px; max-width: 76ch; overflow: hidden; }
+.warn::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: repeating-linear-gradient(-45deg, var(--caution) 0 7px, #1f2633 7px 14px); }
+
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 12px 0 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+.card h3 { margin: 0 0 4px; font-size: 21px; }
+.card p, .card ul { margin: 4px 0; font-size: 15.5px; }
+.card ul { padding-left: 18px; }
+
+.dash { display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(6, 46px); gap: 4px; background: #2a3242; padding: 7px; border-radius: 10px; margin: 12px 0 16px; max-width: 760px; }
+.dash div { background: #3a4458; color: #e6eaf1; border-radius: 5px; font: 600 12px/1.2 var(--text); padding: 7px 6px 4px; border-top: 4px solid #2f5fd0; overflow: hidden; }
+
+footer { margin-top: 50px; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 26px 18px 60px; }
+  .cards { grid-template-columns: 1fr; }
+  td:first-child { white-space: normal; }
+  .dash div { font-size: 9.5px; padding: 4px 3px; }
+}
+@media print {
+  nav.toc { display: none; }
+  .layout { display: block; }
+  main { padding: 0; }
+  body { background: #fff; color: #000; font-size: 11.5pt; }
+  section.ch { break-before: page; }
+  table, .card, .dash { break-inside: avoid; }
+}
+.fig { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 8px; margin: 12px 0 12px; }
+.fig-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.fig-note { margin: 0; color: var(--muted); font-size: 14.5px; flex: 1 1 260px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 3px; background: var(--bg); }
+.seg button { font: 600 14.5px var(--text); color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: 6px 13px; cursor: pointer; }
+.seg button span { font-weight: 500; opacity: .75; margin-left: 3px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+svg.diagram { display: block; width: 100%; height: auto; margin-top: 4px; overflow: visible; }
+svg.diagram .body { fill: var(--bg); stroke: var(--ink); stroke-width: 2.5; }
+svg.diagram .guide, svg.diagram .dpad-mid { fill: var(--th); stroke: none; }
+svg.diagram .b > :not(text) { fill: var(--panel); stroke: var(--ink); stroke-width: 2; transition: fill .12s, stroke .12s; }
+svg.diagram .b .cap { stroke-width: 1.5; }
+svg.diagram .b text { font: 700 15px var(--text); fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+svg.diagram .b.key text { font-size: 17px; }
+svg.diagram .b.key text.small { font-size: 13px; }
+svg.diagram .b.off > :not(text) { stroke: var(--line); }
+svg.diagram .b.off text { fill: var(--muted); }
+svg.diagram .b.used > :not(text) { fill: var(--blue-soft); stroke: var(--blue); cursor: pointer; }
+svg.diagram .b.hot > :not(text) { fill: var(--blue); stroke: var(--blue); }
+svg.diagram .b.hot text { fill: #fff; }
+svg.diagram .ln { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linejoin: round; transition: stroke .12s; }
+svg.diagram .ln.hot { stroke: var(--blue); stroke-width: 3; }
+svg.diagram .dot { fill: var(--muted); }
+svg.diagram .dot.hot { fill: var(--blue); }
+svg.diagram .co { cursor: pointer; outline: none; }
+svg.diagram .co .hit { fill: transparent; stroke: none; rx: 6; }
+svg.diagram .co:focus-visible .hit { stroke: var(--caution); stroke-width: 3; }
+svg.diagram .co .in { font: 500 14px var(--text); fill: var(--muted); }
+svg.diagram .co .act { font: 600 21px var(--head); fill: var(--ink); }
+svg.diagram .co.hot .act { fill: var(--blue); }
+details.full { margin: 4px 0 18px; }
+details.full summary { cursor: pointer; font-weight: 600; color: var(--blue); width: max-content; }
+details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
+@media (max-width: 700px) {
+  svg.diagram .co .in { font-size: 19px; }
+  svg.diagram .co .act { font-size: 26px; }
+}
+@media print {
+  .seg, details.full summary { display: none; }
+  .fig { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <div class="brand">Team 1208<span>Demo bot software guide</span></div>
+  <ol>
+    <li><a href="#start">1. Quick start</a>
+      <ol><li><a href="#start-sim">Run the simulator</a></li><li><a href="#start-robot">Run the real robot</a></li><li><a href="#modes">Robot modes</a></li></ol></li>
+    <li><a href="#controls">2. Controls</a>
+      <ol><li><a href="#driver">Controller</a></li><li><a href="#keyboard">Keyboard</a></li></ol></li>
+    <li><a href="#features">3. How features behave</a>
+      <ol><li><a href="#f-speed">Speed and slow mode</a></li><li><a href="#f-quick">Quick turn</a></li><li><a href="#f-aim">Auto aim</a></li><li><a href="#f-blocked">Blocked-turn safety</a></li><li><a href="#f-door">Trap door</a></li><li><a href="#f-operator">Operator hand-off</a></li></ol></li>
+    <li><a href="#dashboard">4. Dashboard</a>
+      <ol><li><a href="#tiles">Tiles</a></li><li><a href="#alerts">Alerts</a></li></ol></li>
+    <li><a href="#trouble">5. Troubleshooting</a></li>
+    <li><a href="#tools">6. Sim tools</a></li>
+    <li><a href="#reference">7. Reference</a>
+      <ol><li><a href="#tuning">Tuning values</a></li><li><a href="#code">Where things are in the code</a></li><li><a href="#checklist">Before the real robot</a></li><li><a href="#quirks">Known quirks</a></li></ol></li>
+  </ol>
+  <button class="print" type="button" onclick="window.print()">Print this guide</button>
+</nav>
+
+<main>
+<header class="top">
+  <h1>1208 Demo Bot</h1>
+  <p>How to run, drive, and fix the 2026 REBUILT demo robot, and where everything lives in the code.</p>
+</header>
+
+<section class="ch" id="start">
+  <h2>1. Quick start</h2>
+  <p class="lead">Get the robot driving in the simulator in about two minutes.</p>
+
+  <h3 id="start-sim">Run the simulator</h3>
+  <ol class="steps">
+    <li>Open the project folder in <b>WPILib VS Code</b> and run <b>WPILib: Simulate Robot Code</b>. Pick the Sim GUI and the WebSocket server.</li>
+    <li>In the Sim GUI, click <b>DS</b>, then <b>Turn off DS</b>. Otherwise it overwrites the controller input from the bridge.</li>
+    <li>Open <b>Sim Controller Bridge</b>. On a Mac it’s in Applications and lives in the menu bar; on Windows it lives in the system tray (by the clock, or under the <b>^</b> arrow). Its icon is filled when enabled, an outline when disabled, and slashed when no simulator is running.</li>
+    <li>Open <b>Elastic</b> and connect to <code>localhost</code> as team 1208.</li>
+    <li>In the bridge menu, open <b>Window Layout</b>, check <b>Layout 1</b>, then click <b>Snap Windows to Layout</b>.</li>
+    <li>Press <kbd>Return</kbd> while the sim, AdvantageScope or Elastic is in front to enable or disable.</li>
+  </ol>
+  <div class="note">The bridge enables the robot in Teleop as soon as it connects to a newly started sim. Disable it right away if you don’t want it moving.</div>
+
+  <h3 id="start-robot">Run the real robot</h3>
+  <ol class="steps">
+    <li>Deploy with <b>WPILib: Deploy Robot Code</b>.</li>
+    <li>Connect with the FRC Driver Station. Connect the driver controller as controller 0 and the operator as controller 1.</li>
+    <li>In Elastic, use <b>File → Download From Robot</b> to load the team layout.</li>
+    <li>Face the robot away from your alliance wall and press <b>A</b> to reset the gyro.</li>
+    <li>Work through <a href="#checklist">Before the real robot</a> the first time.</li>
+  </ol>
+
+  <h3 id="modes">Robot modes</h3>
+  <table>
+    <tr><th>Mode</th><th>What happens</th></tr>
+    <tr><td>Disabled</td><td class="wrap">Motors brake, then coast after 10 s so the robot can be pushed by hand. Controller and keyboard input does nothing, and the dashboard doesn’t react to it (Trigger, Aiming and Overridden stay off).</td></tr>
+    <tr><td>Autonomous</td><td class="wrap">Resets the gyro for your alliance, then runs the PathPlanner auto <code>New Auto</code>.</td></tr>
+    <tr><td>Teleop and Test</td><td class="wrap">All the controls in section 2.</td></tr>
+  </table>
+</section>
+
+<section class="ch" id="controls">
+  <h2>2. Controls</h2>
+  <p class="lead">Driving is field-relative: pushing the left stick away from you moves the robot away from you, whichever way it faces. On red alliance, forward flips to match.</p>
+
+  <h3 id="driver">Controller</h3>
+  <p>Point at a label or a button to highlight it. On a phone, tap.</p>
+  <div class="fig" id="pad-fig">
+    <div class="fig-bar">
+      <div class="seg" role="group" aria-label="Which controller">
+        <button type="button" data-role="driver" aria-pressed="true">Driver <span>port 0</span></button>
+        <button type="button" data-role="operator" aria-pressed="false" id="operator">Operator <span>port 1</span></button>
+      </div>
+      <p class="fig-note" data-for="driver">LB, RB and Back aren’t used.</p>
+      <p class="fig-note" data-for="operator" hidden>Works only while the driver has it on (D-pad up), and the sticks only while the driver’s sticks are centered.</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 1000 462" role="img" aria-label="Game controller with each control labeled">
+      <g class="lines"></g>
+      <g class="shapes">
+        <g class="b" data-t="lt"><rect x="330" y="96" width="72" height="40" rx="13" transform="rotate(-8 366 116)"/><text x="366" y="117" transform="rotate(-8 366 116)">LT</text></g>
+        <g class="b" data-t="rt"><rect x="598" y="96" width="72" height="40" rx="13" transform="rotate(8 634 116)"/><text x="634" y="117" transform="rotate(8 634 116)">RT</text></g>
+        <g class="b" data-t="lb"><rect x="298" y="140" width="126" height="20" rx="10" transform="rotate(-7 361 150)"/></g>
+        <g class="b" data-t="rb"><rect x="576" y="140" width="126" height="20" rx="10" transform="rotate(7 639 150)"/></g>
+        <path class="body" d="M372 168C430 156 570 156 628 168C690 176 718 200 735 250C752 300 770 370 762 410C755 445 712 455 688 430C664 405 640 372 606 366L394 366C360 372 336 405 312 430C288 455 245 445 238 410C230 370 248 300 265 250C282 200 310 176 372 168Z"/>
+        <circle class="guide" cx="500" cy="198" r="13"/>
+        <g class="b" data-t="back"><rect x="455" y="225" width="22" height="13" rx="6.5"/></g>
+        <g class="b" data-t="start"><rect x="523" y="225" width="22" height="13" rx="6.5"/></g>
+        <g class="b" data-t="ls"><circle cx="395" cy="231" r="31"/><circle class="cap" cx="395" cy="231" r="21"/></g>
+        <g class="b" data-t="rs"><circle cx="560" cy="305" r="31"/><circle class="cap" cx="560" cy="305" r="21"/></g>
+        <g class="b" data-t="dup"><path d="M436 278h18v18h-18z"/></g>
+        <g class="b" data-t="ddown"><path d="M436 314h18v18h-18z"/></g>
+        <g class="b" data-t="dleft"><path d="M418 296h18v18h-18z"/></g>
+        <g class="b" data-t="dright"><path d="M454 296h18v18h-18z"/></g>
+        <rect class="dpad-mid" x="436" y="296" width="18" height="18"/>
+        <g class="b" data-t="y"><circle cx="612" cy="198" r="15"/><text x="612" y="199">Y</text></g>
+        <g class="b" data-t="x"><circle cx="579" cy="231" r="15"/><text x="579" y="232">X</text></g>
+        <g class="b" data-t="b"><circle cx="645" cy="231" r="15"/><text x="645" y="232">B</text></g>
+        <g class="b" data-t="a"><circle cx="612" cy="264" r="15"/><text x="612" y="265">A</text></g>
+      </g>
+      <g class="front"></g>
+      <g class="labels"></g>
+    </svg>
+  </div>
+  <p class="muted">On a Switch controller, face buttons go by position: bottom is A, right is B, left is X, top is Y.</p>
+
+  <details class="full">
+    <summary>Full controller tables</summary>
+    <h4>Driver (port 0)</h4>
+    <table>
+      <tr><th>Input</th><th>Action</th><th>Details</th></tr>
+      <tr><td>Left stick</td><td>Drive</td><td class="wrap">Field-relative.</td></tr>
+      <tr><td>Right stick</td><td>Turn</td><td class="wrap">Turn speed scales with top speed. Cancels a quick turn. Ignored while auto aim is turning.</td></tr>
+      <tr><td>Right trigger (hold)</td><td>Auto aim</td><td class="wrap">Faces your hub while any part of the robot is in your alliance zone. See <a href="#f-aim">Auto aim</a>.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Closes on release.</td></tr>
+      <tr><td>Left trigger (double-tap)</td><td>Agitate</td><td class="wrap">Two presses within 0.25 s. Keeps going after release; press LT again to stop. See <a href="#f-door">Trap door</a>.</td></tr>
+      <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. See <a href="#f-quick">Quick turn</a>.</td></tr>
+      <tr><td>D-pad left / right</td><td>Top speed down / up</td><td class="wrap">Steps 1 ft/s. Hold to repeat (after 0.4 s, every 0.1 s).</td></tr>
+      <tr><td>D-pad up</td><td>Operator on / off</td><td class="wrap">Turns the operator controller’s driving and trap door on or off.</td></tr>
+      <tr><td>Y</td><td>Slow mode on / off</td><td class="wrap">20% of the top speed, never below 1 ft/s.</td></tr>
+      <tr><td>B</td><td>Defense lock on / off</td><td class="wrap">Wheels form an X so the robot is hard to push. Sticks do nothing while locked.</td></tr>
+      <tr><td>A</td><td>Reset gyro</td><td class="wrap">Face away from your alliance wall first. Cancels a held quick turn. <span class="tag">Sim: also runs SysId while held</span></td></tr>
+      <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading.</td></tr>
+      <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Sets the robot’s position to (3 m, 3 m) facing 0°.</td></tr>
+      <tr><td>LB, RB, Back</td><td>Not used</td><td class="wrap"></td></tr>
+    </table>
+    <h4>Operator (port 1)</h4>
+    <table>
+      <tr><th>Input</th><th>Action</th><th>Details</th></tr>
+      <tr><td>Left stick</td><td>Drive</td><td class="wrap">Same as the driver’s.</td></tr>
+      <tr><td>Right stick</td><td>Turn</td><td class="wrap">Same as the driver’s.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
+      <tr><td>Right trigger (hold)</td><td>Agitate</td><td class="wrap">Stops on release. The door closes unless a left trigger is held.</td></tr>
+      <tr><td>Everything else</td><td>Not used</td><td class="wrap"></td></tr>
+    </table>
+  </details>
+
+  <h3 id="keyboard">Keyboard (simulator only)</h3>
+  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front.</p>
+  <div class="fig" id="kb-fig">
+    <div class="fig-bar">
+      <div class="seg" role="group" aria-label="Keyboard role">
+        <button type="button" data-role="driver" aria-pressed="true">No controller <span>keyboard drives</span></button>
+        <button type="button" data-role="operator" aria-pressed="false">Controller connected <span>keyboard is operator</span></button>
+      </div>
+      <p class="fig-note" data-for="driver">R and T (the bumpers) aren’t used. There’s no key for Start.</p>
+      <p class="fig-note" data-for="operator" hidden>The controller drives; the keyboard gets the operator’s sticks and triggers.</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 1160 452" role="img" aria-label="Keyboard with each used key labeled">
+      <g class="lines"></g>
+      <g class="shapes"></g>
+      <g class="front"></g>
+      <g class="labels"></g>
+    </svg>
+  </div>
+
+  <details class="full">
+    <summary>Full keyboard table</summary>
+    <table>
+      <tr><th>Keys</th><th>Act as</th></tr>
+      <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Left stick (drive)</td></tr>
+      <tr><td><kbd>Q</kbd> <kbd>E</kbd> or <kbd>J</kbd> <kbd>L</kbd></td><td>Right stick left / right (turn)</td></tr>
+      <tr><td><kbd>F</kbd> / <kbd>G</kbd></td><td>Left trigger / right trigger</td></tr>
+      <tr><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></td><td>A, B, X, Y</td></tr>
+      <tr><td><kbd>R</kbd> / <kbd>T</kbd></td><td>Left bumper / right bumper</td></tr>
+      <tr><td>Arrow keys</td><td>D-pad</td></tr>
+      <tr><td><kbd>Return</kbd></td><td>Enable or disable</td></tr>
+    </table>
+  </details>
+</section>
+
+<section class="ch" id="features">
+  <h2>3. How features behave</h2>
+  <p class="lead">What to expect from each feature, including the edge cases that tend to surprise people.</p>
+
+  <h3 id="f-speed">Speed and slow mode</h3>
+  <ul>
+    <li>Normal top speed ranges from 3 to 15 ft/s and starts at 15.</li>
+    <li>D-pad steps go to the next whole number: from 2.6, up goes to 3 and down goes to 2.</li>
+    <li>Slow mode is 20% of the normal speed, at least 1 ft/s, and never above the normal speed. D-pad steps in slow mode change only the slow speed.</li>
+    <li>You can type a speed into the <b>Max Speed</b> tile in Elastic. It’s kept within the same limits.</li>
+    <li>Turning speed scales with top speed, so slow mode turns gently too. Auto aim and quick turn always turn at full speed.</li>
+  </ul>
+
+  <h3 id="f-quick">Quick turn</h3>
+  <ul>
+    <li>Turns to the nearest 0°, 90°, 180° or 270° heading about 90° away, so each turn is between 45° and 135°.</li>
+    <li>One press waits 0.3 s for a second press, then turns counterclockwise. Two presses turn clockwise right away. Down-left and down-right count as down.</li>
+    <li>Pressing during a turn adds one more 90° stop.</li>
+    <li>It lands within about 0.2° of the heading (usually under 0.1°), then holds it, turning back if bumped more than 0.5° off.</li>
+    <li>You can keep driving with the left stick. Moving the right stick or starting auto aim cancels it.</li>
+    <li>Resetting the gyro (<b>A</b>) also cancels the hold, so the robot stays facing where it is instead of turning back.</li>
+  </ul>
+
+  <h3 id="f-aim">Auto aim</h3>
+  <ul>
+    <li>Works only while some part of the robot is in your alliance zone (4.022 m from your wall). The <b>In Zone</b> tile shows this.</li>
+    <li>The zone check treats the robot as if it already faced the hub, so turning can’t switch aiming on and off at the line. Once aiming starts, it continues until the robot is 3 cm outside the zone.</li>
+    <li>Aims from where the robot will be 0.05 s ahead, so it stays on target while driving past the hub.</li>
+    <li><b>On Target</b> lights up within 5°.</li>
+    <li>If the blocked-turn safety stops it, release the trigger and press it again.</li>
+  </ul>
+
+  <h3 id="f-blocked">Blocked-turn safety</h3>
+  <ul>
+    <li>Applies when the robot turns itself (quick turn and auto aim), not when you turn with the stick.</li>
+    <li>Compares the turn it asked for with what the gyro actually measures. If it’s asking for at least 30°/s but turning under 25% of the expected rate for 0.2 s, it’s blocked. In the sim that takes about 0.25 s.</li>
+    <li>Works at any driving speed, including full-speed keyboard driving. Driving fast leaves less wheel speed for turning, so it expects a slower turn then.</li>
+    <li>A blocked quick turn is cancelled; a blocked auto aim switches off until the trigger is pressed again. <b>Turn Blocked</b> and an alert show for 2 s.</li>
+  </ul>
+
+  <h3 id="f-door">Trap door</h3>
+  <ul>
+    <li>Open is about −60°; closed is 0°.</li>
+    <li>Agitate swings between open and −45°, spending 0.15 s at each end, to knock a stuck piece out.</li>
+    <li>Driver double-tap starts agitating and it keeps going until a left trigger is pressed again. The door then stays open while that trigger is held.</li>
+    <li>The operator agitates only while holding the right trigger.</li>
+    <li>Turning the operator off counts as releasing the operator’s triggers.</li>
+  </ul>
+
+  <h3 id="f-operator">Operator hand-off</h3>
+  <ul>
+    <li>The driver always has priority. As soon as the driver moves a stick, the operator’s sticks are ignored, and <b>Overridden</b> lights up on the dashboard.</li>
+    <li>The operator has no auto aim, quick turn, speed, slow mode, or lock controls.</li>
+  </ul>
+</section>
+
+<section class="ch" id="dashboard">
+  <h2>4. Dashboard</h2>
+  <p class="lead">One Elastic layout, sized for Window Layout 1. It’s saved in the repo and served by the robot, so any laptop can load it with File → Download From Robot.</p>
+
+  <div class="dash" aria-label="Dashboard layout">
+    <div style="grid-area:1/1/3/3">Drive</div><div style="grid-area:1/3/3/5">Operator</div><div style="grid-area:1/5/2/7">Battery</div>
+    <div style="grid-area:2/5/3/7">Alerts</div><div style="grid-area:3/1/4/2">Max Speed</div><div style="grid-area:3/2/4/3">Turn Blocked</div>
+    <div style="grid-area:3/3/7/5">Trap Door</div><div style="grid-area:3/5/4/7">Status</div><div style="grid-area:4/1/5/2">Drive Speed</div>
+    <div style="grid-area:4/2/5/3">Turn Speed</div><div style="grid-area:4/5/5/6">Aiming</div><div style="grid-area:4/6/5/7">On Target</div>
+    <div style="grid-area:5/1/7/3">Swerve</div><div style="grid-area:5/5/6/6">Trigger</div><div style="grid-area:5/6/6/7">In Zone</div>
+    <div style="grid-area:6/5/7/6">Align Error</div><div style="grid-area:6/6/7/7">Hub Distance</div><div style="grid-area:1/7/7/10">Field</div>
+  </div>
+
+  <h3 id="tiles">Tiles</h3>
+  <table>
+    <tr><th>Tile</th><th>Shows</th><th>Key</th></tr>
+    <tr><td>Status</td><td class="wrap">Green when enabled, red when disabled.</td><td><code>Robot/Status</code></td></tr>
+    <tr><td>Battery</td><td class="wrap">Battery voltage, 7–13 V scale.</td><td><code>Robot/Battery Voltage</code></td></tr>
+    <tr><td>Alerts</td><td class="wrap">Every active problem. See <a href="#alerts">Alerts</a>.</td><td><code>Alerts</code></td></tr>
+    <tr><td>Drive</td><td class="wrap">Speed: green normal, red slow mode. Locked: green while defense lock is on.</td><td><code>Drive/Speed</code>, <code>Drive/Locked</code></td></tr>
+    <tr><td>Max Speed</td><td class="wrap">Current top speed in ft/s. Type a value and submit to change it.</td><td><code>swerve/Max Speed (ft per s)</code></td></tr>
+    <tr><td>Drive Speed</td><td class="wrap">Actual speed, ft/s.</td><td><code>swerve/Speed (ft per s)</code></td></tr>
+    <tr><td>Turn Speed</td><td class="wrap">Actual turn rate, °/s.</td><td><code>swerve/Turn Speed (deg per s)</code></td></tr>
+    <tr><td>Turn Blocked</td><td class="wrap">On for 2 s after a blocked turn was stopped.</td><td><code>Drive/Turn Blocked</code></td></tr>
+    <tr><td>Operator</td><td class="wrap">Enabled: operator controller on. Overridden: driver’s sticks are overriding the operator.</td><td><code>Operator/Enabled</code>, <code>Operator/Overridden</code></td></tr>
+    <tr><td>Trap Door</td><td class="wrap">Agitating, Open, Setpoint and Position (rotations).</td><td><code>TrapDoor/…</code></td></tr>
+    <tr><td>Aiming</td><td class="wrap">Auto aim is turning the robot.</td><td><code>Aim/Aiming</code></td></tr>
+    <tr><td>On Target</td><td class="wrap">Facing within 5° of the hub.</td><td><code>Aim/On Target</code></td></tr>
+    <tr><td>Trigger</td><td class="wrap">Driver is holding the right trigger.</td><td><code>Aim/Trigger Held</code></td></tr>
+    <tr><td>In Zone</td><td class="wrap">Part of the robot is in your alliance zone.</td><td><code>Aim/In Zone</code></td></tr>
+    <tr><td>Align Error</td><td class="wrap">Degrees between heading and the hub.</td><td><code>Aim/Error (deg)</code></td></tr>
+    <tr><td>Hub Distance</td><td class="wrap">Meters to your hub.</td><td><code>Aim/Hub Distance (m)</code></td></tr>
+    <tr><td>Swerve</td><td class="wrap">Each module’s angle and speed, and robot heading.</td><td><code>swerve</code></td></tr>
+    <tr><td>Field</td><td class="wrap">Where the robot thinks it is, field turned upright.</td><td><code>Field</code></td></tr>
+  </table>
+
+  <h3 id="alerts">Alerts</h3>
+  <table>
+    <tr><th>Alert</th><th>Means</th><th>What to do</th></tr>
+    <tr><td>Battery low</td><td class="wrap">Under 11.5 V for 3 s straight.</td><td class="wrap">Swap the battery.</td></tr>
+    <tr><td>Brownout</td><td class="wrap">Voltage dropped so low the motors were cut. Shows for 10 s.</td><td class="wrap">Swap the battery; check main breaker and battery leads.</td></tr>
+    <tr><td>CAN bus</td><td class="wrap">New CAN errors or bus over 90% busy. Shows for 10 s.</td><td class="wrap">Check CAN wiring and the terminating resistor.</td></tr>
+    <tr><td>Gyro disconnected</td><td class="wrap">The Pigeon 2 stopped responding.</td><td class="wrap">Check its CAN connection and power. Field-relative driving won’t work right.</td></tr>
+    <tr><td>Trap door fault</td><td class="wrap">The SPARK MAX reports a fault.</td><td class="wrap">Check it in REV Hardware Client.</td></tr>
+    <tr><td>Trap door hot</td><td class="wrap">Motor over 70 °C.</td><td class="wrap">Let it cool; look for something forcing the door.</td></tr>
+    <tr><td>Trap door stalled</td><td class="wrap">Over 35 A for 0.5 s.</td><td class="wrap">Something is jamming the door. Clear it.</td></tr>
+    <tr><td>Turn stopped</td><td class="wrap">A quick turn or auto aim was blocked. Shows for 2 s.</td><td class="wrap">Back away from what the robot is touching. Press the trigger again to resume aiming.</td></tr>
+  </table>
+  <p class="muted">Current, temperature, CAN and gyro alerts can only fire on the real robot; the sim doesn’t model them.</p>
+</section>
+
+<section class="ch" id="trouble">
+  <h2>5. Troubleshooting</h2>
+  <table>
+    <tr><th>Problem</th><th>Check</th></tr>
+    <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is defense lock on (<b>Drive → Locked</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
+    <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>Accessibility</b> and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
+    <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
+    <tr><td>Bridge icon is slashed</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
+    <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A.</td></tr>
+    <tr><td>Robot is slow</td><td class="wrap">Slow mode is on (<b>Drive → Speed</b> red; press Y), or <b>Max Speed</b> was lowered (D-pad right).</td></tr>
+    <tr><td>Right stick won’t turn</td><td class="wrap">Auto aim is active (right trigger held and in zone), or defense lock is on.</td></tr>
+    <tr><td>Robot turns by itself</td><td class="wrap">Quick turn is holding a heading after being bumped. Move the right stick to cancel.</td></tr>
+    <tr><td>Auto aim won’t start</td><td class="wrap"><b>In Zone</b> off: drive closer to your wall. Turn was blocked: release and press the trigger again. Check the alliance set in the bridge or Driver Station.</td></tr>
+    <tr><td>Auto aim points at the wrong place</td><td class="wrap">Position has drifted (there’s no vision). In the sim, press Start to reset the position.</td></tr>
+    <tr><td>Trap door keeps shaking</td><td class="wrap">A double-tap started agitating. Press the left trigger once to stop.</td></tr>
+    <tr><td>Operator can’t drive</td><td class="wrap"><b>Operator → Enabled</b> off: driver presses D-pad up. <b>Overridden</b> on: the driver is touching a stick.</td></tr>
+    <tr><td>Normal turns light up Turn Blocked</td><td class="wrap">Real robot only. Raise <code>Blocked.RESPONSE_SECONDS</code> or <code>Blocked.SECONDS</code>.</td></tr>
+    <tr><td>Elastic layout is wrong or missing tiles</td><td class="wrap">File → Download From Robot. Then snap windows to Layout 1 from the bridge menu.</td></tr>
+  </table>
+</section>
+
+<section class="ch" id="tools">
+  <h2>6. Sim tools</h2>
+  <div class="cards">
+    <div class="card"><h3>Sim Controller Bridge</h3>
+      <p>Feeds Xbox, PlayStation and Switch controllers and the keyboard into the sim, and replaces the Driver Station. A Mac menu bar app (<code>tools/sim-controller-bridge/</code>) and a Windows tray app (<code>tools/sim-controller-bridge-windows/</code>) with the same features and settings file.</p>
+      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Choose who drives: controller, keyboard, or one only.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code> and <code>SDL2.dll</code> together.</li></ul></div>
+    <div class="card"><h3>Window layouts</h3>
+      <p>In the bridge menu under <b>Window Layout</b>.</p>
+      <ul><li><b>Choose Windows…</b> picks which windows to save; the check order is the order they come to the front.</li><li><b>Snap Windows to Layout</b> puts them back.</li><li><b>New</b>, <b>Rename</b> and <b>Delete Layout</b> manage named layouts.</li></ul></div>
+    <div class="card"><h3>Elastic layout</h3>
+      <p>Saved in <code>src/main/deploy/elastic-layout.json</code> and served by the robot on port 5800. After changing the layout in Elastic, save with Ctrl+S and copy it into that file so it deploys.</p></div>
+    <div class="card"><h3>Physics tests</h3>
+      <p>Run the real robot code in the maple-sim physics sim and check aim accuracy, quick-turn accuracy, blocked turns (standing still and at full speed), gyro resets, trap door triggers, speed rules, and that nothing reacts to input while disabled.</p>
+      <p><code>./gradlew test</code></p></div>
+  </div>
+</section>
+
+<section class="ch" id="reference">
+  <h2>7. Reference</h2>
+
+  <h3 id="tuning">Tuning values</h3>
+  <p class="muted">All in <code>src/main/java/frc/robot/Constants.java</code>. Each one has a comment explaining it.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Changes</th></tr>
+    <tr><td><code>MAX_SPEED</code></td><td>15 ft/s</td><td class="wrap">Starting and highest top speed</td></tr>
+    <tr><td><code>MIN_TOP_SPEED</code> / <code>MIN_SLOW_SPEED</code></td><td>3 / 1 ft/s</td><td class="wrap">Lowest speed in normal / slow mode</td></tr>
+    <tr><td><code>TOP_SPEED_STEP_FEET</code></td><td>1</td><td class="wrap">D-pad left/right step</td></tr>
+    <tr><td><code>TOP_SPEED_REPEAT_DELAY</code> / <code>_SECONDS</code></td><td>0.4 / 0.1 s</td><td class="wrap">Hold-to-repeat timing</td></tr>
+    <tr><td><code>QUICK_TURN_DOUBLE_PRESS_SECONDS</code></td><td>0.3 s</td><td class="wrap">Double-press window</td></tr>
+    <tr><td><code>QUICK_TURN_KP</code> / <code>KD</code></td><td>20 / 2</td><td class="wrap">Quick turn strength / damping</td></tr>
+    <tr><td><code>QUICK_TURN_SETTLE_DEGREES</code></td><td>0.05°</td><td class="wrap">How close it turns before stopping</td></tr>
+    <tr><td><code>QUICK_TURN_HOLD_DEGREES</code></td><td>0.5°</td><td class="wrap">How far it can be pushed off before it corrects</td></tr>
+    <tr><td><code>QUICK_TURN_COAST_SECONDS</code></td><td>0.07 s</td><td class="wrap">How long the robot keeps turning after it stops asking (raise if it overshoots, lower if it stops short)</td></tr>
+    <tr><td><code>QUICK_TURN_MIN_DEGREES_PER_SECOND</code></td><td>15°/s</td><td class="wrap">Slowest correction near the target</td></tr>
+    <tr><td><code>Aim.KP</code> / <code>KD</code></td><td>10 / 1</td><td class="wrap">Auto aim strength / damping</td></tr>
+    <tr><td><code>Aim.LOOKAHEAD_SECONDS</code></td><td>0.05 s</td><td class="wrap">How far ahead auto aim predicts</td></tr>
+    <tr><td><code>Blocked.MIN_TURN_DEG_PER_S</code></td><td>30°/s</td><td class="wrap">Smallest turn that’s checked</td></tr>
+    <tr><td><code>Blocked.FRACTION</code> / <code>SECONDS</code></td><td>0.25 / 0.2 s</td><td class="wrap">Under 25% of expected for 0.2 s = blocked</td></tr>
+    <tr><td><code>Blocked.RESPONSE_SECONDS</code></td><td>0.15 s</td><td class="wrap">How fast the robot normally follows a turn</td></tr>
+    <tr><td><code>TrapDoor.kOpenPosition</code></td><td>−0.167 rot</td><td class="wrap">Open position</td></tr>
+    <tr><td><code>TrapDoor.kAgitatePosition</code> / <code>kAgitateSeconds</code></td><td>−45° / 0.15 s</td><td class="wrap">Agitate swing and timing</td></tr>
+    <tr><td><code>TrapDoor.kDoubleTapSeconds</code></td><td>0.25 s</td><td class="wrap">Left trigger double-tap window</td></tr>
+    <tr><td><code>FAKE_VISION_CLEAR_HOLD_SECONDS</code></td><td>0.6 s</td><td class="wrap">Hold X to clear fake vision</td></tr>
+    <tr><td><code>Field.ALLIANCE_ZONE_DEPTH</code></td><td>4.022 m</td><td class="wrap">Where the alliance zone ends</td></tr>
+    <tr><td><code>ROBOT_LENGTH_/WIDTH_WITH_BUMPERS</code></td><td>0.85 m</td><td class="wrap">Robot size for the zone check</td></tr>
+  </table>
+
+  <h3 id="code">Where things are in the code</h3>
+  <table>
+    <tr><th>File</th><th>Contents</th></tr>
+    <tr><td><code>Robot.java</code></td><td class="wrap">Mode changes, disabled brake timer, Status and Battery values, battery/brownout/CAN alerts, the web server for the Elastic layout.</td></tr>
+    <tr><td><code>RobotContainer.java</code></td><td class="wrap">All controller bindings, auto aim, quick turn, blocked-turn check (including how fast the robot can turn while driving), operator hand-off, trap door trigger logic, what the dashboard shows while disabled.</td></tr>
+    <tr><td><code>Constants.java</code></td><td class="wrap">Tuning values.</td></tr>
+    <tr><td><code>SwerveSubsystem.java</code></td><td class="wrap">Swerve drive, speed modes and limits, speed values, gyro alert, fake vision, PathPlanner setup.</td></tr>
+    <tr><td><code>OpenTrapDoor.java</code></td><td class="wrap">Trap door motor (SPARK MAX, CAN 6, 50 A limit), positions, agitate command, trap door alerts.</td></tr>
+    <tr><td><code>Vision.java</code></td><td class="wrap">PhotonVision setup, not used yet.</td></tr>
+    <tr><td><code>deploy/swerve/neo/</code></td><td class="wrap">YAGSL swerve config in use, with a Pigeon 2 gyro.</td></tr>
+    <tr><td><code>deploy/elastic-layout.json</code></td><td class="wrap">The team Elastic layout.</td></tr>
+    <tr><td><code>src/test/</code></td><td class="wrap">Physics tests (<code>AimTuningTest</code>, <code>AgitateDoubleTapTest</code>).</td></tr>
+    <tr><td><code>tools/sim-controller-bridge/</code></td><td class="wrap">The bridge app for macOS.</td></tr>
+    <tr><td><code>tools/sim-controller-bridge-windows/</code></td><td class="wrap">The bridge app for Windows (built from a Mac with <code>build.sh</code>).</td></tr>
+  </table>
+
+  <h3 id="checklist">Before the real robot</h3>
+  <div class="warn"><b>Everything was tuned in the simulator.</b> Try each feature at low speed first, in an open area.</div>
+  <table>
+    <tr><th>Check</th><th>Why</th></tr>
+    <tr><td>Robot size</td><td class="wrap">Measure with bumpers and update the 0.85 m values. Auto aim’s zone check uses them.</td></tr>
+    <tr><td>Alliance zone depth</td><td class="wrap">Confirm 4.022 m against the game manual.</td></tr>
+    <tr><td>Trap door positions</td><td class="wrap">Make sure it opens and closes fully without hitting anything.</td></tr>
+    <tr><td>Blocked-turn sensitivity</td><td class="wrap">If normal turns trigger it, raise <code>Blocked.RESPONSE_SECONDS</code> or <code>Blocked.SECONDS</code>.</td></tr>
+    <tr><td>Turn gains</td><td class="wrap">If quick turns or auto aim overshoot, lower KP or raise KD.</td></tr>
+    <tr><td>Drive motor tuning</td><td class="wrap">The swerve gains in the YAGSL config may need tuning.</td></tr>
+    <tr><td>Position drift</td><td class="wrap">Without vision, position drifts over time and auto aim gets worse.</td></tr>
+  </table>
+
+  <h3 id="quirks">Known quirks</h3>
+  <ul>
+    <li>In the sim, holding <b>A</b> also runs a leftover SysId motor test. On the real robot, A only resets the gyro.</li>
+    <li>The YAGSL example’s Test-mode buttons never activate, so Test mode uses the normal controls.</li>
+    <li>After restarting the sim, old values can linger in Elastic’s Add Widget list until it reconnects.</li>
+  </ul>
+</section>
+
+<footer>Team 1208 demo bot software guide. Updated December 10, 2026.</footer>
+</main>
+</div>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  // Each callout: the buttons it points at (t), the label position and side,
+  // the line's elbow (via) and end points (to), and what it does per role.
+  var PAD = [
+    { id: "lt", t: ["lt"], side: "left", y: 110, to: [[366, 116]], k: "Left trigger",
+      driver: { a: "Trap door", d: "Hold to open; it closes when you let go. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
+      operator: { a: "Open trap door", d: "Hold to open. No double-tap for the operator. Pressing it while agitating stops agitating." } },
+    { id: "ls", t: ["ls"], side: "left", y: 200, to: [[395, 231]], k: "Left stick",
+      driver: { a: "Drive", d: "Field-relative: push away from you and the robot drives away from you, whichever way it faces. Flips on red alliance." },
+      operator: { a: "Drive", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
+    { id: "dup", t: ["dup"], side: "left", y: 262, to: [[445, 287]], k: "D-pad up",
+      driver: { a: "Operator on / off", d: "Turns the operator controller’s driving and trap door on or off." } },
+    { id: "dlr", t: ["dleft", "dright"], side: "left", y: 322, to: [[427, 305]], k: "D-pad left / right",
+      driver: { a: "Speed − / +", d: "Lowers or raises the top speed by 1 ft/s. Hold to repeat: after 0.4 s, then every 0.1 s." } },
+    { id: "ddown", t: ["ddown"], side: "left", y: 384, to: [[445, 323]], k: "D-pad down",
+      driver: { a: "Quick turn 90°", d: "One press turns counterclockwise, after a 0.3 s wait. Two quick presses turn clockwise. Moving the right stick cancels it." } },
+    { id: "start", t: ["start"], side: "top", x: 534, y: 46, to: [[534, 231]], k: "Start",
+      driver: { a: "Reset position", sim: true, d: "Puts the robot at (3 m, 3 m) facing 0°." } },
+    { id: "rt", t: ["rt"], side: "right", y: 100, to: [[634, 116]], k: "Right trigger",
+      driver: { a: "Auto aim", d: "Hold to face your hub while any part of the robot is in your alliance zone. The right stick is ignored while it turns." },
+      operator: { a: "Agitate", d: "Hold to agitate; stops when you let go. The door then closes unless a left trigger is held." } },
+    { id: "y", t: ["y"], side: "right", y: 172, to: [[612, 198]], k: "Y",
+      driver: { a: "Slow mode", d: "Press to turn on or off. 20% of the top speed, never below 1 ft/s." } },
+    { id: "b", t: ["b"], side: "right", y: 231, to: [[645, 231]], k: "B",
+      driver: { a: "Defense lock", d: "Press to turn on or off. The wheels form an X so the robot is hard to push. The sticks do nothing while locked." } },
+    { id: "x", t: ["x"], side: "right", y: 286, to: [[579, 231]], k: "X",
+      driver: { a: "Fake vision", sim: true, d: "Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading." } },
+    { id: "a", t: ["a"], side: "right", y: 341, to: [[612, 264]], k: "A",
+      driver: { a: "Reset gyro", d: "Face the robot away from your alliance wall first. In the sim, holding A also runs a SysId test." } },
+    { id: "rs", t: ["rs"], side: "right", y: 396, to: [[560, 305]], k: "Right stick",
+      driver: { a: "Turn", d: "Turn speed scales with the top speed. Cancels a quick turn. Ignored while auto aim is turning." },
+      operator: { a: "Turn", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
+  ];
+
+  // Keyboard: key positions (54 px keys on a 60 px pitch).
+  var KEYS = [];
+  "QWERTYUIOP".split("").forEach(function (c, i) { KEYS.push({ t: c.toLowerCase(), label: c, x: 40 + i * 60, y: 130 }); });
+  "ASDFGHJKL;".split("").forEach(function (c, i) { KEYS.push({ t: c.toLowerCase(), label: c, x: 58 + i * 60, y: 190 }); });
+  KEYS.push({ t: "return", label: "Return", x: 658, y: 190, w: 100, small: true });
+  "ZXCVBNM,./".split("").forEach(function (c, i) { KEYS.push({ t: c.toLowerCase(), label: c, x: 88 + i * 60, y: 250 }); });
+  KEYS.push({ t: "up", label: "↑", x: 830, y: 250 });
+  KEYS.push({ t: "left", label: "←", x: 770, y: 310 });
+  KEYS.push({ t: "down", label: "↓", x: 830, y: 310 });
+  KEYS.push({ t: "right", label: "→", x: 890, y: 310 });
+  function c(t) { var k = KEYS.filter(function (k) { return k.t === t; })[0]; return [k.x + (k.w || 54) / 2, k.y + 27]; }
+
+  var KB = [
+    { id: "turn", t: ["q", "e"], side: "top", x: 128, y: 46, to: [c("q"), c("e")], k: "Q and E",
+      driver: { a: "Turn", as: "Right stick", d: "Q turns left, E turns right. J and L do the same." },
+      operator: { a: "Turn", as: "Right stick", d: "Q turns left, E turns right. J and L do the same. Only while the controller’s sticks are centered." } },
+    { id: "f", t: ["f"], side: "top", x: 288, y: 46, to: [c("f")], k: "F",
+      driver: { a: "Trap door", as: "Left trigger", d: "Hold to open. Double-tap to agitate; press F again to stop." },
+      operator: { a: "Open trap door", as: "Left trigger", d: "Hold to open. Pressing it while agitating stops agitating." } },
+    { id: "g", t: ["g"], side: "top", x: 430, y: 46, to: [c("g")], k: "G",
+      driver: { a: "Auto aim", as: "Right trigger", d: "Hold to face your hub while the robot is in your alliance zone." },
+      operator: { a: "Agitate", as: "Right trigger", d: "Hold to agitate; stops when you let go." } },
+    { id: "jl", t: ["j", "l"], side: "top", x: 578, y: 46, to: [c("j"), c("l")], k: "J and L",
+      driver: { a: "Turn", as: "Right stick", d: "Same as Q and E, for your right hand: J turns left, L turns right." },
+      operator: { a: "Turn", as: "Right stick", d: "Same as Q and E, for your right hand: J turns left, L turns right." } },
+    { id: "ret", t: ["return"], side: "top", x: 760, y: 46, to: [c("return")], k: "Return",
+      driver: { a: "Enable / disable", d: "Toggles the robot on and off through the bridge, like the Driver Station’s Enable button." },
+      operator: { a: "Enable / disable", d: "Toggles the robot on and off through the bridge, like the Driver Station’s Enable button." } },
+    { id: "wasd", t: ["w", "a", "s", "d"], side: "bottom", x: 70, y: 396, to: [c("a")], k: "W A S D",
+      driver: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Field-relative, like the stick." },
+      operator: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Only while the controller’s sticks are centered." } },
+    { id: "z", t: ["z"], side: "bottom", x: 200, y: 396, to: [c("z")], k: "Z",
+      driver: { a: "Reset gyro", as: "A button", d: "Face the robot away from your alliance wall first." } },
+    { id: "x", t: ["x"], side: "bottom", x: 340, y: 396, to: [c("x")], k: "X",
+      driver: { a: "Defense lock", as: "B button", d: "Press to turn on or off. The wheels form an X." } },
+    { id: "c", t: ["c"], side: "bottom", x: 480, y: 396, to: [c("c")], k: "C",
+      driver: { a: "Fake vision", as: "X button", sim: true, d: "Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to clear." } },
+    { id: "v", t: ["v"], side: "bottom", x: 620, y: 396, to: [c("v")], k: "V",
+      driver: { a: "Slow mode", as: "Y button", d: "Press to turn on or off. 20% of the top speed." } },
+    { id: "up", t: ["up"], side: "right", lx: 966, y: 236, to: [c("up")], k: "Up arrow",
+      driver: { a: "Operator on / off", as: "D-pad up", d: "Turns the operator controller on or off." } },
+    { id: "lr", t: ["left", "right"], side: "right", lx: 966, y: 316, to: [c("right")], k: "Left / right arrows",
+      driver: { a: "Speed − / +", as: "D-pad left / right", d: "Steps the top speed by 1 ft/s. Hold to repeat." } },
+    { id: "down", t: ["down"], side: "right", lx: 966, y: 404, to: [c("down")], k: "Down arrow",
+      driver: { a: "Quick turn 90°", as: "D-pad down", d: "One press: counterclockwise. Two quick presses: clockwise." } },
+  ];
+
+  // Points where a label's line starts, and its elbow.
+  function route(co, geom) {
+    if (co.side === "left") return { from: [geom.leftX + 8, co.y], via: [geom.leftX + 36, co.y] };
+    if (co.side === "right") {
+      var rx = co.lx !== undefined ? co.lx : geom.rightX;
+      return { from: [rx - 8, co.y], via: [rx - (co.lx !== undefined ? 22 : 36), co.y] };
+    }
+    if (co.side === "top") return { from: [co.x, co.y + 30], via: null };
+    return { from: [co.x, co.y - 20], via: null };
+  }
+
+  function build(fig, callouts, geom) {
+    var svg = fig.querySelector("svg"), lines = svg.querySelector(".lines"), labels = svg.querySelector(".labels");
+    var role = "driver", pinned = null;
+    var shapes = {};
+    svg.querySelectorAll(".b").forEach(function (b) { shapes[b.getAttribute("data-t")] = b; });
+    var owner = {};          // button -> callout id
+    var parts = {};          // callout id -> {g, lines[], dots[]}
+
+    callouts.forEach(function (co) {
+      var r = route(co, geom), ls = [], ds = [];
+      co.to.forEach(function (p) {
+        var pts = [r.from].concat(r.via ? [r.via] : []).concat([p]);
+        ls.push(el("polyline", { "class": "ln", points: pts.map(function (q) { return q.join(","); }).join(" ") }, lines));
+      });
+      ds.push(el("circle", { "class": "dot", cx: r.from[0], cy: r.from[1], r: 3.5 }, lines));
+      var g = el("g", { "class": "co", tabindex: "0", role: "button" }, labels);
+      var anchor = co.side === "left" ? "end" : co.side === "right" ? "start" : "middle";
+      var x = co.side === "left" ? geom.leftX : co.side === "right" ? (co.lx !== undefined ? co.lx : geom.rightX) : co.x;
+      var y = co.side === "bottom" ? co.y + 6 : co.side === "top" ? co.y - 8 : co.y;
+      var hit = el("rect", { "class": "hit" }, g);
+      var tIn = el("text", { "class": "in", x: x, y: y - 7, "text-anchor": anchor }, g);
+      var tAct = el("text", { "class": "act", x: x, y: y + 15, "text-anchor": anchor }, g);
+      tIn.textContent = co.k;
+      co.t.forEach(function (t) { owner[t] = co.id; });
+      parts[co.id] = { co: co, g: g, hit: hit, act: tAct, lines: ls, dots: ds };
+      g.addEventListener("mouseenter", function () { show(co.id); });
+      g.addEventListener("mouseleave", function () { if (pinned !== co.id) hide(); });
+      g.addEventListener("focus", function () { show(co.id); });
+      g.addEventListener("blur", function () { pinned = null; hide(); });
+      g.addEventListener("click", function () { pinned = pinned === co.id ? null : co.id; pinned ? show(co.id) : hide(); });
+      g.addEventListener("keydown", function (e) { if (e.key === "Escape") { pinned = null; hide(); } });
+    });
+
+    Object.keys(shapes).forEach(function (t) {
+      var b = shapes[t];
+      b.addEventListener("mouseenter", function () { var id = owner[t]; if (id && parts[id].on) show(id); });
+      b.addEventListener("mouseleave", function () { if (!pinned) hide(); });
+      b.addEventListener("click", function () { var id = owner[t]; if (id && parts[id].on) { pinned = pinned === id ? null : id; pinned ? show(id) : hide(); } });
+    });
+    document.addEventListener("click", function (e) { if (pinned && !fig.contains(e.target)) { pinned = null; hide(); } });
+
+    function info(p) { return p.co[role]; }
+
+    function setRole(r) {
+      role = r; pinned = null; hide();
+      fig.querySelectorAll(".seg button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-role") === r); });
+      fig.querySelectorAll(".fig-note").forEach(function (n) { n.hidden = n.getAttribute("data-for") !== r; });
+      Object.keys(shapes).forEach(function (t) { shapes[t].classList.remove("used"); shapes[t].classList.add("off"); });
+      Object.keys(parts).forEach(function (id) {
+        var p = parts[id], i = info(p);
+        p.on = !!i;
+        p.g.style.display = p.lines[0].style.display = i ? "" : "none";
+        p.lines.concat(p.dots).forEach(function (l) { l.style.display = i ? "" : "none"; });
+        if (!i) return;
+        p.act.textContent = i.a;
+        p.g.setAttribute("aria-label", p.co.k + ": " + i.a);
+        p.co.t.forEach(function (t) { if (shapes[t]) { shapes[t].classList.add("used"); shapes[t].classList.remove("off"); } });
+        var bb = p.g.getBBox();
+        p.hit.setAttribute("x", bb.x - 6); p.hit.setAttribute("y", bb.y - 4);
+        p.hit.setAttribute("width", bb.width + 12); p.hit.setAttribute("height", bb.height + 8);
+      });
+    }
+
+    // A highlighted control's lines move in front of the drawing, with its
+    // buttons on top of them; everything goes back in place afterwards.
+    var front = svg.querySelector(".front"), spots = [];
+    function lift(e) {
+      var spot = document.createComment("");
+      e.parentNode.insertBefore(spot, e);
+      spots.push([spot, e]);
+      front.appendChild(e);
+    }
+    function mark(id, on) {
+      var p = parts[id], els = p.lines.concat(p.dots);
+      p.g.classList.toggle("hot", on);
+      els.forEach(function (l) { l.classList.toggle("hot", on); });
+      p.co.t.forEach(function (t) { if (shapes[t]) shapes[t].classList.toggle("hot", on); });
+      if (on) {
+        els.forEach(lift);
+        p.co.t.forEach(function (t) { if (shapes[t]) lift(shapes[t]); });
+      } else {
+        spots.forEach(function (s) { s[0].parentNode.replaceChild(s[1], s[0]); });
+        spots = [];
+      }
+    }
+
+    var current = null;
+    function show(id) {
+      if (current && current !== id) mark(current, false);
+      current = id;
+      mark(id, true);
+    }
+    function hide() { if (current) mark(current, false); current = null; }
+
+    fig.querySelectorAll(".seg button").forEach(function (b) { b.addEventListener("click", function () { setRole(b.getAttribute("data-role")); }); });
+    setRole(location.hash === "#operator" && fig.id === "pad-fig" ? "operator" : "driver");
+    return setRole;
+  }
+
+  // Draw the keyboard's keys.
+  var kbShapes = document.querySelector("#kb-fig .shapes");
+  KEYS.forEach(function (k) {
+    var g = el("g", { "class": "b key", "data-t": k.t }, kbShapes);
+    el("rect", { x: k.x, y: k.y, width: k.w || 54, height: 54, rx: 8 }, g);
+    var t = el("text", { x: k.x + (k.w || 54) / 2, y: k.y + 28, "class": k.small ? "small" : "" }, g);
+    t.textContent = k.label;
+  });
+
+  var padRole = build(document.getElementById("pad-fig"), PAD, { leftX: 230, rightX: 770 });
+  build(document.getElementById("kb-fig"), KB, { leftX: 0, rightX: 0 });
+  window.addEventListener("hashchange", function () { if (location.hash === "#operator") padRole("operator"); else if (location.hash === "#driver") padRole("driver"); });
+
+  // Printing: show the full tables, since there's no hovering on paper.
+  window.addEventListener("beforeprint", function () { document.querySelectorAll("details.full").forEach(function (d) { d.open = true; }); });
+})();
+</script>
+</body>
+</html>

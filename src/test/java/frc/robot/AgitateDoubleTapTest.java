@@ -280,6 +280,88 @@ class AgitateDoubleTapTest {
     assertEquals(15, maxSpeed(), 0.001, "back to 15");
   }
 
+  // Every dashboard value the controls can change.
+  static final String[] INPUT_KEYS = {
+      "Operator/Overridden", "Operator/Enabled", "Aim/Trigger Held", "Aim/Aiming",
+      "Drive/Speed", "Drive/Locked", "Drive/Turn Rate (deg per s)", "Aim/Lead Error (deg)",
+      "swerve/Max Speed (ft per s)", "TrapDoor/Open", "TrapDoor/Agitating", "TrapDoor/Setpoint",
+      "Robot/Pose"};
+
+  static java.util.Map<String, String> snapshot() {
+    var table = NetworkTableInstance.getDefault().getTable("SmartDashboard");
+    var values = new java.util.TreeMap<String, String>();
+    for (String key : INPUT_KEYS) {
+      var v = table.getEntry(key).getValue();
+      values.put(key, v.isValid() ? String.valueOf(v.getValue()) : "unset");
+    }
+    var pose = drivebase().getPose();
+    // To the nearest cm and degree: the sim gyro wanders a few hundredths of a degree
+    // on its own, with no input at all.
+    values.put("Robot/Pose", Math.round(pose.getX() * 100) + " cm, " + Math.round(pose.getY() * 100) + " cm, "
+        + Math.round(pose.getRotation().getDegrees()) + " deg");
+    return values;
+  }
+
+  static void pressEverything(XboxControllerSim pad, boolean held) {
+    double axis = held ? 1 : 0;
+    pad.setLeftX(axis); pad.setLeftY(axis); pad.setRightX(axis);
+    pad.setLeftTriggerAxis(axis); pad.setRightTriggerAxis(axis);
+    pad.setAButton(held); pad.setBButton(held); pad.setXButton(held); pad.setYButton(held);
+    pad.setLeftBumperButton(held); pad.setRightBumperButton(held);
+    pad.setStartButton(held); pad.setBackButton(held);
+  }
+
+  @Test
+  void disabledInputsDontChangeTheDashboard() {
+    XboxControllerSim operator = new XboxControllerSim(1);
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    // In the alliance zone, so a held right trigger would start auto aim if enabled.
+    drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
+    step(5);
+    DriverStationSim.setEnabled(false);
+    step(5);
+    var before = snapshot();
+
+    // Every button, stick and trigger on both controllers, then every D-pad direction,
+    // each held and released, and some double presses.
+    for (int round = 0; round < 2; round++) {
+      pressEverything(driver, true); pressEverything(operator, true); step(10);
+      pressEverything(driver, false); pressEverything(operator, false); step(3);
+    }
+    for (int angle : new int[] {0, 45, 90, 135, 180, 225, 270, 315}) {
+      driver.setPOV(angle); step(30); // longer than the D-pad repeat delay
+      driver.setPOV(-1); step(3);
+    }
+    pressEverything(driver, true); pressEverything(operator, true); step(10);
+    assertEquals(before, snapshot(), "nothing changes while held down and disabled");
+    pressEverything(driver, false); pressEverything(operator, false); step(30);
+    assertEquals(before, snapshot(), "nothing changes after release either");
+
+    DriverStationSim.setEnabled(true);
+    step(5);
+    assertEquals(before, snapshot(), "enabling with nothing held changes nothing");
+  }
+
+  static double headingDeg() { return drivebase().getPose().getRotation().getDegrees(); }
+
+  @Test
+  void resettingTheGyroAfterAQuickTurnDoesntTurnBack() {
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    driver.setPOV(-1);
+    drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(8, 4, edu.wpi.first.math.geometry.Rotation2d.kZero));
+    step(10);
+    // D-pad down: quick turn counterclockwise to 90, which it then holds.
+    driver.setPOV(180); step(1); driver.setPOV(-1);
+    step(120);
+    assertEquals(90, headingDeg(), 3, "quick turned to 90");
+    // A: reset the gyro while facing 90. Now that direction counts as 0.
+    driver.setAButton(true); step(2); driver.setAButton(false);
+    assertEquals(0, headingDeg(), 3, "gyro reset to 0");
+    step(100);
+    System.out.println("2 s after resetting the gyro: heading " + headingDeg());
+    assertEquals(0, headingDeg(), 3, "stays facing the same way: doesn't turn back");
+  }
+
   static boolean opEnabled() {
     try { var f = RobotContainer.class.getDeclaredField("operatorEnabled"); f.setAccessible(true); return f.getBoolean(container); }
     catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
