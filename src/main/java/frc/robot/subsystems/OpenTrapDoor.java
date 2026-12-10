@@ -4,6 +4,9 @@
 
 package frc.robot.subsystems;
 
+import edu.wpi.first.math.filter.Debouncer;
+import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.Alert;
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Inches;
 import static edu.wpi.first.units.Units.Meters;
@@ -18,8 +21,10 @@ import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import edu.wpi.first.math.controller.ElevatorFeedforward;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
+import java.util.function.BooleanSupplier;
 import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 import yams.gearing.GearBox;
 import yams.gearing.MechanismGearing;
@@ -74,14 +79,31 @@ public class OpenTrapDoor extends SubsystemBase {
 
   // Last position the trapdoor was told to go to, shown on the dashboard.
   private double m_setpoint = Constants.TrapDoor.kClosedPosition;
+  // True while agitate() is running, shown on the dashboard.
+  private boolean m_agitating = false;
+
+  // Alerts (Elastic "Alerts" tile).
+  private final Alert m_faultAlert =
+      new Alert("Trap door motor fault: check the SPARK MAX (lights, CAN wire, power).", AlertType.kError);
+  private final Alert m_hotAlert =
+      new Alert("Trap door motor is hot (over 70 C): give it a rest.", AlertType.kWarning);
+  private final Alert m_stallAlert =
+      new Alert("Trap door motor stalled: something may be jammed in the trap door.", AlertType.kWarning);
+  // Stalled = drawing over 35 A for half a second (the current limit is 50 A).
+  private final Debouncer m_stallDebounce = new Debouncer(0.5);
 
   @Override
   public void periodic() {
     // This method will be called once per scheduler run
     // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
-    SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint == Constants.TrapDoor.kOpenPosition);
+    // Open = told to go anywhere but closed, so it stays true while agitating.
+    SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint != Constants.TrapDoor.kClosedPosition);
+    SmartDashboard.putBoolean("TrapDoor/Agitating", m_agitating);
     SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
     SmartDashboard.putNumber("TrapDoor/Position", m_encoder.getPosition());
+    m_faultAlert.set(spark2.hasActiveFault());
+    m_hotAlert.set(spark2.getMotorTemperature() > 70);
+    m_stallAlert.set(m_stallDebounce.calculate(spark2.getOutputCurrent() > 35));
   }
 
   public void reachSetpoint(double setPoint) {
@@ -95,6 +117,31 @@ public class OpenTrapDoor extends SubsystemBase {
 
   public Command TrapDoor(double setPoint) {
     return runOnce(() -> reachSetpoint(setPoint));
+  }
+
+  /**
+   * Shakes the trapdoor so a stuck item falls out: swings a little back
+   * toward closed, then back to open, over and over until interrupted.
+   * Opens the trapdoor first if it was closed.
+   *
+   * @param stayOpen checked when agitating stops: true leaves the trapdoor open,
+   *                 false closes it.
+   */
+  public Command agitate(BooleanSupplier stayOpen) {
+    return Commands.sequence(
+        runOnce(() -> reachSetpoint(Constants.TrapDoor.kAgitatePosition)),
+        Commands.waitSeconds(Constants.TrapDoor.kAgitateSeconds),
+        runOnce(() -> reachSetpoint(Constants.TrapDoor.kOpenPosition)),
+        Commands.waitSeconds(Constants.TrapDoor.kAgitateSeconds))
+        .repeatedly()
+        .beforeStarting(() -> m_agitating = true)
+        .finallyDo(() -> {
+          reachSetpoint(stayOpen.getAsBoolean()
+              ? Constants.TrapDoor.kOpenPosition
+              : Constants.TrapDoor.kClosedPosition);
+          m_agitating = false;
+        })
+        .withName("Agitate trapdoor");
   }
 
 }

@@ -5,6 +5,7 @@
 package frc.robot;
 
 import edu.wpi.first.cscore.VideoCamera.WhiteBalance;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
 import swervelib.math.Matter;
@@ -23,10 +24,96 @@ import swervelib.math.Matter;
  */
 public final class Constants {
 
+  /** 2026 REBUILT field (WPILib field coordinates: blue alliance wall at x = 0). */
+  public static final class Field {
+    public static final double LENGTH = 16.541; // meters, wall to wall
+    // Hub centers: the middle of each hub's 8 AprilTags (blue tags 18-21 and 24-27,
+    // red tags 2-5 and 8-11) in WPILib's 2026-rebuilt-welded field layout.
+    public static final Translation2d BLUE_HUB = new Translation2d(4.6255, 4.0345);
+    public static final Translation2d RED_HUB = new Translation2d(11.9155, 4.0345);
+    // Alliance zone depth from your own alliance wall, in meters. Set to the hub's near
+    // face (blue tags 25/26 at x = 4.022). CHECK against the game manual's ALLIANCE ZONE.
+    public static final double ALLIANCE_ZONE_DEPTH = 4.022;
+  }
+
+  // Robot size with bumpers, in meters (front to back, side to side). Used to tell when
+  // any part of the robot is still in the alliance zone. 0.85 m matches the Elastic field
+  // widget; MEASURE the real robot and update these.
+  public static final double ROBOT_LENGTH_WITH_BUMPERS = 0.85;
+  public static final double ROBOT_WIDTH_WITH_BUMPERS = 0.85;
+
+  /** Auto aim at the hub (hold right trigger in your alliance zone). */
+  /**
+   * Stopping the robot from turning itself (auto aim, D-pad down quick turn) into
+   * something in the way: if it asks to turn at least MIN_TURN_DEG_PER_S but the gyro
+   * shows it turning less than FRACTION of that for SECONDS, it stops turning.
+   */
+  public static final class Blocked {
+    // Tuned in sim (AimTuningTest.blockedSweep): catches a pinned robot in about 0.16 s
+    // with no false alarms in normal quick turns and aiming.
+    public static final double MIN_TURN_DEG_PER_S = 30;
+    public static final double FRACTION = 0.4;
+    public static final double SECONDS = 0.1;
+    // How quickly the robot normally follows a turn command (seconds): the turn rate it
+    // should reach is the command smoothed over this long.
+    public static final double RESPONSE_SECONDS = 0.15;
+    // Not checked while the driver asks for more than this fraction of top speed: then
+    // the motors are busy driving and the robot can't turn as fast as asked anyway.
+    public static final double SKIP_ABOVE_SPEED_FRACTION = 0.5;
+  }
+
+  public static final class Aim {
+    // Aim from where the robot will be this far in the future (seconds), based on its
+    // current velocity. Just covers the delay in turning; the robot also turns at the rate
+    // the hub's direction is changing, so it doesn't need more. Bigger values point it
+    // ahead of the hub on purpose (0.3 was ~10-20 deg off while driving). Tuned in sim
+    // (AimTuningTest): 0.05 stays within ~1 deg of the hub while driving.
+    public static final double LOOKAHEAD_SECONDS = 0.05;
+    // Tuned in the physics sim (AimTuningTest): settles 0.4 s after stopping, no swing past.
+    // Turn rate (rad/s) per radian of aim error. Higher turns harder; too high swings past.
+    public static final double KP = 10.0;
+    // About how long (seconds) the robot takes to reach a new requested speed. Used to
+    // predict stopping and starting.
+    public static final double SPEED_CHANGE_SECONDS = 0.1;
+    // Damping: slows the turn as it closes in on the target so it doesn't swing past.
+    // Raise it if the robot swings past the hub; too high makes aiming sluggish.
+    public static final double KD = 1.0;
+  }
+
   public static final double ROBOT_MASS = (148 - 20.3) * 0.453592; // 32lbs * kg per pound
   public static final Matter CHASSIS = new Matter(new Translation3d(0, 0, Units.inchesToMeters(8)), ROBOT_MASS);
   public static final double LOOP_TIME = 0.13; // s, 20ms + 110ms sprk max velocity lag
-  public static final double MAX_SPEED = Units.feetToMeters(5);
+  public static final double MAX_SPEED = Units.feetToMeters(15);
+  // D-pad down: a second press within this many seconds of the first is a double press
+  // (turn clockwise). A single press waits this long before turning counterclockwise.
+  // Longer than the left trigger's double-tap: D-pad presses are slower.
+  public static final double QUICK_TURN_DOUBLE_PRESS_SECONDS = 0.3;
+  // D-pad down quick turn holds still within this many degrees of its target.
+  public static final double QUICK_TURN_HOLD_DEGREES = 0.5;
+  // Slowest the quick turn corrects near its target; slower than about 8 deg/s the swerve
+  // modules don't move at all (YAGSL ignores module speeds under 1% of max).
+  public static final double QUICK_TURN_MIN_DEGREES_PER_SECOND = 15;
+  // Quick turn: turn rate (rad/s) = the smaller of sqrt(2 * DECEL * error) and
+  // KP * error (error in rad), minus KD * measured turn rate. Tuned in sim
+  // (AimTuningTest.quickTurnSweep): within 2 deg about 0.56 s after the turn starts, no
+  // swinging past, then holds within 0.5 deg.
+  // DECEL is high enough that it doesn't limit anything; lower it if the real robot
+  // swings past.
+  public static final double QUICK_TURN_KP = 20.0;
+  public static final double QUICK_TURN_KD = 2.0;
+  public static final double QUICK_TURN_DECEL = 1000.0; // rad/s^2
+  // Sim only: hold driver X this long (seconds) to remove all fake vision readings.
+  public static final double FAKE_VISION_CLEAR_HOLD_SECONDS = 0.6;
+  // Driver D-pad left/right lowers/raises the current mode's top speed by this much
+  // (ft/s). Fast mode: MIN_TOP_SPEED to MAX_SPEED. Slow mode: MIN_SLOW_SPEED to the
+  // fast speed.
+  public static final double TOP_SPEED_STEP_FEET = 1;
+  public static final double MIN_TOP_SPEED = Units.feetToMeters(3);
+  public static final double MIN_SLOW_SPEED = Units.feetToMeters(1);
+  // Holding D-pad left/right: wait this long (seconds), then step every
+  // TOP_SPEED_REPEAT_SECONDS until released.
+  public static final double TOP_SPEED_REPEAT_DELAY = 0.4;
+  public static final double TOP_SPEED_REPEAT_SECONDS = 0.1;
   // Maximum speed of the robot in meters per second, used to limit acceleration.
 
   // public static final class AutonConstants
@@ -73,6 +160,13 @@ public final class Constants {
     public static final double kArmEncoderDistPerPulse = 2.0 * Math.PI / 4096;
     public static final String kArmPKey = "ArmP";
     public static final double kClosedPosition = 0.0;
-    public static final double kOpenPosition = Units.degreesToRotations(-60);
+    public static final double kOpenPosition = -0.167; // rotations, about -60 degrees
+    // Agitate (double-tap left trigger): swing between open and this
+    // position, 15 degrees back toward closed, to shake loose a stuck item.
+    public static final double kAgitatePosition = Units.degreesToRotations(-45);
+    // Time spent at each end of the swing, in seconds.
+    public static final double kAgitateSeconds = 0.15;
+    // Two left trigger presses this close together (seconds) count as a double-tap.
+    public static final double kDoubleTapSeconds = 0.25;
     }
 }

@@ -22,6 +22,9 @@
 //     mapping in the settings. Keys only count while one of "keyboardApps" is
 //     in front, and not while a menu or another app's pop-up (e.g. Spotlight)
 //     is open, so typing elsewhere never drives the robot.
+//   Driver (menu): which input is the driver (joystick 0) and which is the
+//     operator (joystick 1), or only one of them. With no controller
+//     connected, the keyboard always takes the driver's slot.
 //   Driver Station: enabled/disabled, mode, and alliance station, set from the
 //     menu bar. "toggleEnableKey" (default Return) toggles enable, like the
 //     real Driver Station's Enter-to-disable.
@@ -272,13 +275,41 @@ func connectedControllers() -> [GCController] {
   GCController.controllers().filter { $0.extendedGamepad != nil }
 }
 
+// Which input drives (the first slot, firstControllerSlot, normally joystick 0)
+// and which is the operator (keyboardSlot, normally joystick 1). Picked in the
+// menu's "Driver" submenu and remembered between launches.
+enum Inputs: String, CaseIterable {
+  case controllerDrives = "Controller (keyboard is operator)"
+  case keyboardDrives = "Keyboard (controller is operator)"
+  case controllerOnly = "Controller only (keyboard off)"
+  case keyboardOnly = "Keyboard only (controllers off)"
+}
+var inputs = Inputs(rawValue: UserDefaults.standard.string(forKey: "inputs") ?? "") ?? .controllerDrives
+
+// The keyboard's joystick slot right now, or -1 when it's off. The keyboard
+// takes the driver's slot when it's picked as driver, and also when no
+// controller is connected, so a keyboard alone always drives.
+func keyboardSlotNow() -> Int {
+  if settings.keyboardSlot < 0 || inputs == .controllerOnly { return -1 }
+  if inputs == .keyboardDrives || inputs == .keyboardOnly || connectedControllers().isEmpty {
+    return settings.firstControllerSlot
+  }
+  return settings.keyboardSlot
+}
+
+// The controllers that are sent to the sim (none in "Keyboard only").
+func activeControllers() -> [GCController] {
+  inputs == .keyboardOnly ? [] : connectedControllers()
+}
+
 // Joystick slots for the connected controllers: consecutive from
 // firstControllerSlot, skipping the keyboard's slot, up to slot 5.
 func controllerSlots(count: Int) -> [Int] {
   var slots: [Int] = []
   var slot = settings.firstControllerSlot
+  let keyboard = keyboardSlotNow()
   while slots.count < count && slot <= 5 {
-    if slot != settings.keyboardSlot { slots.append(slot) }
+    if slot != keyboard { slots.append(slot) }
     slot += 1
   }
   return slots
@@ -450,11 +481,10 @@ func hasInputMonitoring() -> Bool {
   CGPreflightListenEventAccess() || IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
 }
 
-// The panel's Allow buttons: macOS's standard request, then System Settings
-// opens straight to the right page.
+// The panel's Allow buttons open System Settings straight to the right page.
+// Accessibility skips macOS's own request (AXIsProcessTrustedWithOptions with
+// prompt), since that only shows an extra pop-up pointing to the same page.
 func requestAccessibility() {
-  let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-  AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
   NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
 }
 func requestInputMonitoring() {
@@ -486,6 +516,363 @@ func relaunch() {
   shutDown()
 }
 
+// MARK: - Window layout
+
+// "Choose Windows..." records where the chosen windows are (app, title, position, size)
+// in the current layout of window-layouts.json next to the settings file. "Snap Windows to Layout" puts those
+// windows back there. Moving other apps' windows needs the Accessibility permission.
+
+struct SavedWindow: Codable {
+  var app: String
+  var title: String
+  var x: Double
+  var y: Double
+  var width: Double
+  var height: Double
+}
+
+// Several named layouts live in window-layouts.json; "current" is the one Snap and
+// Choose Windows use.
+struct WindowLayout: Codable {
+  var name: String
+  var windows: [SavedWindow]
+}
+struct WindowLayouts: Codable {
+  var current: String
+  var layouts: [WindowLayout]
+}
+
+let windowLayoutsURL = settingsURL.deletingLastPathComponent().appendingPathComponent("window-layouts.json")
+// The single layout from before there were several; moved in as "Layout 1".
+let oldWindowLayoutURL = settingsURL.deletingLastPathComponent().appendingPathComponent("window-layout.json")
+
+func loadWindowLayouts() -> WindowLayouts {
+  if let data = try? Data(contentsOf: windowLayoutsURL),
+     var all = try? JSONDecoder().decode(WindowLayouts.self, from: data), !all.layouts.isEmpty {
+    if !all.layouts.contains(where: { $0.name == all.current }) { all.current = all.layouts[0].name }
+    return all
+  }
+  var first = WindowLayout(name: "Layout 1", windows: [])
+  if let data = try? Data(contentsOf: oldWindowLayoutURL),
+     let old = try? JSONDecoder().decode([SavedWindow].self, from: data) {
+    first.windows = old
+  }
+  return WindowLayouts(current: first.name, layouts: [first])
+}
+
+func saveWindowLayouts(_ all: WindowLayouts) {
+  let encoder = JSONEncoder()
+  encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+  try? encoder.encode(all).write(to: windowLayoutsURL)
+}
+
+/// Windows of the current layout.
+func loadWindowLayout() -> [SavedWindow] {
+  let all = loadWindowLayouts()
+  return all.layouts.first { $0.name == all.current }?.windows ?? []
+}
+
+/// Replaces the windows of the current layout.
+func saveCurrentLayoutWindows(_ windows: [SavedWindow]) {
+  var all = loadWindowLayouts()
+  if let i = all.layouts.firstIndex(where: { $0.name == all.current }) { all.layouts[i].windows = windows }
+  saveWindowLayouts(all)
+}
+
+/// Asks for a layout name. Returns nil on Cancel, or for a blank or already-used name.
+func askLayoutName(title: String, message: String, initial: String, allowing existing: String? = nil) -> String? {
+  if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+  let alert = NSAlert()
+  alert.messageText = title
+  alert.informativeText = message
+  alert.addButton(withTitle: "OK")
+  alert.addButton(withTitle: "Cancel")
+  let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+  field.stringValue = initial
+  alert.accessoryView = field
+  alert.window.initialFirstResponder = field
+  guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+  let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+  if name.isEmpty { log("A layout needs a name."); return nil }
+  if name != existing && loadWindowLayouts().layouts.contains(where: { $0.name == name }) {
+    log("There is already a layout called \"\(name)\".")
+    return nil
+  }
+  return name
+}
+
+func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+  var value: CFTypeRef?
+  return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+func axFrame(_ window: AXUIElement) -> CGRect? {
+  guard let p = axAttribute(window, kAXPositionAttribute), let s = axAttribute(window, kAXSizeAttribute) else { return nil }
+  var point = CGPoint.zero, size = CGSize.zero
+  guard AXValueGetValue(p as! AXValue, .cgPoint, &point), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
+  return CGRect(origin: point, size: size)
+}
+
+func setAxFrame(_ window: AXUIElement, _ frame: CGRect) {
+  var point = frame.origin, size = frame.size
+  guard let p = AXValueCreate(.cgPoint, &point), let s = AXValueCreate(.cgSize, &size) else { return }
+  // Position, size, then position again: a window moving to another screen can be
+  // squeezed by the old screen's edge on the first move.
+  AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p)
+  AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, s)
+  AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p)
+}
+
+// Ordinary apps (with a Dock icon), not this one.
+func layoutApps() -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter {
+    $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+  }
+}
+
+// An app's real windows: not minimized, not tiny (skips tooltips, popovers and such).
+func appWindows(_ app: NSRunningApplication) -> [AXUIElement] {
+  let element = AXUIElementCreateApplication(app.processIdentifier)
+  guard let windows = axAttribute(element, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
+  return windows.filter { window in
+    if (axAttribute(window, kAXMinimizedAttribute) as? Bool) == true { return false }
+    guard let frame = axFrame(window) else { return false }
+    return frame.width >= 100 && frame.height >= 100
+  }
+}
+
+func appLabel(_ app: NSRunningApplication) -> String { app.localizedName ?? app.bundleIdentifier ?? "?" }
+
+/// Moves windows to the saved layout. A saved window is matched to an open window of the
+/// same app with the same title, or else to that app's next unmatched window.
+/// Returns (moved, saved windows with no open window to move).
+/// Then focuses the moved windows one at a time in saved order, so the last saved
+/// window ends up in front.
+func snapWindows() -> (moved: Int, notOpen: Int) {
+  let layout = loadWindowLayout()
+  var moved = 0, notOpen = 0
+  let apps = layoutApps()
+  // Saved-layout index -> (app, window) it was moved onto.
+  var placed: [Int: (NSRunningApplication, AXUIElement)] = [:]
+  for appName in Set(layout.map { $0.app }) {
+    let indices = layout.indices.filter { layout[$0].app == appName }
+    var open = apps.filter { appLabel($0) == appName }.flatMap { app in appWindows(app).map { (app, $0) } }
+    var unmatched: [Int] = []
+    for i in indices {
+      let entry = layout[i]
+      if let j = open.firstIndex(where: { (axAttribute($0.1, kAXTitleAttribute) as? String ?? "") == entry.title }) {
+        let target = open.remove(at: j)
+        setAxFrame(target.1, CGRect(x: entry.x, y: entry.y, width: entry.width, height: entry.height))
+        placed[i] = target
+        moved += 1
+      } else {
+        unmatched.append(i)
+      }
+    }
+    for i in unmatched {
+      if open.isEmpty { notOpen += 1; continue }
+      let entry = layout[i]
+      let target = open.removeFirst()
+      setAxFrame(target.1, CGRect(x: entry.x, y: entry.y, width: entry.width, height: entry.height))
+      placed[i] = target
+      moved += 1
+    }
+  }
+  focusInOrder(placed.keys.sorted().compactMap { placed[$0] })
+  return (moved, notOpen)
+}
+
+/// Brings each window to the front in turn, a moment apart so each app has time to
+/// come forward before the next one.
+func focusInOrder(_ windows: [(NSRunningApplication, AXUIElement)]) {
+  for (n, (app, window)) in windows.enumerated() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 * Double(n)) {
+      app.activate(options: [])
+      AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
+                                   kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+      AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+      AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+  }
+}
+
+// MARK: - Choose windows
+
+// "Choose Windows..." lists every open window with a checkbox (plus saved windows that
+// aren't open now). Save Selected saves only the checked ones as the layout, at their
+// current position and size (saved-but-not-open ones keep their saved position).
+final class WindowChooser: NSObject, NSWindowDelegate {
+  private struct Row {
+    let saved: SavedWindow      // what gets saved if checked
+    let open: Bool
+    let text: String
+    let checkbox: NSButton
+  }
+  private var window: NSWindow?
+  private var rows: [Row] = []
+  // Checked rows in the order they were checked: the saved order, and the order Snap
+  // focuses them in (last one ends up in front).
+  private var order: [Int] = []
+  private let contentWidth: CGFloat = 520
+
+  func show() {
+    window?.close()
+    build()
+    if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    window?.makeKeyAndOrderFront(nil)
+  }
+
+  private func key(_ w: SavedWindow) -> String { w.app + "\u{1}" + w.title }
+
+  private func build() {
+    let layout = loadWindowLayout()
+    let savedKeys = Set(layout.map(key))
+    var entries: [(SavedWindow, Bool)] = []
+    for app in layoutApps().sorted(by: { appLabel($0).lowercased() < appLabel($1).lowercased() }) {
+      for w in appWindows(app) {
+        guard let f = axFrame(w) else { continue }
+        entries.append((SavedWindow(app: appLabel(app), title: axAttribute(w, kAXTitleAttribute) as? String ?? "",
+                                    x: f.origin.x, y: f.origin.y, width: f.width, height: f.height), true))
+      }
+    }
+    let openKeys = Set(entries.map { key($0.0) })
+    for w in layout where !openKeys.contains(key(w)) { entries.append((w, false)) }
+
+    let list = NSStackView()
+    list.orientation = .vertical
+    list.alignment = .leading
+    list.spacing = 6
+    rows = []
+    for (saved, open) in entries {
+      var text = saved.app + (saved.title.isEmpty ? "" : " \u{2014} " + saved.title)
+      if !open { text += "   (not open; keeps its saved spot)" }
+      let box = NSButton(checkboxWithTitle: text, target: self, action: #selector(toggled(_:)))
+      box.tag = rows.count
+      box.state = savedKeys.contains(key(saved)) ? .on : .off
+      box.lineBreakMode = .byTruncatingTail
+      box.widthAnchor.constraint(lessThanOrEqualToConstant: contentWidth - 20).isActive = true
+      if !open { box.contentTintColor = .secondaryLabelColor }
+      list.addArrangedSubview(box)
+      rows.append(Row(saved: saved, open: open, text: text, checkbox: box))
+    }
+    // Already-saved windows start in their saved order.
+    let savedOrder = layout.map(key)
+    order = rows.indices.filter { rows[$0].checkbox.state == .on }
+      .sorted { (savedOrder.firstIndex(of: key(rows[$0].saved)) ?? 0) < (savedOrder.firstIndex(of: key(rows[$1].saved)) ?? 0) }
+    renumber()
+    if entries.isEmpty {
+      list.addArrangedSubview(NSTextField(labelWithString: "No open windows found."))
+    }
+
+    // Scrolling list, so lots of windows still fit on screen.
+    let document = FlippedView()
+    list.translatesAutoresizingMaskIntoConstraints = false
+    document.addSubview(list)
+    NSLayoutConstraint.activate([
+      list.topAnchor.constraint(equalTo: document.topAnchor, constant: 4),
+      list.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 4),
+      list.trailingAnchor.constraint(lessThanOrEqualTo: document.trailingAnchor),
+      list.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -4),
+    ])
+    document.frame = NSRect(x: 0, y: 0, width: contentWidth, height: list.fittingSize.height + 8)
+    let scroll = NSScrollView()
+    scroll.documentView = document
+    scroll.hasVerticalScroller = true
+    scroll.borderType = .bezelBorder
+    scroll.drawsBackground = false
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    let listHeight = min(max(list.fittingSize.height + 12, 60), 380)
+    NSLayoutConstraint.activate([
+      scroll.widthAnchor.constraint(equalToConstant: contentWidth),
+      scroll.heightAnchor.constraint(equalToConstant: listHeight),
+    ])
+
+    let title = NSTextField(labelWithString: "Choose Windows for \u{201C}\(loadWindowLayouts().current)\u{201D}")
+    title.font = .boldSystemFont(ofSize: 16)
+    let intro = NSTextField(wrappingLabelWithString:
+      "Check the windows to save in this layout, in the order you want them focused (the number shows the order; the last one ends up in front). Snap Windows to Layout moves only these, back to where they are now.")
+    intro.font = .systemFont(ofSize: 11)
+    intro.textColor = .secondaryLabelColor
+    intro.preferredMaxLayoutWidth = contentWidth
+
+    func button(_ t: String, _ sel: Selector) -> NSButton {
+      let b = NSButton(title: t, target: self, action: sel)
+      b.bezelStyle = .rounded
+      return b
+    }
+    let save = button("Save Selected", #selector(saveSelected))
+    save.keyEquivalent = "\r"
+    let cancel = button("Cancel", #selector(cancel))
+    cancel.keyEquivalent = "\u{1b}"
+    let buttons = NSStackView(views: [button("Select All", #selector(selectAll)), button("Select None", #selector(selectNone)),
+                                      NSView(), cancel, save])
+    buttons.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
+
+    let stack = NSStackView(views: [title, intro, scroll, buttons])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 12
+
+    let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    w.title = "Sim Controller Bridge"
+    w.isReleasedWhenClosed = false
+    w.level = .floating
+    w.delegate = self
+    let container = NSView()
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
+      stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
+      stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+      stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+    ])
+    w.contentView = container
+    w.setContentSize(container.fittingSize)
+    w.center()
+    window = w
+  }
+
+  @objc private func toggled(_ sender: NSButton) {
+    order.removeAll { $0 == sender.tag }
+    if sender.state == .on { order.append(sender.tag) }
+    renumber()
+  }
+  private func renumber() {
+    for (i, row) in rows.enumerated() {
+      let n = order.firstIndex(of: i).map { "\($0 + 1).  " } ?? ""
+      row.checkbox.title = n + row.text
+    }
+  }
+  @objc private func selectAll() {
+    for i in rows.indices where rows[i].checkbox.state == .off {
+      rows[i].checkbox.state = .on
+      order.append(i)
+    }
+    renumber()
+  }
+  @objc private func selectNone() {
+    rows.forEach { $0.checkbox.state = .off }
+    order = []
+    renumber()
+  }
+  @objc private func cancel() { window?.close() }
+  @objc private func saveSelected() {
+    let chosen = order.map { rows[$0].saved }
+    saveCurrentLayoutWindows(chosen)
+    log("Saved \(chosen.count) window\(chosen.count == 1 ? "" : "s") in \"\(loadWindowLayouts().current)\".")
+    window?.close()
+  }
+}
+
+// Top-down coordinates, so the window list starts at the top of the scroll view.
+final class FlippedView: NSView {
+  override var isFlipped: Bool { true }
+}
+
+let windowChooser = WindowChooser()
+
 // MARK: - Menu bar
 
 final class MenuBar: NSObject, NSMenuDelegate {
@@ -513,7 +900,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
   // Rebuild the menu each time it opens, so it always shows the current state.
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    func info(_ text: String) { menu.addItem(withTitle: text, action: nil, keyEquivalent: "") }
+    func info(_ text: String, into m: NSMenu? = nil) { (m ?? menu).addItem(withTitle: text, action: nil, keyEquivalent: "") }
     @discardableResult
     func action(_ title: String, _ selector: Selector, checked: Bool = false, object: Any? = nil, into m: NSMenu? = nil) -> NSMenuItem {
       let entry = (m ?? menu).addItem(withTitle: title, action: selector, keyEquivalent: "")
@@ -528,13 +915,17 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
 
     info(sim.connected ? "Simulator: connected" : "Simulator: waiting for it to start...")
-    let pads = connectedControllers()
-    if pads.isEmpty { info("Controllers: none") }
+    let pads = activeControllers()
+    if connectedControllers().isEmpty { info("Controllers: none") }
+    else if pads.isEmpty { info("Controllers: off") }
     for (pad, slot) in zip(pads, controllerSlots(count: pads.count)) {
       info("Joystick \(slot): \(pad.vendorName ?? "game controller")")
     }
-    if settings.keyboardSlot >= 0 {
-      info("Joystick \(settings.keyboardSlot): keyboard" + (typingElsewhere ? " (paused: \(typingElsewhereReason))" : ""))
+    let keyboard = keyboardSlotNow()
+    if keyboard >= 0 {
+      info("Joystick \(keyboard): keyboard" + (typingElsewhere ? " (paused: \(typingElsewhereReason))" : ""))
+    } else {
+      info("Keyboard: off")
     }
     if !lastMessage.isEmpty { info("Last: " + lastMessage) }
     if !settingsError.isEmpty { info("⚠️ " + settingsError) }
@@ -548,6 +939,35 @@ final class MenuBar: NSObject, NSMenuDelegate {
     let stationMenu = NSMenu()
     for s in stations { action(stationLabel(s), #selector(pickStation(_:)), checked: s == station, object: s, into: stationMenu) }
     submenu("Alliance Station: \(stationLabel(station))", stationMenu)
+    let inputsMenu = NSMenu()
+    for i in Inputs.allCases { action(i.rawValue, #selector(pickInputs(_:)), checked: i == inputs, object: i.rawValue, into: inputsMenu) }
+    let driverName = inputs == .controllerDrives || inputs == .controllerOnly ? "Controller" : "Keyboard"
+    submenu("Driver: \(driverName)", inputsMenu)
+    menu.addItem(.separator())
+
+    let layouts = loadWindowLayouts()
+    let layout = loadWindowLayout()
+    let layoutMenu = NSMenu()
+    if layout.isEmpty {
+      info("\(layouts.current): no windows chosen yet", into: layoutMenu)
+    } else {
+      let apps = Array(Set(layout.map { $0.app })).sorted()
+      info("\(layouts.current): \(layout.count) window\(layout.count == 1 ? "" : "s") (\(apps.joined(separator: ", ")))", into: layoutMenu)
+    }
+    action("Snap Windows to Layout", #selector(snapWindowsToLayout), into: layoutMenu)
+    action("Choose Windows...", #selector(chooseWindows), into: layoutMenu)
+    layoutMenu.addItem(.separator())
+    info("Layouts:", into: layoutMenu)
+    for l in layouts.layouts {
+      action(l.name, #selector(pickWindowLayout(_:)), checked: l.name == layouts.current, object: l.name, into: layoutMenu)
+    }
+    layoutMenu.addItem(.separator())
+    action("New Layout...", #selector(newWindowLayout), into: layoutMenu)
+    action("Rename Layout...", #selector(renameWindowLayout), into: layoutMenu)
+    if layouts.layouts.count > 1 { action("Delete Layout...", #selector(deleteWindowLayout), into: layoutMenu) }
+    layoutMenu.addItem(.separator())
+    action("Open Layouts File...", #selector(openWindowLayoutFile), into: layoutMenu)
+    submenu("Window Layout: \(layouts.current)", layoutMenu)
     menu.addItem(.separator())
 
     action("Reload Controllers", #selector(reloadControllers))
@@ -580,6 +1000,15 @@ final class MenuBar: NSObject, NSMenuDelegate {
     UserDefaults.standard.set(s, forKey: "station")
     log("Alliance station: \(stationLabel(s)).")
   }
+  @objc func pickInputs(_ sender: NSMenuItem) {
+    guard let raw = sender.representedObject as? String, let i = Inputs(rawValue: raw) else { return }
+    setInputs(i)
+  }
+  private func setInputs(_ i: Inputs) {
+    inputs = i
+    UserDefaults.standard.set(i.rawValue, forKey: "inputs")
+    log("Driver: \(i.rawValue).")
+  }
   @objc func openSettings() { NSWorkspace.shared.open(settingsURL) }
   @objc func reloadSettings() {
     let oldURL = settings.simulatorURL
@@ -588,6 +1017,78 @@ final class MenuBar: NSObject, NSMenuDelegate {
     log(settingsError.isEmpty ? "Settings reloaded." : settingsError)
   }
   @objc func showPermissions() { permissionsWindow.show() }
+  @objc func snapWindowsToLayout() {
+    guard hasAccessibility() else {
+      log("Snapping windows needs the Accessibility permission.")
+      permissionsWindow.show()
+      return
+    }
+    if loadWindowLayout().isEmpty {
+      log("No window layout saved yet: arrange your windows, then use Choose Windows...")
+      return
+    }
+    let result = snapWindows()
+    log("Snapped \(result.moved) window\(result.moved == 1 ? "" : "s")" +
+        (result.notOpen > 0 ? "; \(result.notOpen) saved window\(result.notOpen == 1 ? " isn't" : "s aren't") open." : "."))
+  }
+  @objc func chooseWindows() {
+    guard hasAccessibility() else {
+      log("Choosing windows needs the Accessibility permission.")
+      permissionsWindow.show()
+      return
+    }
+    windowChooser.show()
+  }
+  @objc func pickWindowLayout(_ sender: NSMenuItem) {
+    guard let name = sender.representedObject as? String else { return }
+    var all = loadWindowLayouts()
+    all.current = name
+    saveWindowLayouts(all)
+    log("Window layout: \(name).")
+  }
+  // Makes an empty layout, switches to it, and opens Choose Windows for it.
+  @objc func newWindowLayout() {
+    var all = loadWindowLayouts()
+    var n = all.layouts.count + 1
+    while all.layouts.contains(where: { $0.name == "Layout \(n)" }) { n += 1 }
+    guard let name = askLayoutName(title: "New Layout", message: "Name the new window layout.",
+                                   initial: "Layout \(n)") else { return }
+    all.layouts.append(WindowLayout(name: name, windows: []))
+    all.current = name
+    saveWindowLayouts(all)
+    log("Made layout \"\(name)\".")
+    chooseWindows()
+  }
+  @objc func renameWindowLayout() {
+    var all = loadWindowLayouts()
+    let old = all.current
+    guard let name = askLayoutName(title: "Rename Layout", message: "New name for \"\(old)\":",
+                                   initial: old, allowing: old), name != old else { return }
+    if let i = all.layouts.firstIndex(where: { $0.name == old }) { all.layouts[i].name = name }
+    all.current = name
+    saveWindowLayouts(all)
+    log("Renamed \"\(old)\" to \"\(name)\".")
+  }
+  @objc func deleteWindowLayout() {
+    var all = loadWindowLayouts()
+    guard all.layouts.count > 1 else { return }
+    if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    let alert = NSAlert()
+    alert.messageText = "Delete \"\(all.current)\"?"
+    alert.informativeText = "Its saved window positions are removed."
+    alert.addButton(withTitle: "Delete")
+    alert.addButton(withTitle: "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    let gone = all.current
+    all.layouts.removeAll { $0.name == gone }
+    all.current = all.layouts[0].name
+    saveWindowLayouts(all)
+    log("Deleted \"\(gone)\"; now using \"\(all.current)\".")
+  }
+  @objc func openWindowLayoutFile() {
+    if !FileManager.default.fileExists(atPath: windowLayoutsURL.path) { saveWindowLayouts(loadWindowLayouts()) }
+    NSWorkspace.shared.open(windowLayoutsURL)
+  }
   @objc func quit() { shutDown() }
 
   // For a controller that reconnected (e.g. over Bluetooth) but wasn't picked up.
@@ -618,17 +1119,17 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   struct Permission {
     let name: String
     let purpose: String
-    let addHint: String?  // Shown under the row while missing.
+    let addHint: String?  // Shown under the row once Allow is clicked, while still missing.
     let isGranted: () -> Bool
     let request: () -> Void
   }
   let permissions = [
     Permission(name: "Input Monitoring",
                purpose: "Lets the app receive keystrokes from any app, so keys can drive the robot while the sim or AdvantageScope is in front.",
-               addHint: nil,
+               addHint: "Not in the list? Click + under the list and choose Sim Controller Bridge in Applications.",
                isGranted: hasInputMonitoring, request: { requestInputMonitoring() }),
     Permission(name: "Accessibility",
-               purpose: "Lets the app control your Mac\u{2019}s keyboard input, so it can hide driving keys from apps that also use them (like L pausing AdvantageScope).",
+               purpose: "Lets the app control your Mac\u{2019}s keyboard input, so it can hide driving keys from apps that also use them (like L pausing AdvantageScope), and move windows for Window Layout.",
                addHint: nil,
                isGranted: hasAccessibility, request: { requestAccessibility() }),
   ]
@@ -637,12 +1138,14 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   private var rows: [(icon: NSImageView, status: NSTextField, button: NSButton, hint: NSTextField?)] = []
   private let summary = NSTextField(wrappingLabelWithString: "")
   private var timer: Timer?
+  private var clickedAllow = Set<Int>()  // rows whose Allow button was clicked
   private let contentWidth: CGFloat = 560
 
   func missingCount() -> Int { permissions.filter { !$0.isGranted() }.count }
 
   func show() {
     if window == nil { build() }
+    window?.level = .floating
     refresh()
     if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
     window?.makeKeyAndOrderFront(nil)
@@ -759,13 +1262,13 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   private func refresh() {
     // SCB_PREVIEW_GRANTED=1 draws every row as granted (for checking the layout).
     let preview = ProcessInfo.processInfo.environment["SCB_PREVIEW_GRANTED"] != nil
-    for (p, row) in zip(permissions, rows) {
+    for (i, (p, row)) in zip(permissions, rows).enumerated() {
       let granted = preview || p.isGranted()
       row.icon.image = NSImage(systemSymbolName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
                                accessibilityDescription: granted ? "Granted" : "Not granted")
       row.icon.contentTintColor = granted ? .systemGreen : .systemOrange
       row.status.isHidden = !granted
-      row.hint?.isHidden = granted
+      row.hint?.isHidden = granted || !clickedAllow.contains(i)
       row.button.isHidden = granted
     }
     let missing = missingCount()
@@ -777,7 +1280,17 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   }
 
   @objc private func grant(_ sender: NSButton) {
-    permissions[sender.tag].request()
+    let row = sender.tag
+    permissions[row].request()
+    // Let System Settings come to the front and stay there: this window stops
+    // floating above other apps (show() makes it float again).
+    window?.level = .normal
+    // Show the hint after a moment, once System Settings is open, without
+    // bringing this window forward.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.375) { [weak self] in
+      self?.clickedAllow.insert(row)
+      self?.refresh()
+    }
   }
 
   @objc private func close() { window?.close() }
@@ -852,14 +1365,15 @@ interrupt.resume()
 Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
   updateTypingElsewhere()
   var slotsNow = Set<Int>()
-  let pads = connectedControllers()
+  let pads = activeControllers()
   for (pad, slot) in zip(pads, controllerSlots(count: pads.count)) {
     sim.send(gamepadState(pad).message(slot: slot))
     slotsNow.insert(slot)
   }
-  if (0...5).contains(settings.keyboardSlot) {
-    sim.send(keyboardState().message(slot: settings.keyboardSlot))
-    slotsNow.insert(settings.keyboardSlot)
+  let keyboard = keyboardSlotNow()
+  if (0...5).contains(keyboard) {
+    sim.send(keyboardState().message(slot: keyboard))
+    slotsNow.insert(keyboard)
   }
   for slot in usedSlots.subtracting(slotsNow) { sim.send(JoystickState().message(slot: slot)) }
   usedSlots = slotsNow

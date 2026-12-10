@@ -77,6 +77,9 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Each test class builds the whole robot, and motor controllers can only be created
+    // once per program, so run every test class in its own JVM.
+    forkEvery = 1
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
 }
 

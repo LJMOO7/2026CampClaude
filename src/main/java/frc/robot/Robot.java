@@ -4,9 +4,17 @@
 
 package frc.robot;
 
+import edu.wpi.first.hal.can.CANStatus;
+import edu.wpi.first.math.filter.Debouncer;
+import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.Alert;
+import edu.wpi.first.net.WebServer;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.Filesystem;
+import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 
@@ -25,9 +33,26 @@ public class Robot extends TimedRobot
 
   private Timer disabledTimer;
 
+  // Alerts (Elastic "Alerts" tile, /SmartDashboard/Alerts).
+  private final Alert lowBatteryAlert =
+      new Alert("Battery low (under 11.5 V): swap in a charged battery.", AlertType.kWarning);
+  private final Alert brownoutAlert =
+      new Alert("Brownout: the battery dropped so low that motors were cut. Swap the battery.", AlertType.kError);
+  private final Alert canBusAlert =
+      new Alert("CAN bus errors or overloaded: check the CAN wiring and connectors.", AlertType.kWarning);
+  // Voltage sags while driving hard, so only warn when it stays low for 3 s.
+  private final Debouncer lowBatteryDebounce = new Debouncer(3.0);
+  // Brownout and CAN alerts stay up 10 s after the last problem, so they can be seen.
+  private double lastBrownoutTime = Double.NEGATIVE_INFINITY;
+  private double lastCanProblemTime = Double.NEGATIVE_INFINITY;
+  private int lastCanErrorCount = -1;
+
   public Robot()
   {
     instance = this;
+    // Serve the deploy folder so Elastic can load the team's dashboard layout
+    // (src/main/deploy/elastic-layout.json): in Elastic, File > Download From Robot.
+    WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
   }
 
   public static Robot getInstance()
@@ -70,6 +95,31 @@ public class Robot extends TimedRobot
     // and running subsystem periodic() methods.  This must be called from the robot's periodic
     // block in order for anything in the Command-based framework to work.
     CommandScheduler.getInstance().run();
+    // Robot status: true (green) when enabled, false (red) when disabled.
+    SmartDashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
+    // Battery voltage for the dashboard (Elastic "Battery" gauge), rounded to 0.01 V.
+    SmartDashboard.putNumber("Robot/Battery Voltage", Math.round(RobotController.getBatteryVoltage() * 100) / 100.0);
+    updateAlerts();
+  }
+
+  /** Battery, brownout and CAN bus alerts, every loop. */
+  private void updateAlerts()
+  {
+    double now = Timer.getFPGATimestamp();
+    lowBatteryAlert.set(lowBatteryDebounce.calculate(RobotController.getBatteryVoltage() < 11.5));
+    if (RobotController.isBrownedOut())
+    {
+      lastBrownoutTime = now;
+    }
+    brownoutAlert.set(now - lastBrownoutTime < 10);
+    CANStatus can = RobotController.getCANStatus();
+    int canErrors = can.busOffCount + can.transmitErrorCount + can.receiveErrorCount + can.txFullCount;
+    if ((lastCanErrorCount >= 0 && canErrors > lastCanErrorCount) || can.percentBusUtilization > 0.9)
+    {
+      lastCanProblemTime = now;
+    }
+    lastCanErrorCount = canErrors;
+    canBusAlert.set(now - lastCanProblemTime < 10);
   }
 
   /**

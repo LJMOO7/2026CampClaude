@@ -1,4 +1,10 @@
 {
+  "System Joysticks": {
+    "window": {
+      "enabled": false
+    }
+  },
+  "disable": true,
   "keyboardJoysticks": [
     {
       "axisConfig": [
@@ -95,6 +101,5 @@
       "guid": "Keyboard0"
     }
   ],
-  "zeroDisconnectedJoysticks": false,
-  "disable": true
+  "zeroDisconnectedJoysticks": false
 }
