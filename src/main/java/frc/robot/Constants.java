@@ -184,31 +184,17 @@ public final class Constants {
     }
 
   /**
-   * Addressable LED strip (WPILib AddressableLED on a roboRIO PWM port). The robot has no
-   * LED strip configured yet: PWM_PORT and LENGTH are PLACEHOLDERS. Set them to the real
-   * wiring before relying on the LEDs. Only one AddressableLED can exist on a roboRIO.
+   * REV Blinkin LED controller on a roboRIO PWM port. The code sends the Blinkin a pattern
+   * value (like a Spark motor controller); the Blinkin drives the strip. Set the strip type
+   * and length on the Blinkin itself (see the docs).
    */
   public static final class LEDs {
-    // CHANGE ME: the PWM port the strip's data wire is plugged into (0-9 on the roboRIO).
-    // Nothing else in this code uses PWM.
+    // CHANGE ME if needed: the PWM port the Blinkin's PWM cable is plugged into (0-9 on the
+    // roboRIO). Nothing else in this code uses PWM.
     public static final int PWM_PORT = 0;
-    // CHANGE ME: how many LEDs are on the strip.
-    public static final int LENGTH = 60;
-    // Overall brightness, 0 to 1. Full white on a long strip draws a lot of current.
-    public static final double BRIGHTNESS = 0.5;
-    // Shown when nothing else asks for the LEDs (for example before the Driver Station
-    // connects).
-    public static final edu.wpi.first.wpilibj.util.Color DEFAULT_COLOR = edu.wpi.first.wpilibj.util.Color.kOrange;
-    // How often new data is sent to the strip (seconds). 0.02 = every robot loop.
-    public static final double UPDATE_SECONDS = 0.02;
-    // Animation speeds.
-    public static final double SCROLL_PERCENT_PER_SECOND = 25; // waves, rainbow, segments
-    public static final double CHASE_LEDS_PER_SECOND = 30;
-    public static final int CHASE_LENGTH = 6;
-    public static final int SEGMENT_LENGTH = 5;
-    public static final double BLINK_SECONDS = 0.25; // fast blink on and off time
-    public static final double BREATHE_SECONDS = 2.0; // one full breath
-    public static final double PULSE_SECONDS = 1.0; // auto aim pulsing (one full pulse)
+    // Shown when nothing else asks for the LEDs.
+    public static final frc.robot.subsystems.leds.BlinkinPattern DEFAULT_PATTERN =
+        frc.robot.subsystems.leds.BlinkinPattern.ORANGE;
     // Temporary indications (seconds).
     public static final double TURN_BLOCKED_SECONDS = 2.0;
   }
