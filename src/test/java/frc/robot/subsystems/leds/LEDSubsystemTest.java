@@ -44,7 +44,7 @@ class LEDSubsystemTest {
 
   static void assertSent(BlinkinPattern expected) {
     assertEquals(expected, leds.sentPattern());
-    assertEquals(expected.value, leds.output(), 1e-3, "PWM value for " + expected);
+    assertEquals(expected.pulseMicros, leds.outputMicros(), "pulse width for " + expected);
   }
 
   @Test
@@ -56,6 +56,16 @@ class LEDSubsystemTest {
       assertEquals(-0.99 + 0.02 * i, all[i].value, 1e-9, all[i].name()); // -0.99 to 0.99, steps of 0.02
       assertTrue(seen.add(all[i].value));
     }
+    for (int i = 0; i < all.length; i++) {
+      assertEquals(1005 + 10 * i, all[i].pulseMicros, all[i].name()); // manual: 1005 to 1995 us
+    }
+    // Spot checks against the manual's table.
+    assertEquals(1075, BlinkinPattern.SHOT_RED.pulseMicros);
+    assertEquals(1325, BlinkinPattern.LARSON_SCANNER_RED.pulseMicros);
+    assertEquals(1515, BlinkinPattern.COLOR_1_HEARTBEAT_SLOW.pulseMicros);
+    assertEquals(1805, BlinkinPattern.RED.pulseMicros);
+    assertEquals(1885, BlinkinPattern.GREEN.pulseMicros);
+    assertEquals(1935, BlinkinPattern.BLUE.pulseMicros);
     assertEquals(0.61, BlinkinPattern.RED.value, 1e-9);
     assertEquals(0.77, BlinkinPattern.GREEN.value, 1e-9);
     assertEquals(-0.11, BlinkinPattern.STROBE_RED.value, 1e-9);
@@ -156,5 +166,46 @@ class LEDSubsystemTest {
       if (s.pattern() == null || s == LEDState.AUTONOMOUS || s == LEDState.TEST_MODE) continue;
       assertTrue(used.add(s.pattern()), s + " shares its pattern");
     }
+  }
+
+  @Test
+  void manualPulseSendsTheTypedWidth() {
+    leds.set(LEDState.TELEOP, true);
+    SmartDashboard.putNumber(LEDSubsystem.MANUAL_KEY, 1935); // Blue in the manual's table
+    pick("Manual pulse (LEDs tab)");
+    update();
+    assertEquals(LEDState.DASHBOARD_TEST, leds.activeState());
+    assertEquals(1935, leds.outputMicros());
+    assertEquals(BlinkinPattern.BLUE, leds.sentPattern());
+    assertEquals("Manual 1935 us (Blue)", SmartDashboard.getString("LEDs/Pattern", ""));
+    SmartDashboard.putNumber(LEDSubsystem.MANUAL_KEY, 1312); // between patterns: sent as typed
+    update();
+    assertEquals(1312, leds.outputMicros());
+    SmartDashboard.putNumber(LEDSubsystem.MANUAL_KEY, 2500); // clamped to the Blinkin's range
+    update();
+    assertEquals(2000, leds.outputMicros());
+    SmartDashboard.putNumber(LEDSubsystem.MANUAL_KEY, 10);
+    update();
+    assertEquals(1000, leds.outputMicros());
+    leds.request(LEDState.FAULT); // faults still win
+    update();
+    assertEquals(BlinkinPattern.STROBE_RED.pulseMicros, leds.outputMicros());
+    leds.clear(LEDState.FAULT);
+    pick("Normal (robot state)");
+    update();
+    assertEquals(BlinkinPattern.GREEN.pulseMicros, leds.outputMicros(), "Normal ends manual");
+  }
+
+  @Test
+  void manualPulseIsSavedOnTheRobot() {
+    assertTrue(SmartDashboard.isPersistent(LEDSubsystem.MANUAL_KEY));
+  }
+
+  @Test
+  void nearestPatternMatchesTheTable() {
+    assertEquals(BlinkinPattern.RED, BlinkinPattern.nearest(1805));
+    assertEquals(BlinkinPattern.RED, BlinkinPattern.nearest(1801));
+    assertEquals(BlinkinPattern.RAINBOW_RAINBOW_PALETTE, BlinkinPattern.nearest(1000));
+    assertEquals(BlinkinPattern.BLACK, BlinkinPattern.nearest(2000));
   }
 }

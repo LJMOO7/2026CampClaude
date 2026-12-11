@@ -743,6 +743,20 @@
               "period": 0.06,
               "sort_options": false
             }
+          },
+          {
+            "title": "Manual Pulse (us)",
+            "x": 0.0,
+            "y": 384.0,
+            "width": 384.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/LEDs/Manual Pulse (us)",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": true
+            }
           }
         ]
       }

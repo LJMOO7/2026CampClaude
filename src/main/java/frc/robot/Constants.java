@@ -184,8 +184,8 @@ public final class Constants {
     }
 
   /**
-   * REV Blinkin LED controller on a roboRIO PWM port. The code sends the Blinkin a pattern
-   * value (like a Spark motor controller); the Blinkin drives the strip. Set the strip type
+   * REV Blinkin LED controller on a roboRIO PWM port. The code sends each pattern's exact
+   * pulse width from the REV manual; the Blinkin drives the strip. Set the strip type
    * and length on the Blinkin itself (see the docs).
    */
   public static final class LEDs {

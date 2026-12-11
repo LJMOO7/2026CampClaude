@@ -1,10 +1,11 @@
 package frc.robot.subsystems.leds;
 
 /**
- * Every pattern a REV Blinkin can show, with the PWM value that selects it (REV Blinkin
- * user manual, pattern table). The Blinkin reads the value like a Spark motor controller
- * (-1 to 1). COLOR_1 and COLOR_2 patterns use the colors set with the Blinkin's two
- * knobs/buttons on the device itself, so the code can't choose those colors.
+ * Every pattern a REV Blinkin can show (REV Blinkin user manual REV-11-1105-UM, section 5
+ * pattern table). The Blinkin measures the PWM pulse width: pattern n (1-100) is
+ * 1005 + 10*(n-1) microseconds, which is 1500 + 500 * value for the manual's "SPARK value".
+ * COLOR_1 and COLOR_2 patterns use the colors set with the Blinkin's knobs on the device
+ * itself, so the code can't choose those colors.
  */
 public enum BlinkinPattern {
   // Fixed palette patterns.
@@ -113,11 +114,21 @@ public enum BlinkinPattern {
   DARK_GRAY(0.97),
   BLACK(0.99);
 
-  /** The value to send the Blinkin (like a Spark's set()). */
+  /** The manual's "SPARK value" for the pattern, -0.99 to 0.99. */
   public final double value;
+  /** The pulse width that selects the pattern (manual's "Pulse Width (us)"), 1005 to 1995. */
+  public final int pulseMicros;
 
   BlinkinPattern(double value) {
     this.value = value;
+    this.pulseMicros = (int) Math.round(1500 + 500 * value);
+  }
+
+  /** The pattern the Blinkin picks for a pulse width (the closest one in the table). */
+  public static BlinkinPattern nearest(int pulseMicros) {
+    BlinkinPattern[] all = values();
+    int i = (int) Math.round((pulseMicros - all[0].pulseMicros) / 10.0);
+    return all[Math.max(0, Math.min(all.length - 1, i))];
   }
 
   /** "STROBE_RED" -> "Strobe red", for the dashboard dropdown. */
