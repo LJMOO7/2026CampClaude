@@ -109,4 +109,7 @@ wpi.java.configureTestTasks(test)
 // Configure string concat to always inline compile
 tasks.withType(JavaCompile) {
     options.compilerArgs.add '-XDstringConcat=inline'
+    // Source files are UTF-8 (strings like "°C"). JDK 17 otherwise reads them in the
+    // platform's charset, which garbles them when building on Windows.
+    options.encoding = 'UTF-8'
 }

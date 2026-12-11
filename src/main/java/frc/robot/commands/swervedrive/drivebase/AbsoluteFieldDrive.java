@@ -15,9 +15,6 @@ import java.util.function.DoubleSupplier;
 import swervelib.SwerveController;
 import swervelib.math.SwerveMath;
 
-/**
- * An example command that uses an example subsystem.
- */
 public class AbsoluteFieldDrive extends Command
 {
 
@@ -54,12 +51,10 @@ public class AbsoluteFieldDrive extends Command
   {
   }
 
-  // Called every time the scheduler runs while the command is scheduled.
   @Override
   public void execute()
   {
 
-    // Get the desired chassis speeds based on a 2 joystick module.
 
     ChassisSpeeds desiredSpeeds = swerve.getTargetSpeeds(vX.getAsDouble(), vY.getAsDouble(),
                                                          new Rotation2d(heading.getAsDouble() * Math.PI));
@@ -70,18 +65,15 @@ public class AbsoluteFieldDrive extends Command
                                            Constants.LOOP_TIME, Constants.ROBOT_MASS, List.of(Constants.CHASSIS),
                                            swerve.getSwerveDriveConfiguration());
 
-    // Make the robot move
     swerve.drive(translation, desiredSpeeds.omegaRadiansPerSecond, true);
 
   }
 
-  // Called once the command ends or is interrupted.
   @Override
   public void end(boolean interrupted)
   {
   }
 
-  // Returns true when the command should end.
   @Override
   public boolean isFinished()
   {

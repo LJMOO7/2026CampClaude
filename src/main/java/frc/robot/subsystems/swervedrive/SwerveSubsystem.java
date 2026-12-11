@@ -5,6 +5,12 @@
 package frc.robot.subsystems.swervedrive;
 
 import com.ctre.phoenix6.hardware.Pigeon2;
+import com.revrobotics.PersistMode;
+import com.revrobotics.REVLibError;
+import com.revrobotics.ResetMode;
+import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.math.MathUtil;
@@ -35,12 +41,13 @@ import edu.wpi.first.math.util.Units;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
-import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Config;
 import frc.robot.Constants;
 import frc.robot.subsystems.swervedrive.Vision.Cameras;
@@ -56,6 +63,7 @@ import org.photonvision.targeting.PhotonPipelineResult;
 import swervelib.SwerveController;
 import swervelib.SwerveDrive;
 import swervelib.SwerveDriveTest;
+import swervelib.SwerveModule;
 import swervelib.math.SwerveMath;
 import swervelib.parser.SwerveControllerConfiguration;
 import swervelib.parser.SwerveDriveConfiguration;
@@ -65,9 +73,6 @@ import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 
 public class SwerveSubsystem extends SubsystemBase {
 
-  /**
-   * Swerve drive object.
-   */
   private final SwerveDrive swerveDrive;
   /**
    * Enable vision odometry updates while driving.
@@ -78,11 +83,6 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   private Vision vision;
 
-  /**
-   * Initialize {@link SwerveDrive} with the directory provided.
-   *
-   * @param directory Directory of swerve drive config files.
-   */
   public SwerveSubsystem(File directory) {
     boolean blueAlliance = false;
     Pose2d startingPose = blueAlliance ? new Pose2d(new Translation2d(Meter.of(1),
@@ -93,7 +93,11 @@ public class SwerveSubsystem extends SubsystemBase {
             Rotation2d.fromDegrees(180));
     // Configure the Telemetry before creating the SwerveDrive to avoid unnecessary
     // objects being created.
-    SwerveDriveTelemetry.verbosity = TelemetryVerbosity.HIGH;
+    // HIGH (every module's and the gyro's details, sent inside the odometry loop) only in the
+    // sim; it costs loop time on the roboRIO. POSE is the lowest level that still sends what
+    // the Elastic layout uses: INFO feeds the Swerve widget (/SmartDashboard/swerve), and
+    // POSE adds the Field widget (/SmartDashboard/Field).
+    SwerveDriveTelemetry.verbosity = RobotBase.isSimulation() ? TelemetryVerbosity.HIGH : TelemetryVerbosity.POSE;
     try {
       swerveDrive = new SwerveParser(directory).createSwerveDrive(Constants.MAX_SPEED, startingPose);
       // Alternative method if you don't want to supply the conversion factor via JSON
@@ -111,6 +115,9 @@ public class SwerveSubsystem extends SubsystemBase {
         true,
         0.1); // Correct for skew that gets worse as angular velocity increases. Start with a
               // coefficient of 0.1.
+    // Sim: use maple-sim's Pigeon 2 gyro model (the robot has a Pigeon 2) instead of the
+    // generic gyro YAGSL always picks. See setSimGyroModel.
+    setSimGyroModel(SIM_GYRO_DRIFT_DEG_PER_30S, SIM_GYRO_RATE_NOISE);
     swerveDrive.setModuleEncoderAutoSynchronize(false,
         1); // Enable if you want to resynchronize your absolute encoders and motor encoders
             // periodically when they are not moving.
@@ -124,15 +131,10 @@ public class SwerveSubsystem extends SubsystemBase {
       swerveDrive.stopOdometryThread();
     }
     setupPathPlanner();
-    RobotModeTriggers.autonomous().onTrue(Commands.runOnce(this::zeroGyroWithAlliance));
+    // The gyro zero when autonomous starts is bound in RobotContainer, so it can also
+    // forget any quick turn (RobotContainer.headingWasReset).
   }
 
-  /**
-   * Construct the swerve drive.
-   *
-   * @param driveCfg      SwerveDriveConfiguration for the swerve.
-   * @param controllerCfg Swerve Controller.
-   */
   public SwerveSubsystem(SwerveDriveConfiguration driveCfg, SwerveControllerConfiguration controllerCfg) {
     swerveDrive = new SwerveDrive(driveCfg,
         controllerCfg,
@@ -176,6 +178,16 @@ public class SwerveSubsystem extends SubsystemBase {
     double speed = Units.feetToMeters(slowMode ? slowSpeedFeet : fastSpeedFeet);
     double fraction = Math.min(speed / maximumChassisLinearVelocity, 1);
     swerveDrive.setMaximumAllowableSpeeds(speed, maximumChassisAngularVelocity * fraction);
+  }
+
+  /** True while slow mode is on (driver Y toggles it). */
+  public boolean isSlowMode() {
+    return slowMode;
+  }
+
+  /** True when the Pigeon 2 gyro isn't talking (the same check as the Gyro Disconnected alert). */
+  public boolean isGyroDisconnected() {
+    return swerveDrive.getGyro().getIMU() instanceof Pigeon2 pigeon && !pigeon.isConnected();
   }
 
   public void setFastSpeed() {
@@ -241,7 +253,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   // Alert (Elastic "Alerts" tile) when the Pigeon 2 gyro stops talking.
   private final Alert gyroAlert = new Alert(
-      "Gyro (Pigeon 2) disconnected: field-relative driving, quick turns and auto aim won't work right.",
+      "Gyro Disconnected: Check the Pigeon 2. Field driving, quick turns and auto aim won't work right.",
       AlertType.kError);
 
   private static final String MAX_SPEED_KEY = "swerve/Max Speed (ft per s)";
@@ -249,9 +261,6 @@ public class SwerveSubsystem extends SubsystemBase {
   // someone typed one in.
   private double publishedMaxSpeed = Double.NaN;
 
-  /**
-   * Setup the photon vision class.
-   */
   public void setupPhotonVision() {
     vision = new Vision(swerveDrive::getPose, swerveDrive.field);
   }
@@ -269,8 +278,9 @@ public class SwerveSubsystem extends SubsystemBase {
       swerveDrive.updateOdometry();
       vision.updatePoseEstimation(swerveDrive);
     }
+    followSimPose();
     posePublisher.set(getPose());
-    gyroAlert.set(swerveDrive.getGyro().getIMU() instanceof Pigeon2 pigeon && !pigeon.isConnected());
+    gyroAlert.set(isGyroDisconnected());
     // Current top speed in feet per second: the fast or slow mode speed, which the
     // D-pad changes (fast starts at Constants.MAX_SPEED; slow at 20% of fast).
     // Rounded to 2 decimals: the meters/feet conversion leaves tiny errors like 1.0000000000000002.
@@ -295,12 +305,7 @@ public class SwerveSubsystem extends SubsystemBase {
   public void simulationPeriodic() {
   }
 
-  /**
-   * Setup AutoBuilder for PathPlanner.
-   */
   public void setupPathPlanner() {
-    // Load the RobotConfig from the GUI settings. You should probably
-    // store this in your Constants file
     RobotConfig config;
     try {
       config = RobotConfig.fromGUISettings();
@@ -309,9 +314,7 @@ public class SwerveSubsystem extends SubsystemBase {
       // Configure AutoBuilder last
       AutoBuilder.configure(
           this::getPose,
-          // Robot pose supplier
           this::resetOdometry,
-          // Method to reset odometry (will be called if your auto has a starting pose)
           this::getRobotVelocity,
           // ChassisSpeeds supplier. MUST BE ROBOT RELATIVE
           (speedsRobotRelative, moduleFeedForwards) -> {
@@ -327,15 +330,10 @@ public class SwerveSubsystem extends SubsystemBase {
           // Method that will drive the robot given ROBOT RELATIVE ChassisSpeeds. Also
           // optionally outputs individual module feedforwards
           new PPHolonomicDriveController(
-              // PPHolonomicController is the built in path following controller for holonomic
-              // drive trains
               new PIDConstants(5.0, 0.0, 0.0),
-              // Translation PID constants
               new PIDConstants(5.0, 0.0, 0.0)
-          // Rotation PID constants
           ),
           config,
-          // The robot configuration
           () -> {
             // Boolean supplier that controls when the path will be mirrored for the red
             // alliance
@@ -349,17 +347,13 @@ public class SwerveSubsystem extends SubsystemBase {
             return false;
           },
           this
-      // Reference to this subsystem to set requirements
       );
 
     } catch (Exception e) {
-      // Handle exception as needed
       e.printStackTrace();
     }
 
-    // Preload PathPlanner Path finding
-    // IF USING CUSTOM PATHFINDER ADD BEFORE THIS LINE
-    PathfindingCommand.warmupCommand().schedule();
+    CommandScheduler.getInstance().schedule(PathfindingCommand.warmupCommand());
   }
 
   /**
@@ -383,31 +377,15 @@ public class SwerveSubsystem extends SubsystemBase {
     });
   }
 
-  /**
-   * Get the path follower with events.
-   *
-   * @param pathName PathPlanner path name.
-   * @return {@link AutoBuilder#followPath(PathPlannerPath)} path command.
-   */
   public Command getAutonomousCommand(String pathName) {
-    // Create a path following command using AutoBuilder. This will also trigger
-    // event markers.
     return new PathPlannerAuto(pathName);
   }
 
-  /**
-   * Use PathPlanner Path finding to go to a point on the field.
-   *
-   * @param pose Target {@link Pose2d} to go to.
-   * @return PathFinding command
-   */
   public Command driveToPose(Pose2d pose) {
-    // Create the constraints to use while pathfinding
     PathConstraints constraints = new PathConstraints(
         swerveDrive.getMaximumChassisVelocity(), 4.0,
         swerveDrive.getMaximumChassisAngularVelocity(), Units.degreesToRadians(720));
 
-    // Since AutoBuilder is configured, we can use it to build pathfinding commands
     return AutoBuilder.pathfindToPose(
         pose,
         constraints,
@@ -469,11 +447,6 @@ public class SwerveSubsystem extends SubsystemBase {
 
   }
 
-  /**
-   * Command to characterize the robot drive motors using SysId
-   *
-   * @return SysId Drive Command
-   */
   public Command sysIdDriveMotorCommand() {
     return SwerveDriveTest.generateSysIdCommand(
         SwerveDriveTest.setDriveSysIdRoutine(
@@ -482,11 +455,6 @@ public class SwerveSubsystem extends SubsystemBase {
         3.0, 5.0, 3.0);
   }
 
-  /**
-   * Command to characterize the robot angle motors using SysId
-   *
-   * @return SysId Angle Command
-   */
   public Command sysIdAngleMotorCommand() {
     return SwerveDriveTest.generateSysIdCommand(
         SwerveDriveTest.setAngleSysIdRoutine(
@@ -495,11 +463,6 @@ public class SwerveSubsystem extends SubsystemBase {
         3.0, 5.0, 3.0);
   }
 
-  /**
-   * Returns a Command that centers the modules of the SwerveDrive subsystem.
-   *
-   * @return a Command that centers the modules of the SwerveDrive subsystem
-   */
   public Command centerModulesCommand() {
     return run(() -> Arrays.asList(swerveDrive.getModules())
         .forEach(it -> it.setAngle(0.0)));
@@ -547,7 +510,6 @@ public class SwerveSubsystem extends SubsystemBase {
   public Command driveCommand(DoubleSupplier translationX, DoubleSupplier translationY,
       DoubleSupplier angularRotationX) {
     return run(() -> {
-      // Make the robot move
       swerveDrive.drive(SwerveMath.scaleTranslation(new Translation2d(
           translationX.getAsDouble() * swerveDrive.getMaximumChassisVelocity(),
           translationY.getAsDouble() * swerveDrive.getMaximumChassisVelocity()), 0.8),
@@ -578,7 +540,6 @@ public class SwerveSubsystem extends SubsystemBase {
       Translation2d scaledInputs = SwerveMath.scaleTranslation(new Translation2d(translationX.getAsDouble(),
           translationY.getAsDouble()), 0.8);
 
-      // Make the robot move
       driveFieldOriented(swerveDrive.swerveController.getTargetSpeeds(scaledInputs.getX(), scaledInputs.getY(),
           headingX.getAsDouble(),
           headingY.getAsDouble(),
@@ -617,40 +578,47 @@ public class SwerveSubsystem extends SubsystemBase {
         false); // Open loop is disabled since it shouldn't be used most of the time.
   }
 
-  /**
-   * Drive the robot given a chassis field oriented velocity.
-   *
-   * @param velocity Velocity according to the field.
-   */
   public void driveFieldOriented(ChassisSpeeds velocity) {
     swerveDrive.driveFieldOriented(velocity);
   }
 
-  /**
-   * Drive the robot given a chassis field oriented velocity.
-   *
-   * @param velocity Velocity according to the field.
-   */
   public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
     return run(() -> {
-      swerveDrive.driveFieldOriented(velocity.get());
+      swerveDrive.driveFieldOriented(simRamp(velocity.get()));
     });
   }
 
   /**
-   * Drive according to the chassis robot oriented velocity.
-   *
-   * @param velocity Robot oriented {@link ChassisSpeeds}
+   * Tests only: makes the sim respond like the real robot's ramp-limited motors. The real
+   * SPARK MAXes take rampRate (0.25 s, physicalproperties.json) to go from 0 to full
+   * power, so a wheel takes about that long to go from stopped to full speed, and twice
+   * that to reverse. The sim's wheels change speed almost instantly. When above 0, each
+   * part of the requested speed (x, y, turn) changes no faster than full speed per
+   * simRampSeconds. Ignored on the real robot.
    */
+  public double simRampSeconds = 0;
+  private ChassisSpeeds simRamped = new ChassisSpeeds();
+
+  private ChassisSpeeds simRamp(ChassisSpeeds requested) {
+    if (simRampSeconds <= 0 || !RobotBase.isSimulation()) {
+      simRamped = requested;
+      return requested;
+    }
+    double dt = 0.02;
+    double maxSpeed = swerveDrive.getMaximumChassisVelocity();
+    double maxTurn = swerveDrive.getMaximumChassisAngularVelocity();
+    double dv = maxSpeed / simRampSeconds * dt, dw = maxTurn / simRampSeconds * dt;
+    simRamped = new ChassisSpeeds(
+        simRamped.vxMetersPerSecond + MathUtil.clamp(requested.vxMetersPerSecond - simRamped.vxMetersPerSecond, -dv, dv),
+        simRamped.vyMetersPerSecond + MathUtil.clamp(requested.vyMetersPerSecond - simRamped.vyMetersPerSecond, -dv, dv),
+        simRamped.omegaRadiansPerSecond + MathUtil.clamp(requested.omegaRadiansPerSecond - simRamped.omegaRadiansPerSecond, -dw, dw));
+    return simRamped;
+  }
+
   public void drive(ChassisSpeeds velocity) {
     swerveDrive.drive(velocity);
   }
 
-  /**
-   * Get the swerve drive kinematics object.
-   *
-   * @return {@link SwerveDriveKinematics} of the swerve drive.
-   */
   public SwerveDriveKinematics getKinematics() {
     return swerveDrive.kinematics;
   }
@@ -666,32 +634,56 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void resetOdometry(Pose2d initialHolonomicPose) {
     swerveDrive.resetOdometry(initialHolonomicPose);
+    // A reset sets the pose outright (and in the sim moves the sim robot there): no fakes
+    // or offsets left in it.
+    fakeVisionShift = Pose2d.kZero;
+    simPoseOffset = Pose2d.kZero;
   }
 
   /**
-   * Gets the current pose (position and rotation) of the robot, as reported by
-   * odometry.
-   *
-   * @return The robot's pose
+   * Tells the code the robot is at {@code pose}. On the real robot that's resetOdometry. In
+   * the sim the sim robot stays where it is (resetOdometry would move it there, and a spot
+   * like (0, 0) is inside the field walls); the code keeps the difference as simPoseOffset,
+   * so its position still follows the sim robot as it drives (followSimPose).
    */
+  public void setPoseKeepingSimRobot(Pose2d pose) {
+    var real = swerveDrive.getSimulationDriveTrainPose();
+    if (real.isEmpty()) {
+      resetOdometry(pose);
+      return;
+    }
+    fakeVisionShift = Pose2d.kZero;
+    simPoseOffset = compose(pose, inverse(real.get()));
+    resetEstimator(pose);
+  }
+
+  /** Sets only the code's pose estimate (not the sim robot). */
+  private void resetEstimator(Pose2d pose) {
+    if (odometryLock == null) {
+      try {
+        var f = SwerveDrive.class.getDeclaredField("odometryLock");
+        f.setAccessible(true);
+        odometryLock = (java.util.concurrent.locks.Lock) f.get(swerveDrive);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Couldn't reach YAGSL's odometry lock", e);
+      }
+    }
+    odometryLock.lock();
+    try {
+      swerveDrive.swerveDrivePoseEstimator.resetPosition(swerveDrive.getYaw(), swerveDrive.getModulePositions(), pose);
+    } finally {
+      odometryLock.unlock();
+    }
+  }
+
   public Pose2d getPose() {
     return swerveDrive.getPose();
   }
 
-  /**
-   * Set chassis speeds with closed-loop velocity control.
-   *
-   * @param chassisSpeeds Chassis Speeds to set.
-   */
   public void setChassisSpeeds(ChassisSpeeds chassisSpeeds) {
     swerveDrive.setChassisSpeeds(chassisSpeeds);
   }
 
-  /**
-   * Post the trajectory to the field.
-   *
-   * @param trajectory The trajectory to post.
-   */
   public void postTrajectory(Trajectory trajectory) {
     swerveDrive.postTrajectory(trajectory);
   }
@@ -722,22 +714,97 @@ public class SwerveSubsystem extends SubsystemBase {
    * If red alliance rotate the robot 180 after the drviebase zero command
    */
   public void zeroGyroWithAlliance() {
+    var simPose = swerveDrive.getSimulationDriveTrainPose();
+    if (simPose.isPresent()) {
+      // Sim: nobody can point the sim robot away from the wall by hand, so turn it there
+      // in place (resetOdometry moves the sim robot too), keeping where it is.
+      resetOdometry(new Pose2d(simPose.get().getTranslation(),
+          isRedAlliance() ? Rotation2d.k180deg : Rotation2d.kZero));
+      return;
+    }
     if (isRedAlliance()) {
       zeroGyro();
-      // Set the pose 180 degrees
       resetOdometry(new Pose2d(getPose().getTranslation(), Rotation2d.fromDegrees(180)));
     } else {
       zeroGyro();
     }
   }
 
+  // Idle mode last sent to the SPARK MAXes: null until the first setMotorBrake.
+  private Boolean appliedBrake = null;
+
   /**
-   * Sets the drive motors to brake/coast mode.
+   * Sets the drive and steering motors to brake/coast mode.
+   *
+   * <p>YAGSL's setMotorIdleMode only changes the config it keeps for each SPARK MAX
+   * (SparkMaxSwerve.setMotorBrake) without sending it, so on its own the motors never
+   * changed. This also sends the idle mode to every drive and steering SPARK MAX, without
+   * saving it to their flash. Only when the mode changes: configuring takes CAN time, so
+   * never every loop. (YAGSL starts the steering motors in coast; they brake whenever brake
+   * is asked for here.)
    *
    * @param brake True to set motors to brake mode, false for coast.
    */
   public void setMotorBrake(boolean brake) {
-    swerveDrive.setMotorIdleMode(brake);
+    if (appliedBrake != null && appliedBrake == brake) {
+      return;
+    }
+    swerveDrive.setMotorIdleMode(brake); // keeps YAGSL's copy of the drive config in step
+    SparkMaxConfig idle = new SparkMaxConfig();
+    idle.idleMode(brake ? IdleMode.kBrake : IdleMode.kCoast);
+    boolean allOk = true;
+    for (SwerveModule module : swerveDrive.getModules()) {
+      module.getAngleMotor().setMotorBrake(brake); // YAGSL's copy of the steering config
+      for (Object motor : new Object[] {module.getDriveMotor().getMotor(), module.getAngleMotor().getMotor()}) {
+        if (motor instanceof SparkMax spark) {
+          try {
+            REVLibError status = spark.configure(idle, ResetMode.kNoResetSafeParameters,
+                PersistMode.kNoPersistParameters);
+            if (status != REVLibError.kOk) {
+              allOk = false;
+              DriverStation.reportWarning("Couldn't set the idle mode of SPARK MAX " + spark.getDeviceId()
+                  + ": " + status, false);
+            }
+          } catch (IllegalStateException e) {
+            // REVLib throws on some CAN errors; a missed idle mode isn't worth stopping the robot code.
+            allOk = false;
+            DriverStation.reportWarning("Couldn't set the idle mode of SPARK MAX " + spark.getDeviceId()
+                + ": " + e.getMessage(), false);
+          }
+        }
+      }
+    }
+    // Remember the mode only if every SPARK MAX took it; otherwise the next call (for
+    // example from teleopInit) tries again. Callers only call this on mode changes, so
+    // a failure never makes it configure every loop.
+    appliedBrake = allOk ? brake : null;
+    brakeMode = brake;
+    publishLockMode();
+  }
+
+  // For Elastic's Locked tile (Drive/Lock Mode): the idle mode last asked for, and whether
+  // the B-button X lock is on.
+  private boolean brakeMode = true;
+  private boolean xLocked = false;
+
+  /** Records whether the B-button X lock is on, for the Locked tile. */
+  public void setXLocked(boolean locked) {
+    xLocked = locked;
+    SmartDashboard.putBoolean("Drive/Locked", locked);
+    publishLockMode();
+  }
+
+  public boolean isXLocked() {
+    return xLocked;
+  }
+
+  /** "Brake" or "Coast" (after 10 s disabled), plus " + Locked" while the X lock is on. */
+  String lockMode() {
+    return (brakeMode ? "Brake" : "Coast") + (xLocked ? " + Locked" : "");
+  }
+
+  private void publishLockMode() {
+    SmartDashboard.putString("Drive/Lock Mode", lockMode());
   }
 
   /**
@@ -793,45 +860,22 @@ public class SwerveSubsystem extends SubsystemBase {
         Constants.MAX_SPEED);
   }
 
-  /**
-   * Gets the current field-relative velocity (x, y and omega) of the robot
-   *
-   * @return A ChassisSpeeds object of the current field-relative velocity
-   */
   public ChassisSpeeds getFieldVelocity() {
     return swerveDrive.getFieldVelocity();
   }
 
-  /**
-   * Gets the current velocity (x, y and omega) of the robot
-   *
-   * @return A {@link ChassisSpeeds} object of the current velocity
-   */
   public ChassisSpeeds getRobotVelocity() {
     return swerveDrive.getRobotVelocity();
   }
 
-  /**
-   * Get the {@link SwerveController} in the swerve drive.
-   *
-   * @return {@link SwerveController} from the {@link SwerveDrive}.
-   */
   public SwerveController getSwerveController() {
     return swerveDrive.swerveController;
   }
 
-  /**
-   * Get the {@link SwerveDriveConfiguration} object.
-   *
-   * @return The {@link SwerveDriveConfiguration} fpr the current drive.
-   */
   public SwerveDriveConfiguration getSwerveDriveConfiguration() {
     return swerveDrive.swerveDriveConfiguration;
   }
 
-  /**
-   * Lock the swerve drive to prevent it from moving.
-   */
   public void lock() {
     swerveDrive.lockPose();
   }
@@ -854,11 +898,6 @@ public class SwerveSubsystem extends SubsystemBase {
     }
   }
 
-  /**
-   * Gets the current pitch angle of the robot, as reported by the imu.
-   *
-   * @return The heading as a {@link Rotation2d} angle
-   */
   public Rotation2d getPitch() {
     return swerveDrive.getPitch();
   }
@@ -892,15 +931,146 @@ public class SwerveSubsystem extends SubsystemBase {
    * odometry would have it, keeping any driving done since.
    */
   public void removeFakeVisionReadings() {
+    var real = swerveDrive.getSimulationDriveTrainPose();
+    if (real.isPresent()) {
+      // Sim: back on the sim robot (plus any pose offset), without moving the sim robot.
+      fakeVisionShift = Pose2d.kZero;
+      resetEstimator(compose(simPoseOffset, real.get()));
+      return;
+    }
     resetOdometry(compose(inverse(fakeVisionShift), getPose()));
     fakeVisionShift = Pose2d.kZero;
   }
 
+  // Sim gyro: maple-sim's numbers for a Pigeon 2 (COTS.ofPigeon2): drifts about 0.5
+  // degrees per 30 s, and each turn-rate reading is off by a random amount averaging 2% of
+  // the rate.
+  public static final double SIM_GYRO_DRIFT_DEG_PER_30S = 0.5;
+  public static final double SIM_GYRO_RATE_NOISE = 0.02;
+
   /**
-   * Gets the swerve drive object.
-   *
-   * @return {@link SwerveDrive}
+   * Simulated Pigeon 2. YAGSL always simulates a generic gyro (COTS.ofGenericGyro: 5
+   * degrees of drift per 30 s, 6% turn-rate noise), whatever gyro the robot has, and
+   * maple-sim's gyro also jumps several degrees whenever the robot bumps a wall or the
+   * tower (its "impact" drift). Together they made the estimated heading wander up to
+   * about 12 degrees in a few minutes of driving, so the estimated position drifted 0.4 to
+   * 1 m from where the sim robot really was and auto aim pointed off center. This one has
+   * the Pigeon 2's noise and no impact jumps.
    */
+  private static final class SimPigeon2 extends swervelib.simulation.ironmaple.simulation.drivesims.GyroSimulation {
+    private final double driftDegPer30s, rateNoise;
+    private final java.util.Random random = new java.util.Random(1208); // same noise every run
+    private Rotation2d reading;
+    private double measuredRate = 0;
+
+    SimPigeon2(double driftDegPer30s, double rateNoise, Rotation2d start) {
+      super(driftDegPer30s, rateNoise);
+      this.driftDegPer30s = driftDegPer30s;
+      this.rateNoise = rateNoise;
+      reading = start;
+    }
+
+    @Override
+    public void updateSimulationSubTick(double actualRadPerSec) {
+      double dt = swervelib.simulation.ironmaple.simulation.SimulatedArena.getSimulationDt()
+          .in(edu.wpi.first.units.Units.Seconds);
+      measuredRate = actualRadPerSec + random.nextGaussian() * rateNoise * Math.abs(actualRadPerSec);
+      double driftDeg = random.nextGaussian() * driftDegPer30s / 30 * dt;
+      reading = reading.plus(Rotation2d.fromRadians(measuredRate * dt + Math.toRadians(driftDeg)));
+    }
+
+    @Override
+    public void setRotation(Rotation2d rotation) {
+      reading = rotation;
+    }
+
+    @Override
+    public Rotation2d getGyroReading() {
+      return reading;
+    }
+
+    @Override
+    public edu.wpi.first.units.measure.AngularVelocity getMeasuredAngularVelocity() {
+      return edu.wpi.first.units.Units.RadiansPerSecond.of(measuredRate);
+    }
+
+    @Override
+    public Rotation2d[] getCachedGyroReadings() {
+      Rotation2d[] readings = super.getCachedGyroReadings();
+      java.util.Arrays.fill(readings, reading);
+      return readings;
+    }
+  }
+
+  /**
+   * Sim only: replaces YAGSL's simulated gyro with a SimPigeon2 with these errors, keeping
+   * the current reading. Does nothing on the real robot.
+   */
+  public void setSimGyroModel(double driftDegPer30s, double rateNoise) {
+    swerveDrive.getMapleSimDrive().ifPresent(sim -> {
+      try {
+        var gyro = new SimPigeon2(driftDegPer30s, rateNoise, sim.getGyroSimulation().getGyroReading());
+        var simField = swervelib.simulation.ironmaple.simulation.drivesims.SwerveDriveSimulation.class
+            .getDeclaredField("gyroSimulation");
+        simField.setAccessible(true);
+        simField.set(sim, gyro);
+        var imuField = SwerveDrive.class.getDeclaredField("simIMU");
+        imuField.setAccessible(true);
+        var imuGyroField = swervelib.simulation.SwerveIMUSimulation.class.getDeclaredField("gyroSimulation");
+        imuGyroField.setAccessible(true);
+        imuGyroField.set(imuField.get(swerveDrive), gyro);
+      } catch (ReflectiveOperationException e) {
+        DriverStation.reportWarning("Couldn't change the sim gyro: " + e, false);
+      }
+    });
+  }
+
+  /**
+   * Sim only: whenever the robot is nearly still, put the code's position on the sim
+   * robot's real position (plus any pose offset from resetting the gyro or pose, and any
+   * fake vision readings, driver X). Pushing or sliding against the hub, tower, walls or trench
+   * moves the robot without turning its wheels, so plain odometry drifted 0.5 to 1 m in a
+   * minute of driving and auto aim pointed off center. The real robot has no camera to
+   * correct that, so on the real robot this does nothing and the drift is real.
+   */
+  public boolean simFollowsRealPose = true;
+  private java.util.concurrent.locks.Lock odometryLock;
+  // Sim: where the code says the robot is, relative to the sim robot (setPoseKeepingSimRobot).
+  private Pose2d simPoseOffset = Pose2d.kZero;
+  private static final double SIM_FOLLOW_BELOW_METERS_PER_S = 0.2;
+  private static final double SIM_FOLLOW_BELOW_DEG_PER_S = 2;
+
+  private void followSimPose() {
+    if (!simFollowsRealPose) {
+      return;
+    }
+    swerveDrive.getSimulationDriveTrainPose().ifPresent(real -> {
+      // Only while nearly still: the sim's pose is about one loop ahead of the code's, so
+      // matching it while moving would put the code's pose ahead of where it would be
+      // (about 9 cm at full speed), which made auto aim swing past in the sim.
+      var sim = swerveDrive.getMapleSimDrive().orElseThrow();
+      ChassisSpeeds v = sim.getDriveTrainSimulatedChassisSpeedsRobotRelative();
+      if (Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) > SIM_FOLLOW_BELOW_METERS_PER_S
+          || Math.abs(Math.toDegrees(v.omegaRadiansPerSecond)) > SIM_FOLLOW_BELOW_DEG_PER_S) {
+        return;
+      }
+      // Only when it has drifted: a reset clears the estimator's history, and a vision
+      // reading (fake vision, X) is ignored until there's history again.
+      Pose2d target = compose(fakeVisionShift, compose(simPoseOffset, real));
+      Pose2d now = getPose();
+      if (now.getTranslation().getDistance(target.getTranslation()) < 0.01
+          && Math.abs(now.getRotation().minus(target.getRotation()).getDegrees()) < 0.2) {
+        return;
+      }
+      resetEstimator(target);
+    });
+  }
+
+  /** Whether fake vision readings are moving the position estimate right now. */
+  public boolean hasFakeVision() {
+    return !fakeVisionShift.equals(Pose2d.kZero);
+  }
+
   public SwerveDrive getSwerveDrive() {
     return swerveDrive;
   }

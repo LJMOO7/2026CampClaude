@@ -49,30 +49,18 @@ import swervelib.telemetry.SwerveDriveTelemetry;
 public class Vision
 {
 
-  /**
-   * April Tag Field Layout of the year.
-   */
   public static final AprilTagFieldLayout fieldLayout                     = AprilTagFieldLayout.loadField(
       AprilTagFields.k2025ReefscapeAndyMark);
   /**
    * Ambiguity defined as a value between (0,1). Used in {@link Vision#filterPose}.
    */
   private final       double              maximumAmbiguity                = 0.25;
-  /**
-   * Photon Vision Simulation
-   */
   public              VisionSystemSim     visionSim;
   /**
    * Count of times that the odom thinks we're more than 10meters away from the april tag.
    */
   private             double              longDistangePoseEstimationCount = 0;
-  /**
-   * Current pose from the pose estimator using wheel odometry.
-   */
   private             Supplier<Pose2d>    currentPose;
-  /**
-   * Field from {@link swervelib.SwerveDrive#field}
-   */
   private             Field2d             field2d;
 
 
@@ -230,25 +218,12 @@ public class Vision
   }
 
 
-  /**
-   * Get distance of the robot from the AprilTag pose.
-   *
-   * @param id AprilTag ID
-   * @return Distance
-   */
   public double getDistanceFromAprilTag(int id)
   {
     Optional<Pose3d> tag = fieldLayout.getTagPose(id);
     return tag.map(pose3d -> PhotonUtils.getDistanceToPose(currentPose.get(), pose3d.toPose2d())).orElse(-1.0);
   }
 
-  /**
-   * Get tracked target from a camera of AprilTagID
-   *
-   * @param id     AprilTag ID
-   * @param camera Camera to check.
-   * @return Tracked target.
-   */
   public PhotonTrackedTarget getTargetFromId(int id, Cameras camera)
   {
     PhotonTrackedTarget target = null;
@@ -269,11 +244,6 @@ public class Vision
 
   }
 
-  /**
-   * Vision simulation.
-   *
-   * @return Vision Simulation
-   */
   public VisionSystemSim getVisionSim()
   {
     return visionSim;
@@ -335,27 +305,18 @@ public class Vision
    */
   enum Cameras
   {
-    /**
-     * Left Camera
-     */
     LEFT_CAM("left",
              new Rotation3d(0, Math.toRadians(-24.094), Math.toRadians(30)),
              new Translation3d(Units.inchesToMeters(12.056),
                                Units.inchesToMeters(10.981),
                                Units.inchesToMeters(8.44)),
              VecBuilder.fill(4, 4, 8), VecBuilder.fill(0.5, 0.5, 1)),
-    /**
-     * Right Camera
-     */
     RIGHT_CAM("right",
               new Rotation3d(0, Math.toRadians(-24.094), Math.toRadians(-30)),
               new Translation3d(Units.inchesToMeters(12.056),
                                 Units.inchesToMeters(-10.981),
                                 Units.inchesToMeters(8.44)),
               VecBuilder.fill(4, 4, 8), VecBuilder.fill(0.5, 0.5, 1)),
-    /**
-     * Center Camera
-     */
     CENTER_CAM("center",
                new Rotation3d(0, Units.degreesToRadians(18), 0),
                new Translation3d(Units.inchesToMeters(-4.628),
@@ -363,37 +324,16 @@ public class Vision
                                  Units.inchesToMeters(16.129)),
                VecBuilder.fill(4, 4, 8), VecBuilder.fill(0.5, 0.5, 1));
 
-    /**
-     * Latency alert to use when high latency is detected.
-     */
     public final  Alert                        latencyAlert;
-    /**
-     * Camera instance for comms.
-     */
     public final  PhotonCamera                 camera;
-    /**
-     * Pose estimator for camera.
-     */
     public final  PhotonPoseEstimator          poseEstimator;
-    /**
-     * Standard Deviation for single tag readings for pose estimation.
-     */
     private final Matrix<N3, N1>               singleTagStdDevs;
-    /**
-     * Standard deviation for multi-tag readings for pose estimation.
-     */
     private final Matrix<N3, N1>               multiTagStdDevs;
     /**
      * Transform of the camera rotation and translation relative to the center of the robot
      */
     private final Transform3d                  robotToCamTransform;
-    /**
-     * Current standard deviations used.
-     */
     public        Matrix<N3, N1>               curStdDevs;
-    /**
-     * Estimated robot pose.
-     */
     public Optional<EstimatedRobotPose> estimatedRobotPose = Optional.empty();
 
     /**
@@ -422,7 +362,7 @@ public class Vision
     Cameras(String name, Rotation3d robotToCamRotation, Translation3d robotToCamTranslation,
             Matrix<N3, N1> singleTagStdDevs, Matrix<N3, N1> multiTagStdDevsMatrix)
     {
-      latencyAlert = new Alert("'" + name + "' Camera is experiencing high latency.", AlertType.kWarning);
+      latencyAlert = new Alert("Camera Lag: '" + name + "' has high latency.", AlertType.kWarning);
 
       camera = new PhotonCamera(name);
 
@@ -455,11 +395,6 @@ public class Vision
       }
     }
 
-    /**
-     * Add camera to {@link VisionSystemSim} for simulated photon vision.
-     *
-     * @param systemSim {@link VisionSystemSim} to use.
-     */
     public void addToVisionSim(VisionSystemSim systemSim)
     {
       if (Robot.isSimulation())
@@ -496,11 +431,6 @@ public class Vision
       return Optional.of(bestResult);
     }
 
-    /**
-     * Get the latest result from the current cache.
-     *
-     * @return Empty optional if nothing is found. Latest result if something is there.
-     */
     public Optional<PhotonPipelineResult> getLatestResult()
     {
       return resultsList.isEmpty() ? Optional.empty() : Optional.of(resultsList.get(0));

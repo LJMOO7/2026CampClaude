@@ -70,7 +70,6 @@ public class AbsoluteDriveAdv extends Command
     resetHeading = true;
   }
 
-  // Called every time the scheduler runs while the command is scheduled.
   @Override
   public void execute()
   {
@@ -104,14 +103,11 @@ public class AbsoluteDriveAdv extends Command
     {
       if (headingX == 0 && headingY == 0 && Math.abs(headingAdjust.getAsDouble()) == 0)
       {
-        // Get the curret Heading
         Rotation2d currentHeading = swerve.getHeading();
 
-        // Set the Current Heading to the desired Heading
         headingX = currentHeading.getSin();
         headingY = currentHeading.getCos();
       }
-      //Dont reset Heading Again
       resetHeading = false;
     }
 
@@ -123,7 +119,6 @@ public class AbsoluteDriveAdv extends Command
                                            Constants.LOOP_TIME, Constants.ROBOT_MASS, List.of(Constants.CHASSIS),
                                            swerve.getSwerveDriveConfiguration());
 
-    // Make the robot move
     if (headingX == 0 && headingY == 0 && Math.abs(headingAdjust.getAsDouble()) > 0)
     {
       resetHeading = true;
@@ -134,13 +129,11 @@ public class AbsoluteDriveAdv extends Command
     }
   }
 
-  // Called once the command ends or is interrupted.
   @Override
   public void end(boolean interrupted)
   {
   }
 
-  // Returns true when the command should end.
   @Override
   public boolean isFinished()
   {

@@ -4,29 +4,17 @@
 
 package frc.robot;
 
-import edu.wpi.first.cscore.VideoCamera.WhiteBalance;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
 import swervelib.math.Matter;
 
-/**
- * The Constants class provides a convenient place for teams to hold robot-wide
- * numerical or boolean constants. This
- * class should not be used for any other purpose. All constants should be
- * declared globally (i.e. public static). Do
- * not put anything functional in this class.
- *
- * <p>
- * It is advised to statically import this class (or one of its inner classes)
- * wherever the
- * constants are needed, to reduce verbosity.
- */
 public final class Constants {
 
   /** 2026 REBUILT field (WPILib field coordinates: blue alliance wall at x = 0). */
   public static final class Field {
     public static final double LENGTH = 16.541; // meters, wall to wall
+    public static final double WIDTH = 8.069; // meters, wall to wall
     // Hub centers: the middle of each hub's 8 AprilTags (blue tags 18-21 and 24-27,
     // red tags 2-5 and 8-11) in WPILib's 2026-rebuilt-welded field layout.
     public static final Translation2d BLUE_HUB = new Translation2d(4.6255, 4.0345);
@@ -61,6 +49,13 @@ public final class Constants {
     // wheels' speed for turning, and the check expects that slower turn (see
     // RobotContainer.possibleTurnRate), so it keeps working at any driving speed.
     public static final double RESPONSE_SECONDS = 0.15;
+    // While the robot's speed is more than SPEED_CHANGE_GAP (m/s) from the speed the driver
+    // asks for and changing faster than SPEED_CHANGE_ACCEL (m/s^2), it's busy speeding up,
+    // braking or reversing and can barely turn, so the check waits. Driving side to side
+    // across the zone with auto aim set it off without this. Pinned, the speed doesn't
+    // change, so it's still caught.
+    public static final double SPEED_CHANGE_GAP = 1.0;
+    public static final double SPEED_CHANGE_ACCEL = 3.0;
   }
 
   public static final class Aim {
@@ -77,8 +72,14 @@ public final class Constants {
     // predict stopping and starting.
     public static final double SPEED_CHANGE_SECONDS = 0.1;
     // Damping: slows the turn as it closes in on the target so it doesn't swing past.
-    // Raise it if the robot swings past the hub; too high makes aiming sluggish.
-    public static final double KD = 1.0;
+    // Raise it if the robot swings past the hub; too high makes aiming sluggish. Uses the
+    // gyro's turn rate (0.7 re-tuned in sim for that; it was 1.0 on the wheel encoders).
+    public static final double KD = 0.7;
+    // Near the target, turn at least this fast (deg/s) until it will stop within
+    // SETTLE_DEGREES: slower turns are ignored by the swerve modules, which left aim up to
+    // about 1 degree off. Same minimum as the quick turn (QUICK_TURN_MIN_DEGREES_PER_SECOND).
+    public static final double MIN_TURN_DEG_PER_S = 15;
+    public static final double SETTLE_DEGREES = 0.3;
   }
 
   public static final double ROBOT_MASS = (148 - 20.3) * 0.453592; // 32lbs * kg per pound
@@ -110,6 +111,9 @@ public final class Constants {
   public static final double QUICK_TURN_KP = 20.0;
   public static final double QUICK_TURN_KD = 2.0;
   public static final double QUICK_TURN_DECEL = 1000.0; // rad/s^2
+  // Hold driver A (reset gyro) this long (seconds) to also move to your alliance's origin
+  // corner.
+  public static final double RESET_POSE_HOLD_SECONDS = 0.6;
   // Sim only: hold driver X this long (seconds) to remove all fake vision readings.
   public static final double FAKE_VISION_CLEAR_HOLD_SECONDS = 0.6;
   // Driver D-pad left/right lowers/raises the current mode's top speed by this much
@@ -140,7 +144,6 @@ public final class Constants {
 
   public static class OperatorConstants {
 
-    // Joystick Deadband
     public static final double DEADBAND = 0.1;
     public static final double LEFT_Y_DEADBAND = 0.1;
     public static final double RIGHT_X_DEADBAND = 0.1;
@@ -170,11 +173,43 @@ public final class Constants {
     public static final double kClosedPosition = 0.0;
     public static final double kOpenPosition = -0.167; // rotations, about -60 degrees
     // Agitate (double-tap left trigger): swing between open and this
-    // position, 15 degrees back toward closed, to shake loose a stuck item.
-    public static final double kAgitatePosition = Units.degreesToRotations(-45);
-    // Time spent at each end of the swing, in seconds.
-    public static final double kAgitateSeconds = 0.15;
+    // position, about 46 degrees back toward closed, to shake loose a stuck item. Was
+    // -0.125 (-45 degrees), a 15 degree swing, which barely moved it.
+    public static final double kAgitatePosition = -0.04; // rotations, about -14 degrees
+    // Time at each end of the swing, in seconds, including the trip there: a 46 degree
+    // swing takes about 0.18 s at kArmMaxAcceleration, so this leaves a short pause.
+    public static final double kAgitateSeconds = 0.25;
     // Two left trigger presses this close together (seconds) count as a double-tap.
     public static final double kDoubleTapSeconds = 0.25;
     }
+
+  /**
+   * Addressable LED strip (WPILib AddressableLED on a roboRIO PWM port). The robot has no
+   * LED strip configured yet: PWM_PORT and LENGTH are PLACEHOLDERS. Set them to the real
+   * wiring before relying on the LEDs. Only one AddressableLED can exist on a roboRIO.
+   */
+  public static final class LEDs {
+    // CHANGE ME: the PWM port the strip's data wire is plugged into (0-9 on the roboRIO).
+    // Nothing else in this code uses PWM.
+    public static final int PWM_PORT = 0;
+    // CHANGE ME: how many LEDs are on the strip.
+    public static final int LENGTH = 60;
+    // Overall brightness, 0 to 1. Full white on a long strip draws a lot of current.
+    public static final double BRIGHTNESS = 0.5;
+    // Shown when nothing else asks for the LEDs (for example before the Driver Station
+    // connects).
+    public static final edu.wpi.first.wpilibj.util.Color DEFAULT_COLOR = edu.wpi.first.wpilibj.util.Color.kOrange;
+    // How often new data is sent to the strip (seconds). 0.02 = every robot loop.
+    public static final double UPDATE_SECONDS = 0.02;
+    // Animation speeds.
+    public static final double SCROLL_PERCENT_PER_SECOND = 25; // waves, rainbow, segments
+    public static final double CHASE_LEDS_PER_SECOND = 30;
+    public static final int CHASE_LENGTH = 6;
+    public static final int SEGMENT_LENGTH = 5;
+    public static final double BLINK_SECONDS = 0.25; // fast blink on and off time
+    public static final double BREATHE_SECONDS = 2.0; // one full breath
+    public static final double PULSE_SECONDS = 1.0; // auto aim pulsing (one full pulse)
+    // Temporary indications (seconds).
+    public static final double TURN_BLOCKED_SECONDS = 2.0;
+  }
 }

@@ -7,41 +7,23 @@ package frc.robot.subsystems;
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
-import static edu.wpi.first.units.Units.Amps;
-import static edu.wpi.first.units.Units.Inches;
-import static edu.wpi.first.units.Units.Meters;
-import static edu.wpi.first.units.Units.MetersPerSecond;
-import static edu.wpi.first.units.Units.MetersPerSecondPerSecond;
-import static edu.wpi.first.units.Units.Pounds;
-import static edu.wpi.first.units.Units.Second;
-import static edu.wpi.first.units.Units.Volts;
+import edu.wpi.first.wpilibj.Timer;
 
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
-
-import edu.wpi.first.math.controller.ElevatorFeedforward;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
 import java.util.function.BooleanSupplier;
-import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
-import yams.gearing.GearBox;
-import yams.gearing.MechanismGearing;
-import yams.motorcontrollers.SmartMotorControllerConfig;
-import yams.motorcontrollers.SmartMotorControllerConfig.ControlMode;
-import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 
 import com.revrobotics.AbsoluteEncoder;
 import com.revrobotics.PersistMode;
-import com.revrobotics.RelativeEncoder;
 import com.revrobotics.ResetMode;
 import com.revrobotics.spark.ClosedLoopSlot;
 import com.revrobotics.spark.FeedbackSensor;
 import com.revrobotics.spark.SparkBase.ControlType;
 import com.revrobotics.spark.SparkClosedLoopController;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
-import com.revrobotics.spark.config.ClosedLoopConfig;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 import com.revrobotics.spark.SparkMax;
@@ -84,17 +66,32 @@ public class OpenTrapDoor extends SubsystemBase {
 
   // Alerts (Elastic "Alerts" tile).
   private final Alert m_faultAlert =
-      new Alert("Trap door motor fault: check the SPARK MAX (lights, CAN wire, power).", AlertType.kError);
+      new Alert("Trap Door Fault: Check the SPARK MAX lights, CAN wire and power.", AlertType.kError);
   private final Alert m_hotAlert =
-      new Alert("Trap door motor is hot (over 70 C): give it a rest.", AlertType.kWarning);
+      new Alert("Trap Door Hot: Motor is over 70 °C. Give it a rest.", AlertType.kWarning);
   private final Alert m_stallAlert =
-      new Alert("Trap door motor stalled: something may be jammed in the trap door.", AlertType.kWarning);
-  // Stalled = drawing over 35 A for half a second (the current limit is 50 A).
+      new Alert("Trap Door Stalled: Something may be jamming the door.", AlertType.kWarning);
+  // Stalled = drawing over 35 A for half a second (the current limit is 50 A). The alert
+  // stays up 5 s after the stall ends, so it can be read.
   private final Debouncer m_stallDebounce = new Debouncer(0.5);
+  private double m_lastStallTime = Double.NEGATIVE_INFINITY;
+  // Hot alert: on above HOT_ON_CELSIUS, off again only below HOT_OFF_CELSIUS, so a motor
+  // sitting right at the limit doesn't flicker it on and off.
+  private static final double HOT_ON_CELSIUS = 70;
+  private static final double HOT_OFF_CELSIUS = 65;
+  private boolean m_hot = false;
+
+  /** Told to go anywhere but closed (also true while agitating). */
+  public boolean isOpen() {
+    return m_setpoint != Constants.TrapDoor.kClosedPosition;
+  }
+
+  public boolean isAgitating() {
+    return m_agitating;
+  }
 
   @Override
   public void periodic() {
-    // This method will be called once per scheduler run
     // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
     // Open = told to go anywhere but closed, so it stays true while agitating.
     SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint != Constants.TrapDoor.kClosedPosition);
@@ -102,8 +99,13 @@ public class OpenTrapDoor extends SubsystemBase {
     SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
     SmartDashboard.putNumber("TrapDoor/Position", m_encoder.getPosition());
     m_faultAlert.set(spark2.hasActiveFault());
-    m_hotAlert.set(spark2.getMotorTemperature() > 70);
-    m_stallAlert.set(m_stallDebounce.calculate(spark2.getOutputCurrent() > 35));
+    double temperature = spark2.getMotorTemperature();
+    m_hot = temperature > HOT_ON_CELSIUS || (m_hot && temperature >= HOT_OFF_CELSIUS);
+    m_hotAlert.set(m_hot);
+    if (m_stallDebounce.calculate(spark2.getOutputCurrent() > 35)) {
+      m_lastStallTime = Timer.getFPGATimestamp();
+    }
+    m_stallAlert.set(Timer.getFPGATimestamp() - m_lastStallTime < 5);
   }
 
   public void reachSetpoint(double setPoint) {

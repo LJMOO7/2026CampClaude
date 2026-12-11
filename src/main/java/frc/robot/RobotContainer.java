@@ -4,9 +4,13 @@
 
 package frc.robot;
 
+import java.util.Optional;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
-import com.pathplanner.lib.auto.NamedCommands;
+import frc.robot.subsystems.leds.LEDState;
+import frc.robot.subsystems.leds.LEDSubsystem;
+import edu.wpi.first.math.filter.Debouncer;
+import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.controller.ProfiledPIDController;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -16,6 +20,7 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.trajectory.TrapezoidProfile.Constraints;
 import edu.wpi.first.math.util.Units;
+import static edu.wpi.first.units.Units.RadiansPerSecond;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotBase;
@@ -25,6 +30,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.Constants.OperatorConstants;
 import frc.robot.subsystems.OpenTrapDoor;
@@ -34,29 +40,22 @@ import java.io.File;
 import java.util.function.Supplier;
 import swervelib.SwerveInputStream;
 
-/**
- * This class is where the bulk of the robot should be declared. Since
- * Command-based is a "declarative" paradigm, very
- * little robot logic should actually be handled in the {@link Robot} periodic
- * methods (other than the scheduler calls).
- * Instead, the structure of the robot (including subsystems, commands, and
- * trigger mappings) should be declared here.
- */
 public class RobotContainer {
 
-  // Replace with CommandPS4Controller or CommandJoystick if needed
   final CommandXboxController driverXbox = new CommandXboxController(0);
   final CommandXboxController opXbox = new CommandXboxController(1);
-  // The robot's subsystems and commands are defined here...
   private final SwerveSubsystem drivebase = new SwerveSubsystem(new File(Filesystem.getDeployDirectory(),
       "swerve/neo"));
 
   private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
+  // Addressable LED strip (Constants.LEDs). Package-private for tests.
+  final LEDSubsystem leds = new LEDSubsystem();
+  private final Debouncer lowBatteryForLeds = new Debouncer(3.0); // same 11.5 V / 3 s as the alert
+  // The Pigeon reads disconnected for a moment at boot: only a gyro that was connected and
+  // then dropped out for 0.5 s counts as a fault.
+  private final Debouncer gyroLostForLeds = new Debouncer(0.5);
+  private boolean gyroSeenForLeds = false;
 
-  /**
-   * Converts driver input into a field-relative ChassisSpeeds that is controlled
-   * by angular velocity.
-   */
   // Whether the operator controller does anything (driving and trapdoor).
   // Toggled by the driver's D-pad up.
   private boolean operatorEnabled = true;
@@ -74,9 +73,17 @@ public class RobotContainer {
     return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
   }
 
-  // Extra distance aiming keeps going past the line once it has started, so small
-  // movements right at the line can't flip it on and off.
-  private static final double AIM_ZONE_EXIT_MARGIN = 0.03; // meters
+  // Once in the zone, the robot counts as in until it's this far out, so small movements
+  // (and odometry wobble) right at the line can't flip In Zone or aiming on and off.
+  // Used for both the In Zone tile and aiming, so they always agree.
+  private static final double ZONE_EXIT_MARGIN = 0.10; // meters
+  private boolean inZone = false;
+
+  /** In your alliance zone (judged facing the hub; see aimingAtHub), with ZONE_EXIT_MARGIN. */
+  private boolean updateInZone() {
+    inZone = depthIntoZone(facingHub()) > (inZone ? -ZONE_EXIT_MARGIN : 0);
+    return inZone;
+  }
 
   /**
    * How far the robot sticks into your alliance zone past the zone line (meters), counting
@@ -110,8 +117,8 @@ public class RobotContainer {
    * the current heading made aiming flip on and off right at the line (the robot shook):
    * a corner swings in, aiming turns the robot to the hub, the corner swings out, and so on.
    * Judged facing the hub, only driving moves the robot in or out, not turning.
-   * Once started, aiming keeps going until the robot is a few cm past the line, so small
-   * movements right at the line can't flip it either.
+   * In Zone (and so aiming) stays on until the robot is ZONE_EXIT_MARGIN past the line, so
+   * small movements right at the line can't flip it either.
    */
   private boolean aimingAtHub() {
     boolean held = driverXbox.getRightTriggerAxis() > 0.5;
@@ -123,7 +130,7 @@ public class RobotContainer {
       // trigger is released and pressed again.
       aimingLatched = false;
     } else {
-      aimingLatched = depthIntoZone(facingHub()) > (aimingLatched ? -AIM_ZONE_EXIT_MARGIN : 0);
+      aimingLatched = updateInZone();
     }
     return aimingLatched;
   }
@@ -133,6 +140,13 @@ public class RobotContainer {
     return Math.abs(driverXbox.getLeftX()) >= OperatorConstants.DEADBAND
         || Math.abs(driverXbox.getLeftY()) >= OperatorConstants.DEADBAND
         || Math.abs(driverXbox.getRightX()) >= OperatorConstants.DEADBAND;
+  }
+
+  /** True while the operator's sticks are outside the deadband (drive or turn). */
+  private boolean operatorIsDriving() {
+    return Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
+        || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND
+        || Math.abs(opXbox.getRightX()) >= OperatorConstants.DEADBAND;
   }
 
   /**
@@ -145,6 +159,10 @@ public class RobotContainer {
         DriverStation.isEnabled() && operatorEnabled && driverIsDriving());
   }
 
+  /**
+   * Converts driver input into a field-relative ChassisSpeeds that is controlled
+   * by angular velocity.
+   */
   SwerveInputStream driveAngularVelocity = SwerveInputStream.of(drivebase.getSwerveDrive(),
       () -> activeDriveController().getLeftY() * -1,
       () -> activeDriveController().getLeftX() * -1)
@@ -153,14 +171,99 @@ public class RobotContainer {
       .scaleTranslation(1.0)
       .allianceRelativeControl(true);
 
-  // Fastest the robot can turn (rad/s), read before slow mode can lower it, so aiming
-  // stays quick in slow mode too.
+  // Fastest the robot can turn (rad/s), read before slow mode can lower it. In slow mode
+  // auto aim and the quick turn are capped lower (see ownTurnLimit).
   private final double maxAimTurnRate = drivebase.getSwerveDrive().getMaximumChassisAngularVelocity();
-  // Aim settings, copied from Constants.Aim so tests can try other values.
+
+  // True while a Tuning button's test is running. Tuning turns at full speed even in
+  // slow mode, so the gains it finds fit the robot's full turn speed.
+  private boolean tuning = false;
+
+  /**
+   * Fastest auto aim or the quick turn may turn (rad/s): {@code normal}, but in slow mode no
+   * faster than the driver can turn in slow mode (slow mode lowers the swerve drive's max
+   * turn speed along with its top speed; see SwerveSubsystem.applySpeeds). Not while tuning.
+   */
+  private double ownTurnLimit(double normal) {
+    if (drivebase.isSlowMode() && !tuning) {
+      return Math.min(normal, drivebase.getSwerveDrive().getMaximumChassisAngularVelocity());
+    }
+    return normal;
+  }
+  // Aim settings, copied from Constants.Aim so tests can try other values. KP, KD and the
+  // max turn speed can also be typed in on the dashboard (Elastic "Tuning" tab); see
+  // updateTurnTuningBoxes.
   double aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
   double aimKp = Constants.Aim.KP;
   double aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
   double aimKd = Constants.Aim.KD;
+  // Fastest auto aim may turn (rad/s). Starts at the robot's full turn speed.
+  double aimMaxTurnRate = maxAimTurnRate;
+
+  /**
+   * A number that can be typed in on the dashboard (Elastic: type, then submit). Each loop,
+   * update(current) returns the typed value if it changed and is within min..max, otherwise
+   * current, and shows the result. Values out of range are refused and the box goes back
+   * to the value in use. Typed values last until the robot code restarts.
+   */
+  private static final class DashboardNumber {
+    private final String key;
+    private final double min, max;
+    private double shown = Double.NaN;
+
+    DashboardNumber(String key, double min, double max) {
+      this.key = key;
+      this.min = min;
+      this.max = max;
+    }
+
+    double update(double current) {
+      double typed = SmartDashboard.getNumber(key, shown);
+      if (typed != shown && typed >= min && typed <= max) {
+        current = typed;
+      }
+      shown = current;
+      SmartDashboard.putNumber(key, current);
+      return current;
+    }
+  }
+
+  // Elastic "Tuning" tab. Copy values you like into Constants.
+  private final DashboardNumber aimKpBox = new DashboardNumber("Tuning/Aim KP", 0, 100);
+  private final DashboardNumber aimKdBox = new DashboardNumber("Tuning/Aim KD", 0, 20);
+  private final DashboardNumber aimMaxTurnBox = new DashboardNumber("Tuning/Aim Max Turn (deg per s)",
+      5, round(Math.toDegrees(maxAimTurnRate), 1));
+  private final DashboardNumber quickTurnKpBox = new DashboardNumber("Tuning/Quick Turn KP", 0, 100);
+  private final DashboardNumber quickTurnKdBox = new DashboardNumber("Tuning/Quick Turn KD", 0, 20);
+
+  /** Every loop, even disabled: gains typed in on the Tuning tab, and the ones in use. */
+  private void updateTurnTuningBoxes() {
+    aimKp = aimKpBox.update(aimKp);
+    aimKd = aimKdBox.update(aimKd);
+    double shownMaxTurn = round(Math.toDegrees(aimMaxTurnRate), 1);
+    double maxTurn = aimMaxTurnBox.update(shownMaxTurn);
+    if (maxTurn != shownMaxTurn) {
+      aimMaxTurnRate = Math.min(Math.toRadians(maxTurn), maxAimTurnRate);
+    }
+    quickTurnKp = quickTurnKpBox.update(quickTurnKp);
+    quickTurnKd = quickTurnKdBox.update(quickTurnKd);
+  }
+
+  // Turn rate (rad/s) from the gyro, read once per loop by updateTurnRate. Used for the
+  // KD (damping) part of auto aim and the quick turn. Not the wheel encoders: the SPARK
+  // MAX's speed reading lags about 0.1 s, and damping on an old reading makes the real
+  // robot swing back and forth past its target. (The sim's wheel speeds have no lag,
+  // which is why the sim never showed it.) The Pigeon 2 measures turn rate directly.
+  // If the IMU is ever inverted in swervedrive.json, negate the real reading here too.
+  private double gyroTurnRate = 0;
+
+  private void updateTurnRate() {
+    var swerve = drivebase.getSwerveDrive();
+    var sim = swerve.getMapleSimDrive();
+    gyroTurnRate = sim.isPresent()
+        ? sim.get().getGyroSimulation().getMeasuredAngularVelocity().in(RadiansPerSecond)
+        : swerve.getGyro().getYawAngularVelocity().in(RadiansPerSecond);
+  }
 
   // Quick turn (D-pad down): turning toward quickTurnTarget, in radians counted
   // continuously (not wrapped to +-180) so a turn always goes the way it was asked to.
@@ -190,6 +293,9 @@ public class RobotContainer {
   double blockedFraction = Constants.Blocked.FRACTION;
   double blockedSeconds = Constants.Blocked.SECONDS;
   double blockedResponseSeconds = Constants.Blocked.RESPONSE_SECONDS;
+  double blockedSpeedChangeGap = Constants.Blocked.SPEED_CHANGE_GAP;
+  double blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
+  private double smoothedVx = 0, smoothedVy = 0;
   // Expected turn rate (rad/s): the command smoothed over blockedResponseSeconds.
   private double expectedTurnRate = 0;
 
@@ -255,6 +361,24 @@ public class RobotContainer {
     if (Double.isNaN(turnBlockedSince) && Math.abs(expectedTurnRate) < 1e-9) {
       expectedTurnRate = 0;
     }
+    // Speeding up, braking or reversing: the wheels' grip goes into changing the robot's
+    // speed, so it barely turns until it's near the speed asked for. That isn't being
+    // blocked. Don't count it, and expect turning to start from where it is now. Pinned,
+    // its speed isn't changing (even if short of the speed asked for), so it still counts.
+    ChassisSpeeds measured = drivebase.getFieldVelocity();
+    double speedGap = Math.hypot(driving.vxMetersPerSecond - measured.vxMetersPerSecond,
+        driving.vyMetersPerSecond - measured.vyMetersPerSecond);
+    // Speed smoothed over ~0.1 s: how far the speed is from it says how fast it's changing.
+    double smoothing = dt > 0 && dt < 0.1 ? Math.min(1, dt / 0.1) : 1;
+    smoothedVx += smoothing * (measured.vxMetersPerSecond - smoothedVx);
+    smoothedVy += smoothing * (measured.vyMetersPerSecond - smoothedVy);
+    double acceleration = Math.hypot(measured.vxMetersPerSecond - smoothedVx,
+        measured.vyMetersPerSecond - smoothedVy) / 0.1; // m/s^2, roughly
+    if (speedGap > blockedSpeedChangeGap && acceleration > blockedSpeedChangeAccel) {
+      expectedTurnRate = actualRate;
+      turnBlockedSince = Double.NaN;
+      return false;
+    }
     double alpha = dt > 0 && dt < 0.1 ? Math.min(1, dt / blockedResponseSeconds) : 0;
     expectedTurnRate += alpha * (possibleTurnRate(commandedRate, driving) - expectedTurnRate);
 
@@ -274,6 +398,7 @@ public class RobotContainer {
       SmartDashboard.putNumber("Drive/Turn Blocked Count", blockedCount);
       SmartDashboard.putBoolean("Drive/Turn Blocked", true);
       lastBlockedTime = now;
+      leds.request(LEDState.TURN_BLOCKED, Constants.LEDs.TURN_BLOCKED_SECONDS);
       return true;
     }
     return false;
@@ -296,10 +421,11 @@ public class RobotContainer {
     return swerve.kinematics.toChassisSpeeds(states).omegaRadiansPerSecond;
   }
 
-  // Dashboard: Drive/Turn Blocked stays true for 2 s after a blocked turn is stopped.
+  // Dashboard: Drive/Turn Blocked stays true for 2 s after a blocked turn is stopped; the
+  // alert stays up 5 s, so it can be read.
   private int blockedCount = 0;
   private final Alert turnBlockedAlert =
-      new Alert("Turn stopped: something was blocking the robot from turning.", AlertType.kWarning);
+      new Alert("Turn Stopped: Something blocked the robot from turning.", AlertType.kWarning);
   private double lastBlockedTime = Double.NEGATIVE_INFINITY;
 
   // When D-pad down was pressed with no turn decided yet (NaN = none). One press turns
@@ -319,6 +445,17 @@ public class RobotContainer {
       startQuickTurn(-1); // double press: clockwise
     } else {
       quickTurnPendingPress = now;
+    }
+  }
+
+  /**
+   * Every loop: while disabled, forget any quick turn, including a press still waiting out
+   * the double-press window, so enabling never starts turning on its own. Bound before
+   * updateQuickTurnPress, so a press from just before disabling can't start a turn.
+   */
+  private void forgetQuickTurnWhileDisabled() {
+    if (DriverStation.isDisabled()) {
+      headingWasReset();
     }
   }
 
@@ -364,6 +501,11 @@ public class RobotContainer {
     turnBlockedSince = Double.NaN;
   }
 
+  // Sim only: shown while fake vision readings (driver X) are in.
+  private final Alert fakeVisionAlert = new Alert(
+      "Fake Vision (Sim): Fake readings are moving the robot's position. Hold X to remove them.",
+      AlertType.kWarning);
+
   /** Runs {@code reset} (something that redefines the heading), then headingWasReset. */
   private Command resettingHeading(Runnable reset) {
     return Commands.runOnce(() -> {
@@ -381,7 +523,7 @@ public class RobotContainer {
     quickTurnHeading += heading.minus(quickTurnLastHeading).getRadians();
     quickTurnLastHeading = heading;
     double error = quickTurnTarget - quickTurnHeading;
-    double measuredRate = drivebase.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond;
+    double measuredRate = gyroTurnRate;
     // Close enough: hold still. Turning, it keeps going until within the small settle
     // band, so it ends on the target rather than at the edge of the hold band. Holding, it
     // corrects only if pushed past the hold band, so it doesn't jitter. (It keeps holding
@@ -409,8 +551,150 @@ public class RobotContainer {
     if (Math.abs(rate) < min) {
       rate = Math.copySign(min, error);
     }
-    return MathUtil.clamp(rate, -maxAimTurnRate, maxAimTurnRate);
+    double limit = ownTurnLimit(maxAimTurnRate);
+    lastQuickTurnRate = MathUtil.clamp(rate, -limit, limit);
+    return lastQuickTurnRate;
   }
+
+  // Last turn rate the quick turn asked for (rad/s). Package-private for tests.
+  double lastQuickTurnRate = 0;
+
+  // The alliance last loop, empty until the driver station first says.
+  private Optional<DriverStation.Alliance> lastAlliance = Optional.empty();
+
+  void forgetAllianceForTest() {
+    lastAlliance = Optional.empty();
+  }
+
+  /**
+   * Every loop: when the driver station first says which alliance the robot is on, and
+   * whenever that changes, sets the robot up for that alliance.
+   *
+   * <p>Sim: teleports to your alliance's origin corner (in any mode).
+   *
+   * <p>Real robot: only while disabled, zeroes the heading for the alliance, the same as
+   * tapping A, so field-oriented driving is right without tapping A first. Like A, it
+   * assumes the robot faces away from your alliance wall at that moment; tapping A zeroes
+   * it again any time. Never while enabled: a change seen while enabled is only noted,
+   * since by then the robot faces wherever it was driven.
+   */
+  private void followAllianceChange() {
+    followAllianceChange(RobotBase.isSimulation());
+  }
+
+  /** See followAllianceChange(). Package-private so tests can try the real robot's version. */
+  void followAllianceChange(boolean simulation) {
+    var alliance = DriverStation.getAlliance();
+    if (alliance.isEmpty() || lastAlliance.equals(alliance)) {
+      return;
+    }
+    if (simulation) {
+      drivebase.resetOdometry(originCornerPose());
+      headingWasReset();
+    } else if (DriverStation.isDisabled()) {
+      drivebase.zeroGyroWithAlliance();
+      headingWasReset();
+    }
+    lastAlliance = alliance;
+  }
+
+  /**
+   * LED indications for the robot's state, every loop (also while disabled). Aiming and a
+   * blocked turn are requested where they're detected (updateAimStatus, turnBlocked).
+   */
+  private void updateLeds() {
+    leds.set(LEDState.DISABLED, DriverStation.isDisabled());
+    leds.set(LEDState.AUTONOMOUS, DriverStation.isAutonomousEnabled());
+    leds.set(LEDState.TELEOP, DriverStation.isTeleopEnabled());
+    leds.set(LEDState.TEST_MODE, DriverStation.isTestEnabled());
+    if (RobotController.isBrownedOut()) {
+      leds.request(LEDState.FAULT, 5.0); // like the Brownout alert, stays up 5 s
+    } else if (RobotBase.isReal()) {
+      boolean disconnected = drivebase.isGyroDisconnected();
+      gyroSeenForLeds |= !disconnected;
+      if (gyroLostForLeds.calculate(gyroSeenForLeds && disconnected)) {
+        leds.request(LEDState.FAULT, 0.1); // renewed every loop while disconnected
+      }
+    }
+    leds.set(LEDState.LOW_BATTERY, lowBatteryForLeds.calculate(RobotController.getBatteryVoltage() < 11.5));
+    leds.set(LEDState.TRAP_DOOR_OPEN, OpenTrapDoor.isOpen());
+    leds.set(LEDState.AGITATING, OpenTrapDoor.isAgitating());
+    leds.set(LEDState.SWERVE_LOCK, drivebase.isXLocked());
+    leds.set(LEDState.TUNING, tuneAutoAim.isScheduled() || tuneQuickTurn.isScheduled());
+  }
+
+  /**
+   * Tucked into your alliance's origin corner, facing away from your wall: blue's is the
+   * field's (0, 0), red's is the diagonally opposite corner. The position is the robot's
+   * center, so it's half the robot's size in from each wall.
+   */
+  private Pose2d originCornerPose() {
+    double x = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2;
+    double y = Constants.ROBOT_WIDTH_WITH_BUMPERS / 2;
+    return isRedAlliance()
+        ? new Pose2d(Constants.Field.LENGTH - x, Constants.Field.WIDTH - y, Rotation2d.k180deg)
+        : new Pose2d(x, y, Rotation2d.kZero);
+  }
+
+  /** Middle of your alliance zone, on the hub's line, facing the hub. */
+  Pose2d zoneCenterPose() {
+    double fromWall = Constants.Field.ALLIANCE_ZONE_DEPTH / 2;
+    return isRedAlliance()
+        ? new Pose2d(Constants.Field.LENGTH - fromWall, Constants.Field.RED_HUB.getY(), Rotation2d.k180deg)
+        : new Pose2d(fromWall, Constants.Field.BLUE_HUB.getY(), Rotation2d.kZero);
+  }
+
+  /** Your alliance's hub on the field. */
+  private Translation2d hubPosition() {
+    return isRedAlliance() ? Constants.Field.RED_HUB : Constants.Field.BLUE_HUB;
+  }
+
+  // Last turn rate auto aim asked for (rad/s), shown on the dashboard.
+  double lastAimTurnRate = 0; // package-private so tests can reset it
+  double lastAimTurnRateForTest() { return lastAimTurnRate; }
+  double expectedTurnRateForTest() { return expectedTurnRate; }
+
+  private static double round(double value, int decimals) {
+    double scale = Math.pow(10, decimals);
+    return Math.round(value * scale) / scale;
+  }
+
+  /** Auto aim status for the dashboard (Elastic "Auto Aim" list), every loop. */
+  private void updateAimStatus() {
+    if (Timer.getFPGATimestamp() - lastBlockedTime > 2) {
+      SmartDashboard.putBoolean("Drive/Turn Blocked", false);
+    }
+    turnBlockedAlert.set(Timer.getFPGATimestamp() - lastBlockedTime <= 5);
+    // While disabled the trigger does nothing, so it isn't shown as held or aiming,
+    // and aiming starts fresh once enabled.
+    boolean enabled = DriverStation.isEnabled();
+    boolean held = enabled && driverXbox.getRightTriggerAxis() > 0.5;
+    boolean aiming;
+    if (enabled) {
+      aiming = aimingAtHub() || tuningAimTrial;
+    } else {
+      aimingLatched = false;
+      aiming = false;
+    }
+    Pose2d pose = drivebase.getPose();
+    double errorDeg = facingHub().minus(pose.getRotation()).getDegrees();
+    SmartDashboard.putBoolean("Aim/Aiming", aiming);
+    SmartDashboard.putBoolean("Aim/Trigger Held", held);
+    SmartDashboard.putBoolean("Aim/In Zone", updateInZone());
+    SmartDashboard.putBoolean("Aim/On Target", Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
+    leds.set(LEDState.AIMING, aiming);
+    leds.set(LEDState.ON_TARGET, aiming && Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
+    SmartDashboard.putNumber("Aim/Error (deg)", round(errorDeg, 1));
+    SmartDashboard.putNumber("Drive/Turn Rate (deg per s)", aiming ? round(Math.toDegrees(lastAimTurnRate), 1) : 0);
+    SmartDashboard.putNumber("Aim/Hub Distance (m)", round(hubPosition().getDistance(pose.getTranslation()), 2));
+    SmartDashboard.putNumber("Aim/Into Zone (m)", round(depthIntoZone(facingHub()), 2));
+    if (!aiming) {
+      SmartDashboard.putNumber("Aim/Lead Error (deg)", 0);
+    }
+  }
+
+  // Within this many degrees of facing the hub counts as on target (dashboard only).
+  private static final double AIM_ON_TARGET_DEGREES = 5.0;
 
   /**
    * Turn rate (rad/s) that points the robot's front at the hub, aiming from where the
@@ -425,54 +709,6 @@ public class RobotContainer {
    * <p>It also adds how fast the hub's direction will be changing as the robot drives past
    * it, so it doesn't lag behind while moving.
    */
-  /** Your alliance's hub on the field. */
-  private Translation2d hubPosition() {
-    return isRedAlliance() ? Constants.Field.RED_HUB : Constants.Field.BLUE_HUB;
-  }
-
-  // Last turn rate auto aim asked for (rad/s), shown on the dashboard.
-  private double lastAimTurnRate = 0;
-
-  private static double round(double value, int decimals) {
-    double scale = Math.pow(10, decimals);
-    return Math.round(value * scale) / scale;
-  }
-
-  /** Auto aim status for the dashboard (Elastic "Auto Aim" list), every loop. */
-  private void updateAimStatus() {
-    if (Timer.getFPGATimestamp() - lastBlockedTime > 2) {
-      SmartDashboard.putBoolean("Drive/Turn Blocked", false);
-    }
-    turnBlockedAlert.set(Timer.getFPGATimestamp() - lastBlockedTime <= 2);
-    // While disabled the trigger does nothing, so it isn't shown as held or aiming,
-    // and aiming starts fresh once enabled.
-    boolean enabled = DriverStation.isEnabled();
-    boolean held = enabled && driverXbox.getRightTriggerAxis() > 0.5;
-    boolean aiming;
-    if (enabled) {
-      aiming = aimingAtHub();
-    } else {
-      aimingLatched = false;
-      aiming = false;
-    }
-    Pose2d pose = drivebase.getPose();
-    double errorDeg = facingHub().minus(pose.getRotation()).getDegrees();
-    SmartDashboard.putBoolean("Aim/Aiming", aiming);
-    SmartDashboard.putBoolean("Aim/Trigger Held", held);
-    SmartDashboard.putBoolean("Aim/In Zone", depthIntoZone(facingHub()) > 0);
-    SmartDashboard.putBoolean("Aim/On Target", Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
-    SmartDashboard.putNumber("Aim/Error (deg)", round(errorDeg, 1));
-    SmartDashboard.putNumber("Drive/Turn Rate (deg per s)", aiming ? round(Math.toDegrees(lastAimTurnRate), 1) : 0);
-    SmartDashboard.putNumber("Aim/Hub Distance (m)", round(hubPosition().getDistance(pose.getTranslation()), 2));
-    SmartDashboard.putNumber("Aim/Into Zone (m)", round(depthIntoZone(facingHub()), 2));
-    if (!aiming) {
-      SmartDashboard.putNumber("Aim/Lead Error (deg)", 0);
-    }
-  }
-
-  // Within this many degrees of facing the hub counts as on target (dashboard only).
-  private static final double AIM_ON_TARGET_DEGREES = 5.0;
-
   private double hubAimTurnRate(ChassisSpeeds requested) {
     Translation2d hub = hubPosition();
     Pose2d pose = drivebase.getPose();
@@ -480,9 +716,18 @@ public class RobotContainer {
     Translation2d measuredVelocity = new Translation2d(measured.vxMetersPerSecond, measured.vyMetersPerSecond);
     Translation2d requestedVelocity = new Translation2d(requested.vxMetersPerSecond, requested.vyMetersPerSecond);
     // Where the robot is heading: the driver's request, but no faster than it's actually going.
-    Translation2d expectedVelocity = requestedVelocity.getNorm() > measuredVelocity.getNorm()
-        ? requestedVelocity.times(measuredVelocity.getNorm() / requestedVelocity.getNorm())
-        : requestedVelocity;
+    // Braking or reversing (the request points against the way it's moving), it is still
+    // moving the old way for a moment, so use that. Otherwise the aim would flip to turning
+    // the other way while the robot slides on, and the blocked-turn check would see a robot
+    // that isn't following its turn command.
+    Translation2d expectedVelocity;
+    if (requestedVelocity.getX() * measuredVelocity.getX() + requestedVelocity.getY() * measuredVelocity.getY() < 0) {
+      expectedVelocity = measuredVelocity;
+    } else if (requestedVelocity.getNorm() > measuredVelocity.getNorm()) {
+      expectedVelocity = requestedVelocity.times(measuredVelocity.getNorm() / requestedVelocity.getNorm());
+    } else {
+      expectedVelocity = requestedVelocity;
+    }
     double coast = Math.min(aimSpeedChangeSeconds, aimLookaheadSeconds);
     Translation2d predicted = pose.getTranslation()
         .plus(measuredVelocity.times(coast))
@@ -495,12 +740,318 @@ public class RobotContainer {
     double error = toHub.getAngle().minus(pose.getRotation()).getRadians(); // -pi..pi
     // Damping: how fast the aim error is shrinking or growing. Slows the turn as it
     // closes in, so it doesn't swing past.
-    double errorRate = hubDirectionRate - measured.omegaRadiansPerSecond;
+    double errorRate = hubDirectionRate - gyroTurnRate;
     double turnRate = hubDirectionRate + aimKp * error + aimKd * errorRate;
+    // Swerve modules ignore tiny speeds (YAGSL anti-jitter), so near the target the small
+    // correction did nothing and aim stopped up to about 1 degree off. Like the quick turn,
+    // push at least Aim.MIN_TURN_DEG_PER_S toward the target until it will stop (after
+    // coasting QUICK_TURN_COAST_SECONDS at its current rate) within Aim.SETTLE_DEGREES.
+    double stopError = error - gyroTurnRate * quickTurnCoastSeconds;
+    double minRate = Math.toRadians(Constants.Aim.MIN_TURN_DEG_PER_S);
+    if (Math.abs(stopError) > Math.toRadians(Constants.Aim.SETTLE_DEGREES) && Math.abs(turnRate) < minRate) {
+      turnRate = Math.copySign(minRate, stopError);
+    }
     SmartDashboard.putNumber("Aim/Lead Error (deg)", round(Math.toDegrees(error), 1));
-    lastAimTurnRate = MathUtil.clamp(turnRate, -maxAimTurnRate, maxAimTurnRate);
+    double limit = ownTurnLimit(aimMaxTurnRate);
+    lastAimTurnRate = MathUtil.clamp(turnRate, -limit, limit);
     return lastAimTurnRate;
   }
+
+  /**
+   * Tuning tab buttons: finds KP and KD for auto aim or the quick turn by turning the
+   * robot in place with different gains each time (see GainSearch: starts at a low KP and
+   * no KD, raises KP, adds KD when it swings past). Quick turn: 90 degrees back and forth.
+   * Auto aim: turns to face away from the hub (a gentle fixed turn, not part of the test),
+   * then aims at the hub with the real auto aim, so the Aim tiles in Elastic (Aiming,
+   * Align Error, On Target) show each try.
+   * Keeps the fastest gains that settle without swinging past, and shows them on the tab;
+   * copy them into Constants. Only runs in Test mode (see TestModeOnly). The blocked-turn
+   * safety is off while tuning (bad gains on purpose would set it off), so keep the space
+   * clear. Moving a driver or operator stick, the gyro disconnecting, or leaving Test mode
+   * stops it and puts the gains back.
+   */
+  private final class TuneTurning extends Command {
+    static final double PAUSE_SECONDS = 0.5; // still, between turns
+    static final double TIMEOUT_SECONDS = 3.0; // a turn that hasn't settled by then is bad
+    static final double SETTLED_SECONDS = 0.5; // settled: within settledDegrees for this long
+    // Ends a trial early (as bad) once it has swung past the target this many times or
+    // this far, so gains that are way off don't shake the robot for long.
+    static final int MAX_CROSSINGS = 3;
+    static final double MAX_SWING_PAST_DEGREES = 30;
+    // Auto aim: before each try, turn to face this far from the hub (alternating sides, so
+    // it aims back one way, then the other) with a gentle controller.
+    static final double TURN_AWAY_DEGREES = 170;
+    static final double TURN_AWAY_KP = 3.0, TURN_AWAY_KD = 0.3;
+    static final double TURN_AWAY_DONE_DEGREES = 5;
+    static final double TURN_AWAY_TIMEOUT_SECONDS = 4;
+
+    private enum Step { PAUSE, TURN_AWAY, TRIAL }
+
+    private final boolean quickTurn;
+    private final String name;
+    // Settled within, and most it may swing past, in degrees: 1 for the quick turn, 2 for
+    // auto aim. Auto aim's On Target tile allows 5, but its minimum push
+    // (Aim.MIN_TURN_DEG_PER_S) brings it within Aim.SETTLE_DEGREES, so 2 is a fair test.
+    private final double settledDegrees, allowedSwingPast;
+    private int crossings;
+    private boolean oscillated;
+    private double lastErrorSign;
+    private GainSearch search;
+    private double startKp, startKd;
+    private int direction; // the way the trial turns: +1 counterclockwise, -1 clockwise
+    private int awaySide;
+    private Step step;
+    private double phaseStart, lastOutside, swingPast;
+    private String stopped;
+
+    TuneTurning(boolean quickTurn) {
+      this.quickTurn = quickTurn;
+      this.name = quickTurn ? "Quick turn" : "Auto aim";
+      this.settledDegrees = quickTurn ? 1.0 : 2.0;
+      this.allowedSwingPast = quickTurn ? 1.0 : 2.0;
+      addRequirements(drivebase);
+      setName(quickTurn ? "Tune Quick Turn" : "Tune Auto Aim");
+    }
+
+    private void setGains(double kp, double kd) {
+      if (quickTurn) {
+        quickTurnKp = kp;
+        quickTurnKd = kd;
+      } else {
+        aimKp = kp;
+        aimKd = kd;
+      }
+    }
+
+    @Override
+    public void initialize() {
+      startKp = quickTurn ? quickTurnKp : aimKp;
+      startKd = quickTurn ? quickTurnKd : aimKd;
+      search = new GainSearch(100, 20, allowedSwingPast);
+      setGains(search.kp(), search.kd());
+      direction = 1;
+      awaySide = 1;
+      step = quickTurn ? Step.PAUSE : Step.TURN_AWAY;
+      stopped = null;
+      quickTurnActive = false;
+      quickTurnPendingPress = Double.NaN;
+      phaseStart = Timer.getFPGATimestamp();
+      tuning = true;
+      status(name + ": starting. Safety is off: keep 1 m clear around the robot; move a stick to stop.");
+    }
+
+    @Override
+    public void execute() {
+      double now = Timer.getFPGATimestamp();
+      if (driverIsDriving()) {
+        stopped = "driver moved a stick";
+        return;
+      }
+      if (operatorIsDriving()) {
+        stopped = "operator moved a stick";
+        return;
+      }
+      // Real robot only: the sim turns with maple-sim's simulated gyro, not the Pigeon 2.
+      if (RobotBase.isReal() && drivebase.isGyroDisconnected()) {
+        stopped = "gyro disconnected";
+        return;
+      }
+      if (!DriverStation.isTest()) {
+        stopped = "robot left Test mode";
+        return;
+      }
+      if (step == Step.PAUSE) {
+        drivebase.drive(new ChassisSpeeds());
+        if (now - phaseStart >= PAUSE_SECONDS) {
+          startTrial(now);
+        }
+        return;
+      }
+      if (step == Step.TURN_AWAY) {
+        turnAway(now);
+        return;
+      }
+      double error; // radians, target minus heading
+      double rate;
+      if (quickTurn) {
+        rate = quickTurnRate();
+        error = quickTurnTarget - quickTurnHeading;
+      } else {
+        rate = hubAimTurnRate(new ChassisSpeeds()); // the real auto aim, standing still
+        error = facingHub().minus(drivebase.getPose().getRotation()).getRadians();
+      }
+      drivebase.drive(new ChassisSpeeds(0, 0, rate));
+      double errorDeg = Math.toDegrees(error);
+      swingPast = Math.max(swingPast, -errorDeg * direction);
+      if (Math.abs(errorDeg) > settledDegrees) {
+        lastOutside = now;
+        double sign = Math.signum(errorDeg);
+        if (lastErrorSign != 0 && sign != lastErrorSign) {
+          crossings++;
+        }
+        lastErrorSign = sign;
+      }
+      boolean settled = now - lastOutside >= SETTLED_SECONDS;
+      boolean wild = crossings >= MAX_CROSSINGS || swingPast > MAX_SWING_PAST_DEGREES;
+      oscillated = crossings >= MAX_CROSSINGS;
+      if (settled || wild || now - phaseStart >= TIMEOUT_SECONDS) {
+        finishTrial(now, settled);
+      }
+    }
+
+    /** Auto aim: turn to face TURN_AWAY_DEGREES from the hub, then pause, then the trial. */
+    private void turnAway(double now) {
+      Rotation2d heading = drivebase.getPose().getRotation();
+      Rotation2d away = facingHub().plus(Rotation2d.fromDegrees(awaySide * TURN_AWAY_DEGREES));
+      double error = away.minus(heading).getRadians();
+      double limit = Math.min(aimMaxTurnRate, maxAimTurnRate / 2);
+      double rate = MathUtil.clamp(TURN_AWAY_KP * error - TURN_AWAY_KD * gyroTurnRate, -limit, limit);
+      drivebase.drive(new ChassisSpeeds(0, 0, rate));
+      boolean there = Math.abs(Math.toDegrees(error)) < TURN_AWAY_DONE_DEGREES
+          && Math.abs(Math.toDegrees(gyroTurnRate)) < 10;
+      if (there || now - phaseStart >= TURN_AWAY_TIMEOUT_SECONDS) {
+        awaySide = -awaySide;
+        step = Step.PAUSE;
+        phaseStart = now;
+      }
+    }
+
+    private void startTrial(double now) {
+      Rotation2d h = drivebase.getPose().getRotation();
+      if (quickTurn) {
+        quickTurnLastHeading = h;
+        quickTurnHeading = h.getRadians();
+        quickTurnTarget = quickTurnHeading + direction * Math.PI / 2;
+        quickTurnActive = true;
+        quickTurnSettled = false;
+      } else {
+        // Aims back at the hub: the way it turns is the sign of the aim error.
+        direction = facingHub().minus(h).getRadians() >= 0 ? 1 : -1;
+        tuningAimTrial = true; // shows as Aiming in Elastic
+      }
+      step = Step.TRIAL;
+      phaseStart = now;
+      lastOutside = now;
+      swingPast = 0;
+      crossings = 0;
+      lastErrorSign = 0;
+      oscillated = false;
+    }
+
+    private void finishTrial(double now, boolean settled) {
+      double seconds = lastOutside - phaseStart;
+      double kp = search.kp(), kd = search.kd();
+      search.report(settled, seconds, swingPast, oscillated);
+      String result = settled ? String.format("%.2f s, %.1f° past", seconds, swingPast)
+          : String.format("didn't settle, %.1f° past", swingPast);
+      String verdict = search.lastSwung() ? "swings past"
+          : !settled ? "too slow"
+          : search.lastBetter() ? "best so far" : "good";
+      String next = switch (search.phase()) {
+        case RAISE_KP -> "next: more KP";
+        case ADD_KD -> "next: more KD";
+        case TRIM_KD -> "next: less KD";
+        default -> "finishing";
+      };
+      status(String.format("%s trial %d: KP %.2f KD %.2f → %s (%s; %s)", name, search.trials(), kp, kd, result,
+          verdict, next));
+      quickTurnActive = false;
+      tuningAimTrial = false;
+      if (quickTurn) {
+        direction = -direction; // back the other way, so it stays facing about the same way
+      }
+      step = quickTurn ? Step.PAUSE : Step.TURN_AWAY;
+      phaseStart = now;
+      if (!search.done()) {
+        setGains(search.kp(), search.kd());
+      }
+    }
+
+    @Override
+    public boolean isFinished() {
+      return stopped != null || search.done();
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+      drivebase.drive(new ChassisSpeeds());
+      tuning = false;
+      quickTurnActive = false;
+      tuningAimTrial = false;
+      if (search.done() && search.found() && stopped == null && !interrupted) {
+        setGains(search.bestKp(), search.bestKd());
+        status(String.format("%s done: KP %.2f, KD %.2f (settles in %.2f s). In use now; copy into %s.",
+            name, search.bestKp(), search.bestKd(), search.bestSeconds(),
+            quickTurn ? "Constants QUICK_TURN_KP / QUICK_TURN_KD" : "Constants.Aim.KP / KD"));
+      } else {
+        setGains(startKp, startKd);
+        String why = stopped != null ? stopped
+            : interrupted ? "interrupted (disabled?)"
+            : "no gains settled without swinging past; check the Turn Speed graph and the drive";
+        status(String.format("%s stopped: %s. Gains put back to KP %.2f, KD %.2f.", name, why, startKp, startKd));
+      }
+    }
+
+    private void status(String text) {
+      SmartDashboard.putString("Tuning/Status", text);
+      System.out.println("[Tuning] " + text);
+    }
+  }
+
+  // True while Tune Auto Aim is aiming at the hub (a trial), so Elastic shows it as Aiming.
+  private boolean tuningAimTrial = false;
+
+  /**
+   * Dashboard button for a tuning command: starts it only in Test mode (sim and real robot),
+   * since tuning turns the robot on its own with the blocked-turn safety off. In any other
+   * mode a press only shows a message in Tuning/Status. The button itself needs no
+   * subsystem, so a refused press doesn't even interrupt the drive command. While the
+   * tuning runs, the button shows as running; pressing it again (or disabling) stops it.
+   */
+  private static final class TestModeOnly extends Command {
+    private final Command tune;
+
+    TestModeOnly(Command tune) {
+      this.tune = tune;
+      setName(tune.getName());
+    }
+
+    // Runs while disabled too, so a press then still explains why nothing happens.
+    @Override
+    public boolean runsWhenDisabled() {
+      return true;
+    }
+
+    @Override
+    public void initialize() {
+      if (DriverStation.isTest() && DriverStation.isEnabled()) {
+        CommandScheduler.getInstance().schedule(tune);
+        return;
+      }
+      String text = DriverStation.isTest()
+          ? "Tuning needs the robot enabled: enable it in Test mode, then press " + tune.getName() + " again."
+          : "Tuning only works in Test mode: select Test in the Driver Station, enable, then press "
+              + tune.getName() + " again.";
+      SmartDashboard.putString("Tuning/Status", text);
+      System.out.println("[Tuning] " + text);
+    }
+
+    @Override
+    public boolean isFinished() {
+      return !tune.isScheduled();
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+      if (interrupted) {
+        tune.cancel();
+      }
+    }
+  }
+
+  // Dashboard buttons (Elastic Tuning tab), Test mode only. Package-private for tests.
+  final Command tuneAutoAim = new TestModeOnly(new TuneTurning(false));
+  final Command tuneQuickTurn = new TestModeOnly(new TuneTurning(true));
 
   SwerveInputStream driveAngularVelocitySlow = driveAngularVelocity.copy().scaleTranslation(0.2);
 
@@ -584,37 +1135,27 @@ public class RobotContainer {
   // When left trigger was last pressed, for spotting a double-tap (agitate).
   private double lastTrapdoorPress = Double.NEGATIVE_INFINITY;
 
-  /**
-   * The container for the robot. Contains subsystems, OI devices, and commands.
-   */
   public RobotContainer() {
-    // Configure the trigger bindings
     configureBindings();
-    SmartDashboard.putBoolean("Drive/Locked", false);
+    drivebase.setXLocked(false); // also publishes the Locked tile
     SmartDashboard.putBoolean("Drive/Speed", true);
     SmartDashboard.putBoolean("Operator/Enabled", operatorEnabled);
     // Update Operator/Overridden every loop, even while disabled. Bound to the
     // scheduler's button loop (not a command), so Robot's cancelAll() can't stop it.
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateTurnRate); // first: others use it
     CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateOperatorStatus);
     CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateAimStatus);
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateLeds);
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateTurnTuningBoxes);
+    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim);
+    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn);
+    SmartDashboard.putString("Tuning/Status",
+        "In Test mode (enabled, 1 m clear), press Tune Auto Aim or Tune Quick Turn.");
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::forgetQuickTurnWhileDisabled);
     CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::updateQuickTurnPress);
     DriverStation.silenceJoystickConnectionWarning(true);
-    NamedCommands.registerCommand("test", Commands.print("I EXIST"));
   }
 
-  /**
-   * Use this method to define your trigger->command mappings. Triggers can be
-   * created via the
-   * {@link Trigger#Trigger(java.util.function.BooleanSupplier)} constructor with
-   * an arbitrary predicate, or via the
-   * named factories in
-   * {@link edu.wpi.first.wpilibj2.command.button.CommandGenericHID}'s subclasses
-   * for
-   * {@link CommandXboxController
-   * Xbox}/{@link edu.wpi.first.wpilibj2.command.button.CommandPS4Controller PS4}
-   * controllers or {@link edu.wpi.first.wpilibj2.command.button.CommandJoystick
-   * Flight joysticks}.
-   */
   @SuppressWarnings("unused")
   private void configureBindings() {
     Command driveFieldOrientedDirectAngle = drivebase.driveFieldOriented(driveDirectAngle);
@@ -631,11 +1172,8 @@ public class RobotContainer {
     Command driveSetpointGenKeyboard = drivebase.driveWithSetpointGeneratorFieldRelative(
         driveDirectAngleKeyboard);
 
-    if (RobotBase.isSimulation()) {
-      drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity); // TEMP: revert to driveFieldOrientedDirectAngleKeyboard after testing
-    } else {
-      drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity);
-    }
+    // Sticks drive, with auto aim and the quick turn (driveWithHubAim). Sim and real robot.
+    drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity);
 
     if (Robot.isSimulation()) {
       Pose2d target = new Pose2d(new Translation2d(1, 4),
@@ -651,15 +1189,22 @@ public class RobotContainer {
               0,
               new Constraints(Units.degreesToRadians(360),
                   Units.degreesToRadians(180))));
-      driverXbox.start().onTrue(resettingHeading(() -> drivebase.resetOdometry(new Pose2d(3, 3, new Rotation2d()))));
-      driverXbox.button(1).whileTrue(drivebase.sysIdDriveMotorCommand());
+      // Start (+ on a Switch controller): put the robot in the middle of your alliance zone,
+      // on the hub's line, facing the hub.
+      driverXbox.start().onTrue(resettingHeading(() -> drivebase.resetOdometry(zoneCenterPose())));
+      // Was: driverXbox.button(1).whileTrue(drivebase.sysIdDriveMotorCommand());
+      // Removed: button 1 is A, and holding A now resets the pose to your alliance's origin
+      // corner (originCornerPose); the SysId test would drive the robot off while it's held.
       // X: pretend a camera saw the robot at (3, 3) facing 65 degrees. Sim only,
       // since on the real robot it would throw off the robot's position.
       // Hold X for FAKE_VISION_CLEAR_HOLD_SECONDS: remove all fake readings, including
-      // the one this press added.
+      // the one this press added. (Keyboard: C is X when the keyboard drives.)
       driverXbox.x().onTrue(resettingHeading(drivebase::addFakeVisionReading));
       driverXbox.x().debounce(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS)
           .onTrue(resettingHeading(drivebase::removeFakeVisionReadings));
+      // Warning on the dashboard while fake readings are moving the robot's position.
+      CommandScheduler.getInstance().getDefaultButtonLoop()
+          .bind(() -> fakeVisionAlert.set(drivebase.hasFakeVision()));
       // Disabled: B (button 2) is the defense lock toggle.
       // driverXbox.button(2).whileTrue(Commands.runEnd(() -> driveDirectAngleKeyboard.driveToPoseEnabled(true),
       //     () -> driveDirectAngleKeyboard.driveToPoseEnabled(false)));
@@ -670,6 +1215,10 @@ public class RobotContainer {
       // );
 
     }
+    // When the driver station first says the alliance, and when it changes: in the sim
+    // (the bridge app's Alliance Station) move to that origin corner; on the real robot,
+    // while disabled, zero the heading for it like tapping A. See followAllianceChange.
+    CommandScheduler.getInstance().getDefaultButtonLoop().bind(this::followAllianceChange);
     if (DriverStation.isTest()) {
       drivebase.setDefaultCommand(driveFieldOrientedAnglularVelocity); // Overrides drive command above!
 
@@ -724,12 +1273,14 @@ public class RobotContainer {
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
       driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, true)));
       operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, false)));
+      // Runs while disabled too: a release while disabled must still close it, or the
+      // trapdoor would stay told to be open and swing open when the robot is enabled.
       trapdoorHeld.onFalse(Commands.runOnce(() -> {
         // While agitating, releasing the trigger doesn't stop it.
         if (!agitate.isScheduled()) {
           OpenTrapDoor.reachSetpoint(Constants.TrapDoor.kClosedPosition);
         }
-      }));
+      }).ignoringDisable(true));
       // Operator right trigger (when enabled) agitates while held, like left trigger
       // opens while held. On release it stops, and the trapdoor closes unless a left
       // trigger is held.
@@ -746,6 +1297,11 @@ public class RobotContainer {
       // Also drops any heading the D-pad quick turn was holding, so the robot stays
       // facing where it is instead of turning back.
       driverXbox.a().onTrue(resettingHeading(drivebase::zeroGyroWithAlliance));
+      // Hold A for RESET_POSE_HOLD_SECONDS: also move to your alliance's origin corner
+      // (originCornerPose). In the sim the robot teleports there; on the real robot only
+      // the code's position changes, so put the robot in that corner first.
+      driverXbox.a().debounce(Constants.RESET_POSE_HOLD_SECONDS).onTrue(resettingHeading(
+          () -> drivebase.resetOdometry(originCornerPose())));
       driverXbox.start().whileTrue(Commands.none());
       driverXbox.back().whileTrue(Commands.none());
       // Toggle the whole operator controller on/off (driving and trapdoor).
@@ -757,31 +1313,57 @@ public class RobotContainer {
       // can't push this one. Press again to unlock: the wheels straighten and the sticks
       // drive again. While locked, this command owns the drivebase, so the sticks do nothing.
       // Xbox B = right face button (A on a Switch controller).
-      driverXbox.b().toggleOnTrue(
-          Commands.run(drivebase::lock, drivebase)
-              .beforeStarting(() -> SmartDashboard.putBoolean("Drive/Locked", true))
-              .finallyDo(() -> {
-                drivebase.straightenWheels();
-                SmartDashboard.putBoolean("Drive/Locked", false);
-              })
-              .withName("X lock"));
+      // Disabling while locked ends this command, but the lock is remembered: the wheels
+      // stay in the X (the motors are off) and the tile keeps showing Locked until the
+      // motors coast 10 s later (setMotorBrake). The next teleop enable locks again.
+      xLock = Commands.run(drivebase::lock, drivebase)
+          .beforeStarting(() -> drivebase.setXLocked(true))
+          .finallyDo(() -> {
+            if (DriverStation.isDisabled()) {
+              relockOnEnable = true;
+            } else {
+              drivebase.straightenWheels();
+              drivebase.setXLocked(false);
+            }
+          })
+          .withName("X lock");
+      driverXbox.b().toggleOnTrue(xLock);
+      RobotModeTriggers.teleop().onTrue(Commands.runOnce(() -> {
+        if (relockOnEnable) {
+          relockOnEnable = false;
+          CommandScheduler.getInstance().schedule(xLock);
+        }
+      }));
       driverXbox.rightBumper().onTrue(Commands.none());
     }
     // Operator bindings: joystick drive (through activeDriveController) and
     // trapdoor (left trigger, bound above together with the driver's).
+
+    // When autonomous starts, zero the gyro for the alliance (like tapping A), and forget
+    // any quick turn so it can't turn the robot back afterward.
+    RobotModeTriggers.autonomous().onTrue(resettingHeading(drivebase::zeroGyroWithAlliance));
+    // On disable, ask the drive for zero speed. The real robot's motors cut out by
+    // themselves, but the sim keeps running them at the last request, so a stick held while
+    // disabling kept the sim robot driving.
+    RobotModeTriggers.disabled().onTrue(Commands.runOnce(() -> drivebase.drive(new ChassisSpeeds()))
+        .ignoringDisable(true));
   }
 
-  /**
-   * Use this to pass the autonomous command to the main {@link Robot} class.
-   *
-   * @return the command to run in autonomous
-   */
   public Command getAutonomousCommand() {
-    // An example command will be run in autonomous
     return drivebase.getAutonomousCommand("New Auto");
   }
 
   public void setMotorBrake(boolean brake) {
     drivebase.setMotorBrake(brake);
+    if (!brake && relockOnEnable) {
+      // Coasting: the X lock is released (the wheels can be pushed and turned by hand)
+      // until the next teleop enable puts it back.
+      drivebase.setXLocked(false);
+    }
   }
+
+  // The B-button X lock (null in test-mode bindings), and whether a disable interrupted it
+  // so the next teleop enable locks again.
+  private Command xLock;
+  private boolean relockOnEnable = false;
 }

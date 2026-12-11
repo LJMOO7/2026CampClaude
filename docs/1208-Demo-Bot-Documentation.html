@@ -150,7 +150,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li><a href="#controls">2. Controls</a>
       <ol><li><a href="#driver">Controller</a></li><li><a href="#keyboard">Keyboard</a></li></ol></li>
     <li><a href="#features">3. How features behave</a>
-      <ol><li><a href="#f-speed">Speed and slow mode</a></li><li><a href="#f-quick">Quick turn</a></li><li><a href="#f-aim">Auto aim</a></li><li><a href="#f-blocked">Blocked-turn safety</a></li><li><a href="#f-door">Trap door</a></li><li><a href="#f-operator">Operator hand-off</a></li></ol></li>
+      <ol><li><a href="#f-speed">Speed and slow mode</a></li><li><a href="#f-quick">Quick turn</a></li><li><a href="#f-aim">Auto aim</a></li><li><a href="#f-blocked">Blocked-turn safety</a></li><li><a href="#f-door">Trap door</a></li><li><a href="#f-operator">Operator hand-off</a></li><li><a href="#f-leds">LEDs</a></li></ol></li>
     <li><a href="#dashboard">4. Dashboard</a>
       <ol><li><a href="#tiles">Tiles</a></li><li><a href="#alerts">Alerts</a></li></ol></li>
     <li><a href="#trouble">5. Troubleshooting</a></li>
@@ -187,16 +187,16 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>Deploy with <b>WPILib: Deploy Robot Code</b>.</li>
     <li>Connect with the FRC Driver Station. Connect the driver controller as controller 0 and the operator as controller 1.</li>
     <li>In Elastic, use <b>File → Download From Robot</b> to load the team layout.</li>
-    <li>Face the robot away from your alliance wall and press <b>A</b> to reset the gyro.</li>
+    <li>Face the robot away from your alliance wall before the Driver Station connects. While the robot is disabled, it zeroes its heading for your alliance as soon as the Driver Station says which alliance it’s on (and again if you change alliance), the same as pressing <b>A</b>. If it was facing another way then, face it away from your wall and press <b>A</b>.</li>
     <li>Work through <a href="#checklist">Before the real robot</a> the first time.</li>
   </ol>
 
   <h3 id="modes">Robot modes</h3>
   <table>
     <tr><th>Mode</th><th>What happens</th></tr>
-    <tr><td>Disabled</td><td class="wrap">Motors brake, then coast after 10 s so the robot can be pushed by hand. Controller and keyboard input does nothing, and the dashboard doesn’t react to it (Trigger, Aiming and Overridden stay off).</td></tr>
-    <tr><td>Autonomous</td><td class="wrap">Resets the gyro for your alliance, then runs the PathPlanner auto <code>New Auto</code>.</td></tr>
-    <tr><td>Teleop and Test</td><td class="wrap">All the controls in section 2.</td></tr>
+    <tr><td>Disabled</td><td class="wrap">Drive and steering motors brake, then coast after 10 s so the robot can be pushed by hand. Controller and keyboard input does nothing, and the dashboard doesn’t react to it (Trigger, Aiming and Overridden stay off). Any quick turn is cancelled, so enabling never starts a turn by itself. Letting go of the left trigger still closes the trap door. On the real robot, the heading is zeroed for your alliance when the Driver Station first says the alliance or it changes (see <a href="#start-robot">Run the real robot</a>).</td></tr>
+    <tr><td>Autonomous</td><td class="wrap">Motors brake. Resets the gyro for your alliance (and cancels any quick turn), then runs the PathPlanner auto <code>New Auto</code>. PathPlanner’s robot settings (<code>deploy/pathplanner/settings.json</code>) match the robot: NEO drive motors, 6.12:1 gearing, 4 in wheels, 40 A drive limit, modules at ±10.25 in, 15 ft/s top speed, 0.85 m bumpers, about 57.9 kg. Mass and moment of inertia are estimates until measured.</td></tr>
+    <tr><td>Teleop and Test</td><td class="wrap">Motors brake. All the controls in section 2. The Tune Auto Aim and Tune Quick Turn buttons work only in Test mode.</td></tr>
   </table>
 </section>
 
@@ -252,16 +252,16 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Field-relative.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Turn speed scales with top speed. Cancels a quick turn. Ignored while auto aim is turning.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Auto aim</td><td class="wrap">Faces your hub while any part of the robot is in your alliance zone. See <a href="#f-aim">Auto aim</a>.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Closes on release.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Closes on release, even a release while disabled.</td></tr>
       <tr><td>Left trigger (double-tap)</td><td>Agitate</td><td class="wrap">Two presses within 0.25 s. Keeps going after release; press LT again to stop. See <a href="#f-door">Trap door</a>.</td></tr>
-      <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. See <a href="#f-quick">Quick turn</a>.</td></tr>
+      <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. Disabling cancels it. See <a href="#f-quick">Quick turn</a>.</td></tr>
       <tr><td>D-pad left / right</td><td>Top speed down / up</td><td class="wrap">Steps 1 ft/s. Hold to repeat (after 0.4 s, every 0.1 s).</td></tr>
       <tr><td>D-pad up</td><td>Operator on / off</td><td class="wrap">Turns the operator controller’s driving and trap door on or off.</td></tr>
-      <tr><td>Y</td><td>Slow mode on / off</td><td class="wrap">20% of the top speed, never below 1 ft/s.</td></tr>
-      <tr><td>B</td><td>Defense lock on / off</td><td class="wrap">Wheels form an X so the robot is hard to push. Sticks do nothing while locked.</td></tr>
-      <tr><td>A</td><td>Reset gyro</td><td class="wrap">Face away from your alliance wall first. Cancels a held quick turn. <span class="tag">Sim: also runs SysId while held</span></td></tr>
-      <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading.</td></tr>
-      <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Sets the robot’s position to (3 m, 3 m) facing 0°.</td></tr>
+      <tr><td>Y</td><td>Slow mode on / off</td><td class="wrap">20% of the top speed, never below 1 ft/s. Auto aim and the quick turn turn more slowly too.</td></tr>
+      <tr><td>B</td><td>Swerve Lock on / off</td><td class="wrap">Wheels form an X so the robot is hard to push. Sticks do nothing while locked. Disabling keeps it locked; 10 s later the motors coast and the lock is released so the robot can be pushed, and the next teleop enable locks it again.</td></tr>
+      <tr><td>A</td><td>Reset gyro</td><td class="wrap">Face away from your alliance wall first. In the sim the robot turns in place to face away from your wall by itself. Cancels a held quick turn. On the real robot this also happens by itself while disabled when the Driver Station first says the alliance or it changes; A zeroes it again any time. Hold 0.6 s to also move to your alliance’s origin corner: (0, 0) on blue, the diagonally opposite corner on red. In the sim the robot teleports there. On the real robot, put it in that corner first. (A is the bottom button, labelled B on a Switch controller.)</td></tr>
+      <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub (+ on a Switch controller). The robot moves to your alliance’s origin corner (not this spot) by itself when the sim starts and when you change alliance (Alliance Station in the Sim Controller Bridge).</td></tr>
+      <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading. A warning alert shows while fake readings are in.</td></tr>
       <tr><td>LB, RB, Back</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
     <h4>Operator (port 1)</h4>
@@ -319,7 +319,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>D-pad steps go to the next whole number: from 2.6, up goes to 3 and down goes to 2.</li>
     <li>Slow mode is 20% of the normal speed, at least 1 ft/s, and never above the normal speed. D-pad steps in slow mode change only the slow speed.</li>
     <li>You can type a speed into the <b>Max Speed</b> tile in Elastic. It’s kept within the same limits.</li>
-    <li>Turning speed scales with top speed, so slow mode turns gently too. Auto aim and quick turn always turn at full speed.</li>
+    <li>Turning speed scales with top speed, so slow mode turns gently too. In normal mode the quick turn always turns at full speed, and auto aim does too unless Aim Max Turn is lowered on the Tuning tab. In slow mode, auto aim and the quick turn turn no faster than the driver can in slow mode (both still land on target, just more gently). Tuning is never slowed.</li>
   </ul>
 
   <h3 id="f-quick">Quick turn</h3>
@@ -330,38 +330,86 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>It lands within about 0.2° of the heading (usually under 0.1°), then holds it, turning back if bumped more than 0.5° off.</li>
     <li>You can keep driving with the left stick. Moving the right stick or starting auto aim cancels it.</li>
     <li>Resetting the gyro (<b>A</b>) also cancels the hold, so the robot stays facing where it is instead of turning back.</li>
+    <li>Disabling cancels it too, including a press still waiting out the 0.3 s, so enabling again never starts a turn by itself. So does the start of autonomous.</li>
   </ul>
 
   <h3 id="f-aim">Auto aim</h3>
   <ul>
     <li>Works only while some part of the robot is in your alliance zone (4.022 m from your wall). The <b>In Zone</b> tile shows this.</li>
-    <li>The zone check treats the robot as if it already faced the hub, so turning can’t switch aiming on and off at the line. Once aiming starts, it continues until the robot is 3 cm outside the zone.</li>
+    <li>The zone check treats the robot as if it already faced the hub, so turning can’t switch aiming on and off at the line. Once in, the robot counts as in (tile and aiming) until it’s 10 cm outside the zone, so driving along the line doesn’t flicker.</li>
     <li>Aims from where the robot will be 0.05 s ahead, so it stays on target while driving past the hub.</li>
+    <li>Near the target it turns at least 15°/s until it will stop within 0.3°, since the swerve modules ignore slower turns (before, it could stop about 1° off).</li>
+    <li>It aims from where the code thinks the robot is (odometry). Pushing or sliding against the hub, tower, walls or other robots moves the robot without turning the wheels, so after bumping things the position can be off and aim points off center. In the sim, whenever the robot is nearly still, its position is set back to where the sim robot really is (plus any fake vision readings), so aim is centered once you stop. The real robot has no camera, so there the drift is real.</li>
     <li><b>On Target</b> lights up within 5°.</li>
     <li>If the blocked-turn safety stops it, release the trigger and press it again.</li>
   </ul>
+  <h4 id="aim-tuning">Tuning turning on the robot</h4>
+  <p>Use the <b>Tuning</b> tab in Elastic. It covers auto aim and the D-pad down quick turn.</p>
+  <p><b>Automatic:</b> select <b>Test</b> in the Driver Station and enable the robot with about 1 m clear all around, then press <b>Tune Auto Aim</b> or <b>Tune Quick Turn</b>. The robot turns in place, trying different gains, for up to 20 tries. Tune Quick Turn turns 90° back and forth (about a minute). Tune Auto Aim turns to face away from the hub, then aims back at it with the real auto aim, so <b>Aiming</b>, <b>Align Error</b> and the graph show each try and <b>On Target</b> turns green when it lands (about 2 minutes). The hub’s direction comes from where the robot thinks it is on the field. <b>Tuning Status</b> shows each try and the result.</p>
+  <ul>
+    <li>It starts gentle (KP 1, no KD) and raises KP while turns are too slow. When a turn swings past, it adds KD at that KP until it stops, then goes back to raising KP. At the end it tries less KD while that’s faster.</li>
+    <li>Each line in Tuning Status says what it tried, the result (too slow, swings past, good, best so far) and what it will try next.</li>
+    <li>A turn that swings past 3 times or more than 30° is cut short.</li>
+    <li>The blocked-turn safety is off while tuning, since bad gains are tried on purpose. Keep the space clear and be ready to stop it.</li>
+    <li>The Tune buttons work only in Test mode (sim and real robot). Pressed in any other mode, they do nothing and Tuning Status says “Tuning only works in Test mode”.</li>
+    <li>Moving a driver or operator stick, the gyro disconnecting (real robot), or disabling stops it and puts the gains back.</li>
+    <li>When it finishes, the best gains are in use right away and shown in the boxes.</li>
+  </ul>
+  <p><b>By hand:</b> type into Aim KP, Aim KD, Aim Max Turn, Quick KP or Quick KD and press its submit button. Watch the Align Error and Turn Speed graphs.</p>
+  <ul>
+    <li>Swings past or shakes: lower KP. Slow: raise KP.</li>
+    <li>Still swings past: raise KD a little. Too much KD makes it sluggish.</li>
+    <li>Turns too violently when far off: lower Aim Max Turn.</li>
+  </ul>
+  <p>Typed and tuned values are lost when the robot code restarts. Copy them into <code>Constants.Aim.KP</code> / <code>KD</code> and <code>QUICK_TURN_KP</code> / <code>QUICK_TURN_KD</code>, then redeploy. Negative values, KP above 100, KD above 20, and Max Turn below 5°/s or above the robot’s top turn speed are refused.</p>
+  <p><b>Why the real robot swings when the sim doesn’t:</b> the sim drives each wheel at exactly the speed asked for and reads it back with no delay. A real SPARK MAX ramps up over 0.25 s (the drive ramp rate in <code>physicalproperties.json</code>) and its speed reading lags about 0.1 s. Damping now uses the Pigeon 2’s turn rate, which has almost no delay, but the slower wheels still mean the real robot usually needs lower gains than the sim.</p>
 
   <h3 id="f-blocked">Blocked-turn safety</h3>
   <ul>
     <li>Applies when the robot turns itself (quick turn and auto aim), not when you turn with the stick.</li>
     <li>Compares the turn it asked for with what the gyro actually measures. If it’s asking for at least 30°/s but turning under 25% of the expected rate for 0.2 s, it’s blocked. In the sim that takes about 0.25 s.</li>
     <li>Works at any driving speed, including full-speed keyboard driving. Driving fast leaves less wheel speed for turning, so it expects a slower turn then.</li>
-    <li>A blocked quick turn is cancelled; a blocked auto aim switches off until the trigger is pressed again. <b>Turn Blocked</b> and an alert show for 2 s.</li>
+    <li>Waits while the robot is speeding up, braking or reversing (more than 1 m/s from the speed asked for and changing faster than 3 m/s²). The wheels’ grip goes into the speed change then, so the robot barely turns. A pinned robot’s speed doesn’t change, so it’s still caught.</li>
+    <li>When you brake or reverse with auto aim on, aiming keeps predicting from the way the robot is still moving, so it doesn’t start turning the other way early.</li>
+    <li>Hitting a wall, the hub or the tower while aiming is a real block and still stops the turn.</li>
+    <li>A blocked quick turn is cancelled; a blocked auto aim switches off until the trigger is pressed again. <b>Turn Blocked</b> shows for 2 s and an alert for 5 s.</li>
   </ul>
 
   <h3 id="f-door">Trap door</h3>
   <ul>
     <li>Open is about −60°; closed is 0°.</li>
-    <li>Agitate swings between open and −45°, spending 0.15 s at each end, to knock a stuck piece out.</li>
+    <li>Agitate swings between open (−0.167 rotations, about −60°) and −0.04 rotations (about −14°), a 46° swing, spending 0.25 s at each end, to knock a stuck piece out.</li>
     <li>Driver double-tap starts agitating and it keeps going until a left trigger is pressed again. The door then stays open while that trigger is held.</li>
     <li>The operator agitates only while holding the right trigger.</li>
     <li>Turning the operator off counts as releasing the operator’s triggers.</li>
+    <li>Letting go of the left trigger while the robot is disabled still closes the door, so it doesn’t swing open when the robot is enabled again.</li>
   </ul>
 
   <h3 id="f-operator">Operator hand-off</h3>
   <ul>
     <li>The driver always has priority. As soon as the driver moves a stick, the operator’s sticks are ignored, and <b>Overridden</b> lights up on the dashboard.</li>
     <li>The operator has no auto aim, quick turn, speed, slow mode, or lock controls.</li>
+  </ul>
+
+  <h3 id="f-leds">LEDs</h3>
+  <p>An addressable LED strip shows the robot's state. <b>The strip isn't wired yet</b>: set <code>Constants.LEDs.PWM_PORT</code> (roboRIO PWM port of the data wire, now 0) and <code>LENGTH</code> (now 60) to the real strip first. Code: <code>subsystems/leds/</code>.</p>
+  <p>The highest-priority active state is shown; when it ends, the next one comes back.</p>
+  <table>
+    <tr><th>Priority</th><th>State</th><th>Looks like</th></tr>
+    <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Red, fast blink</td></tr>
+    <tr><td>Test</td><td>LEDs tab test effect</td><td class="wrap">Whatever is picked</td></tr>
+    <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Yellow fast blink; orange slow blink</td></tr>
+    <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Green pulsing; solid yellow</td></tr>
+    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Purple filling bar; moving red segments with gaps; orange wave; orange breathing</td></tr>
+    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Solid red while disabled; solid green while enabled (autonomous, teleop or test)</td></tr>
+    <tr><td>Default</td><td>Nothing else</td><td class="wrap">Solid orange</td></tr>
+  </table>
+  <ul>
+    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) picks any effect (solids, rainbow, wave, gradient, blink, breathe, progress, segments, chase). Tests beat everything except faults. <b>Normal (robot state)</b> ends the test. <b>Off</b> turns the strip dark and stops the LED output completely, even faults, until you pick something else. <b>Custom RGB</b> shows the color typed into <b>Custom Red</b>, <b>Custom Green</b> and <b>Custom Blue</b> (0-255, LEDs tab; it updates as you change them). <b>LED State</b> and <b>LED Priority</b> (LEDs tab) show what's on the strip.</li>
+    <li>In the sim: sim window, Hardware → Addressable LEDs shows the strip.</li>
+    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomColor(color)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
+    <li>New effect: a method in <code>LEDEffects</code>. New indication: a constant in <code>LEDState</code> (priority + effect), then request it where the condition is known.</li>
+    <li>Brightness is <code>Constants.LEDs.BRIGHTNESS</code> (now 50%); full white on a long strip draws a lot of current.</li>
   </ul>
 </section>
 
@@ -372,11 +420,13 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="dash" aria-label="Dashboard layout">
     <div style="grid-area:1/1/3/3">Drive</div><div style="grid-area:1/3/3/5">Operator</div><div style="grid-area:1/5/2/7">Battery</div>
     <div style="grid-area:2/5/3/7">Alerts</div><div style="grid-area:3/1/4/2">Max Speed</div><div style="grid-area:3/2/4/3">Turn Blocked</div>
-    <div style="grid-area:3/3/7/5">Trap Door</div><div style="grid-area:3/5/4/7">Status</div><div style="grid-area:4/1/5/2">Drive Speed</div>
+    <div style="grid-area:3/3/5/5">Trap Door</div><div style="grid-area:5/3/6/4">Setpoint</div><div style="grid-area:5/4/6/5">Position</div><div style="grid-area:6/3/7/5">LED Test Effect</div><div style="grid-area:3/5/4/7">Status</div><div style="grid-area:4/1/5/2">Drive Speed</div>
     <div style="grid-area:4/2/5/3">Turn Speed</div><div style="grid-area:4/5/5/6">Aiming</div><div style="grid-area:4/6/5/7">On Target</div>
     <div style="grid-area:5/1/7/3">Swerve</div><div style="grid-area:5/5/6/6">Trigger</div><div style="grid-area:5/6/6/7">In Zone</div>
     <div style="grid-area:6/5/7/6">Align Error</div><div style="grid-area:6/6/7/7">Hub Distance</div><div style="grid-area:1/7/7/10">Field</div>
   </div>
+
+  <p>A second tab, <b>Tuning</b>, has the Tune Auto Aim and Tune Quick Turn buttons, editable gain boxes, Tuning Status, the aim tiles, graphs of Align Error and Turn Speed, and the field. See <a href="#aim-tuning">Tuning turning</a>. The Tune Auto Aim and Tune Quick Turn buttons are also on the main (Teleoperated) tab, to the right of the field; one click there starts tuning too, in Test mode only.</p>
 
   <h3 id="tiles">Tiles</h3>
   <table>
@@ -384,7 +434,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Status</td><td class="wrap">Green when enabled, red when disabled.</td><td><code>Robot/Status</code></td></tr>
     <tr><td>Battery</td><td class="wrap">Battery voltage, 7–13 V scale.</td><td><code>Robot/Battery Voltage</code></td></tr>
     <tr><td>Alerts</td><td class="wrap">Every active problem. See <a href="#alerts">Alerts</a>.</td><td><code>Alerts</code></td></tr>
-    <tr><td>Drive</td><td class="wrap">Speed: green normal, red slow mode. Locked: green while defense lock is on.</td><td><code>Drive/Speed</code>, <code>Drive/Locked</code></td></tr>
+    <tr><td>Drive</td><td class="wrap">Speed: green normal, red slow mode. Swerve Mode Status: text, <b>Brake</b> (wheels hold), <b>Coast</b> (10 s after disabling, so the robot can be pushed), plus <b>+ Locked</b> while the B Swerve Lock is on.</td><td><code>Drive/Speed</code>, <code>Drive/Lock Mode</code></td></tr>
     <tr><td>Max Speed</td><td class="wrap">Current top speed in ft/s. Type a value and submit to change it.</td><td><code>swerve/Max Speed (ft per s)</code></td></tr>
     <tr><td>Drive Speed</td><td class="wrap">Actual speed, ft/s.</td><td><code>swerve/Speed (ft per s)</code></td></tr>
     <tr><td>Turn Speed</td><td class="wrap">Actual turn rate, °/s.</td><td><code>swerve/Turn Speed (deg per s)</code></td></tr>
@@ -394,39 +444,44 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Aiming</td><td class="wrap">Auto aim is turning the robot.</td><td><code>Aim/Aiming</code></td></tr>
     <tr><td>On Target</td><td class="wrap">Facing within 5° of the hub.</td><td><code>Aim/On Target</code></td></tr>
     <tr><td>Trigger</td><td class="wrap">Driver is holding the right trigger.</td><td><code>Aim/Trigger Held</code></td></tr>
-    <tr><td>In Zone</td><td class="wrap">Part of the robot is in your alliance zone.</td><td><code>Aim/In Zone</code></td></tr>
+    <tr><td>In Zone</td><td class="wrap">Part of the robot is in your alliance zone, judged as if it faced the hub. Stays on until 10 cm out. Auto aim works exactly when this is on.</td><td><code>Aim/In Zone</code></td></tr>
     <tr><td>Align Error</td><td class="wrap">Degrees between heading and the hub.</td><td><code>Aim/Error (deg)</code></td></tr>
     <tr><td>Hub Distance</td><td class="wrap">Meters to your hub.</td><td><code>Aim/Hub Distance (m)</code></td></tr>
     <tr><td>Swerve</td><td class="wrap">Each module’s angle and speed, and robot heading.</td><td><code>swerve</code></td></tr>
+    <tr><td>Aim KP / KD / Max Turn, Quick KP / KD</td><td class="wrap">Tuning tab. Gains in use. Type a value and submit to change it.</td><td><code>Tuning/…</code></td></tr>
+    <tr><td>Tune Auto Aim, Tune Quick Turn</td><td class="wrap">Tuning tab, and also the main (Teleoperated) tab. Finds gains automatically (Test mode only, robot enabled, 1 m clear).</td><td><code>Tuning/Tune …</code></td></tr>
+    <tr><td>Tuning Status</td><td class="wrap">Each tuning try and the result.</td><td><code>Tuning/Status</code></td></tr>
     <tr><td>Field</td><td class="wrap">Where the robot thinks it is, field turned upright.</td><td><code>Field</code></td></tr>
   </table>
 
   <h3 id="alerts">Alerts</h3>
   <table>
     <tr><th>Alert</th><th>Means</th><th>What to do</th></tr>
-    <tr><td>Battery low</td><td class="wrap">Under 11.5 V for 3 s straight.</td><td class="wrap">Swap the battery.</td></tr>
-    <tr><td>Brownout</td><td class="wrap">Voltage dropped so low the motors were cut. Shows for 10 s.</td><td class="wrap">Swap the battery; check main breaker and battery leads.</td></tr>
-    <tr><td>CAN bus</td><td class="wrap">New CAN errors or bus over 90% busy. Shows for 10 s.</td><td class="wrap">Check CAN wiring and the terminating resistor.</td></tr>
-    <tr><td>Gyro disconnected</td><td class="wrap">The Pigeon 2 stopped responding.</td><td class="wrap">Check its CAN connection and power. Field-relative driving won’t work right.</td></tr>
-    <tr><td>Trap door fault</td><td class="wrap">The SPARK MAX reports a fault.</td><td class="wrap">Check it in REV Hardware Client.</td></tr>
-    <tr><td>Trap door hot</td><td class="wrap">Motor over 70 °C.</td><td class="wrap">Let it cool; look for something forcing the door.</td></tr>
-    <tr><td>Trap door stalled</td><td class="wrap">Over 35 A for 0.5 s.</td><td class="wrap">Something is jamming the door. Clear it.</td></tr>
-    <tr><td>Turn stopped</td><td class="wrap">A quick turn or auto aim was blocked. Shows for 2 s.</td><td class="wrap">Back away from what the robot is touching. Press the trigger again to resume aiming.</td></tr>
+    <tr><td>Battery Low</td><td class="wrap">Under 11.5 V for 3 s straight.</td><td class="wrap">Swap the battery.</td></tr>
+    <tr><td>Brownout</td><td class="wrap">Voltage dropped so low the motors were cut. Shows for 5 s.</td><td class="wrap">Swap the battery; check main breaker and battery leads.</td></tr>
+    <tr><td>CAN Bus Problem</td><td class="wrap">New CAN errors or bus over 90% busy. Shows for 5 s.</td><td class="wrap">Check CAN wiring and the terminating resistor.</td></tr>
+    <tr><td>Gyro Disconnected</td><td class="wrap">The Pigeon 2 stopped responding.</td><td class="wrap">Check its CAN connection and power. Field-relative driving won’t work right.</td></tr>
+    <tr><td>Trap Door Fault</td><td class="wrap">The SPARK MAX reports a fault.</td><td class="wrap">Check it in REV Hardware Client.</td></tr>
+    <tr><td>Trap Door Hot</td><td class="wrap">Motor over 70 °C. Stays up until it cools below 65 °C, so it doesn’t flicker at 70.</td><td class="wrap">Let it cool; look for something forcing the door.</td></tr>
+    <tr><td>Trap Door Stalled</td><td class="wrap">Over 35 A for 0.5 s. Shows until 5 s after it stops.</td><td class="wrap">Something is jamming the door. Clear it.</td></tr>
+    <tr><td>Turn Stopped</td><td class="wrap">A quick turn or auto aim was blocked. Shows for 5 s.</td><td class="wrap">Back away from what the robot is touching. Press the trigger again to resume aiming.</td></tr>
   </table>
-  <p class="muted">Current, temperature, CAN and gyro alerts can only fire on the real robot; the sim doesn’t model them.</p>
+  <p class="muted">Current, temperature, CAN and gyro alerts can only fire on the real robot; the sim doesn’t model them. In the sim, a <b>Fake Vision (Sim)</b> warning also shows while fake vision readings (X) are moving the robot’s position.</p>
+  <p class="muted">On the real robot, YAGSL sends less swerve detail to the dashboard than in the sim (telemetry level POSE instead of HIGH), since the extra detail costs loop time on the roboRIO. The Swerve and Field tiles still get everything they show.</p>
+  <p class="muted">The sim gyro is set up like a Pigeon 2 (YAGSL otherwise simulates a much noisier generic gyro that also jumps a few degrees on every bump), so the code’s position estimate stays within a few centimeters of the sim robot shown on the field.</p>
 </section>
 
 <section class="ch" id="trouble">
   <h2>5. Troubleshooting</h2>
   <table>
     <tr><th>Problem</th><th>Check</th></tr>
-    <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is defense lock on (<b>Drive → Locked</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
+    <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is Swerve Lock on (<b>Drive → Swerve Mode Status</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
     <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>Accessibility</b> and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
     <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
     <tr><td>Bridge icon is slashed</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
-    <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A.</td></tr>
+    <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A. (The real robot zeroes its heading by itself when the Driver Station first says the alliance, assuming it faces that way then.)</td></tr>
     <tr><td>Robot is slow</td><td class="wrap">Slow mode is on (<b>Drive → Speed</b> red; press Y), or <b>Max Speed</b> was lowered (D-pad right).</td></tr>
-    <tr><td>Right stick won’t turn</td><td class="wrap">Auto aim is active (right trigger held and in zone), or defense lock is on.</td></tr>
+    <tr><td>Right stick won’t turn</td><td class="wrap">Auto aim is active (right trigger held and in zone), or Swerve Lock is on.</td></tr>
     <tr><td>Robot turns by itself</td><td class="wrap">Quick turn is holding a heading after being bumped. Move the right stick to cancel.</td></tr>
     <tr><td>Auto aim won’t start</td><td class="wrap"><b>In Zone</b> off: drive closer to your wall. Turn was blocked: release and press the trigger again. Check the alliance set in the bridge or Driver Station.</td></tr>
     <tr><td>Auto aim points at the wrong place</td><td class="wrap">Position has drifted (there’s no vision). In the sim, press Start to reset the position.</td></tr>
@@ -449,7 +504,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <div class="card"><h3>Elastic layout</h3>
       <p>Saved in <code>src/main/deploy/elastic-layout.json</code> and served by the robot on port 5800. After changing the layout in Elastic, save with Ctrl+S and copy it into that file so it deploys.</p></div>
     <div class="card"><h3>Physics tests</h3>
-      <p>Run the real robot code in the maple-sim physics sim and check aim accuracy, quick-turn accuracy, blocked turns (standing still and at full speed), gyro resets, trap door triggers, speed rules, and that nothing reacts to input while disabled.</p>
+      <p>Run the real robot code in the maple-sim physics sim and check aim accuracy, quick-turn accuracy, blocked turns (standing still and at full speed), gyro resets, trap door triggers, speed rules, that nothing reacts to input while disabled, and what happens on disabling and enabling again. <code>GainSearchTest</code> checks the Tune buttons’ gain search on its own.</p>
       <p><code>./gradlew test</code></p></div>
   </div>
 </section>
@@ -471,31 +526,36 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td><code>QUICK_TURN_HOLD_DEGREES</code></td><td>0.5°</td><td class="wrap">How far it can be pushed off before it corrects</td></tr>
     <tr><td><code>QUICK_TURN_COAST_SECONDS</code></td><td>0.07 s</td><td class="wrap">How long the robot keeps turning after it stops asking (raise if it overshoots, lower if it stops short)</td></tr>
     <tr><td><code>QUICK_TURN_MIN_DEGREES_PER_SECOND</code></td><td>15°/s</td><td class="wrap">Slowest correction near the target</td></tr>
-    <tr><td><code>Aim.KP</code> / <code>KD</code></td><td>10 / 1</td><td class="wrap">Auto aim strength / damping</td></tr>
+    <tr><td><code>RESET_POSE_HOLD_SECONDS</code></td><td>0.6 s</td><td class="wrap">Hold A to also move to your alliance’s origin corner</td></tr>
+    <tr><td><code>FAKE_VISION_CLEAR_HOLD_SECONDS</code></td><td>0.6 s</td><td class="wrap">Hold X to clear fake vision</td></tr>
+    <tr><td><code>Aim.KP</code> / <code>KD</code></td><td>10 / 0.7</td><td class="wrap">Auto aim strength / damping</td></tr>
     <tr><td><code>Aim.LOOKAHEAD_SECONDS</code></td><td>0.05 s</td><td class="wrap">How far ahead auto aim predicts</td></tr>
+    <tr><td><code>Aim.MIN_TURN_DEG_PER_S</code> / <code>SETTLE_DEGREES</code></td><td>15°/s / 0.3°</td><td class="wrap">Slowest aim turn near the target, until it will stop within 0.3°</td></tr>
     <tr><td><code>Blocked.MIN_TURN_DEG_PER_S</code></td><td>30°/s</td><td class="wrap">Smallest turn that’s checked</td></tr>
     <tr><td><code>Blocked.FRACTION</code> / <code>SECONDS</code></td><td>0.25 / 0.2 s</td><td class="wrap">Under 25% of expected for 0.2 s = blocked</td></tr>
     <tr><td><code>Blocked.RESPONSE_SECONDS</code></td><td>0.15 s</td><td class="wrap">How fast the robot normally follows a turn</td></tr>
+    <tr><td><code>Blocked.SPEED_CHANGE_GAP</code> / <code>SPEED_CHANGE_ACCEL</code></td><td>1 m/s / 3 m/s²</td><td class="wrap">Speeding up, braking or reversing (this far from the speed asked for, changing this fast) isn’t counted as blocked</td></tr>
     <tr><td><code>TrapDoor.kOpenPosition</code></td><td>−0.167 rot</td><td class="wrap">Open position</td></tr>
-    <tr><td><code>TrapDoor.kAgitatePosition</code> / <code>kAgitateSeconds</code></td><td>−45° / 0.15 s</td><td class="wrap">Agitate swing and timing</td></tr>
+    <tr><td><code>TrapDoor.kAgitatePosition</code> / <code>kAgitateSeconds</code></td><td>−0.04 rotations / 0.25 s</td><td class="wrap">Agitate swing and timing</td></tr>
     <tr><td><code>TrapDoor.kDoubleTapSeconds</code></td><td>0.25 s</td><td class="wrap">Left trigger double-tap window</td></tr>
-    <tr><td><code>FAKE_VISION_CLEAR_HOLD_SECONDS</code></td><td>0.6 s</td><td class="wrap">Hold X to clear fake vision</td></tr>
     <tr><td><code>Field.ALLIANCE_ZONE_DEPTH</code></td><td>4.022 m</td><td class="wrap">Where the alliance zone ends</td></tr>
+    <tr><td><code>Field.WIDTH</code></td><td>8.069 m</td><td class="wrap">Wall to wall; places red’s origin corner</td></tr>
     <tr><td><code>ROBOT_LENGTH_/WIDTH_WITH_BUMPERS</code></td><td>0.85 m</td><td class="wrap">Robot size for the zone check</td></tr>
   </table>
 
   <h3 id="code">Where things are in the code</h3>
   <table>
     <tr><th>File</th><th>Contents</th></tr>
-    <tr><td><code>Robot.java</code></td><td class="wrap">Mode changes, disabled brake timer, Status and Battery values, battery/brownout/CAN alerts, the web server for the Elastic layout.</td></tr>
-    <tr><td><code>RobotContainer.java</code></td><td class="wrap">All controller bindings, auto aim, quick turn, blocked-turn check (including how fast the robot can turn while driving), operator hand-off, trap door trigger logic, what the dashboard shows while disabled.</td></tr>
+    <tr><td><code>Robot.java</code></td><td class="wrap">Mode changes, disabled brake timer (brake again on entering any enabled mode), Status and Battery values, battery/brownout/CAN alerts, the web server for the Elastic layout.</td></tr>
+    <tr><td><code>RobotContainer.java</code></td><td class="wrap">All controller bindings, auto aim, quick turn, blocked-turn check (including how fast the robot can turn while driving), operator hand-off, trap door trigger logic, what the dashboard shows while disabled, what happens when the alliance becomes known or changes, the Tune buttons.</td></tr>
+    <tr><td><code>GainSearch.java</code></td><td class="wrap">How the Tune buttons pick the next KP and KD to try.</td></tr>
     <tr><td><code>Constants.java</code></td><td class="wrap">Tuning values.</td></tr>
-    <tr><td><code>SwerveSubsystem.java</code></td><td class="wrap">Swerve drive, speed modes and limits, speed values, gyro alert, fake vision, PathPlanner setup.</td></tr>
+    <tr><td><code>SwerveSubsystem.java</code></td><td class="wrap">Swerve drive, speed modes and limits, speed values, brake/coast for the SPARK MAXes, telemetry level, gyro alert, fake vision, sim Pigeon 2 gyro, PathPlanner setup.</td></tr>
     <tr><td><code>OpenTrapDoor.java</code></td><td class="wrap">Trap door motor (SPARK MAX, CAN 6, 50 A limit), positions, agitate command, trap door alerts.</td></tr>
     <tr><td><code>Vision.java</code></td><td class="wrap">PhotonVision setup, not used yet.</td></tr>
     <tr><td><code>deploy/swerve/neo/</code></td><td class="wrap">YAGSL swerve config in use, with a Pigeon 2 gyro.</td></tr>
     <tr><td><code>deploy/elastic-layout.json</code></td><td class="wrap">The team Elastic layout.</td></tr>
-    <tr><td><code>src/test/</code></td><td class="wrap">Physics tests (<code>AimTuningTest</code>, <code>AgitateDoubleTapTest</code>).</td></tr>
+    <tr><td><code>src/test/</code></td><td class="wrap">Physics tests (<code>AimTuningTest</code>, <code>AgitateDoubleTapTest</code>) and <code>GainSearchTest</code>.</td></tr>
     <tr><td><code>tools/sim-controller-bridge/</code></td><td class="wrap">The bridge app for macOS.</td></tr>
     <tr><td><code>tools/sim-controller-bridge-windows/</code></td><td class="wrap">The bridge app for Windows (built from a Mac with <code>build.sh</code>).</td></tr>
   </table>
@@ -508,20 +568,24 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Alliance zone depth</td><td class="wrap">Confirm 4.022 m against the game manual.</td></tr>
     <tr><td>Trap door positions</td><td class="wrap">Make sure it opens and closes fully without hitting anything.</td></tr>
     <tr><td>Blocked-turn sensitivity</td><td class="wrap">If normal turns trigger it, raise <code>Blocked.RESPONSE_SECONDS</code> or <code>Blocked.SECONDS</code>.</td></tr>
-    <tr><td>Turn gains</td><td class="wrap">If quick turns or auto aim overshoot, lower KP or raise KD.</td></tr>
+    <tr><td>Turn gains</td><td class="wrap">If quick turns or auto aim overshoot, lower KP or raise KD. Or, in Test mode, press Tune Auto Aim / Tune Quick Turn on the Tuning tab (see <a href="#aim-tuning">Tuning turning</a>).</td></tr>
+    <tr><td>Autonomous settings</td><td class="wrap">Weigh the robot and measure or estimate its moment of inertia, then update <code>robotMass</code> and <code>robotMOI</code> in <code>deploy/pathplanner/settings.json</code> (and <code>Constants.ROBOT_MASS</code>). Try <code>New Auto</code> slowly first.</td></tr>
     <tr><td>Drive motor tuning</td><td class="wrap">The swerve gains in the YAGSL config may need tuning.</td></tr>
+    <tr><td>Brake and coast</td><td class="wrap">After 10 s disabled, the wheels should roll and steer freely by hand. Once enabled (any mode), drive and steering should brake again. Only checked in the sim so far.</td></tr>
+    <tr><td>Heading at startup</td><td class="wrap">Boot on blue facing away from the blue wall, connect the Driver Station and enable without pressing A: forward on the stick should drive away from you. Try red too.</td></tr>
+    <tr><td>Swerve and Field tiles</td><td class="wrap">Check they still update on the real robot, which sends less telemetry than the sim.</td></tr>
     <tr><td>Position drift</td><td class="wrap">Without vision, position drifts over time and auto aim gets worse.</td></tr>
   </table>
 
   <h3 id="quirks">Known quirks</h3>
   <ul>
-    <li>In the sim, holding <b>A</b> also runs a leftover SysId motor test. On the real robot, A only resets the gyro.</li>
-    <li>The YAGSL example’s Test-mode buttons never activate, so Test mode uses the normal controls.</li>
+    <li>The YAGSL example’s SysId drive motor test used to run while <b>A</b> was held in the sim. It’s commented out, since holding A now moves the robot to your origin corner; put it on another button if you need it.</li>
+    <li>The YAGSL example’s Test-mode buttons never activate, so Test mode uses the normal controls (plus the Tune buttons, which work only in Test mode).</li>
     <li>After restarting the sim, old values can linger in Elastic’s Add Widget list until it reconnects.</li>
   </ul>
 </section>
 
-<footer>Team 1208 demo bot software guide. Updated December 10, 2026.</footer>
+<footer>Team 1208 demo bot software guide. Updated December 11, 2026.</footer>
 </main>
 </div>
 <script>
@@ -538,7 +602,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   // the line's elbow (via) and end points (to), and what it does per role.
   var PAD = [
     { id: "lt", t: ["lt"], side: "left", y: 110, to: [[366, 116]], k: "Left trigger",
-      driver: { a: "Trap door", d: "Hold to open; it closes when you let go. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
+      driver: { a: "Trap door", d: "Hold to open; it closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
       operator: { a: "Open trap door", d: "Hold to open. No double-tap for the operator. Pressing it while agitating stops agitating." } },
     { id: "ls", t: ["ls"], side: "left", y: 200, to: [[395, 231]], k: "Left stick",
       driver: { a: "Drive", d: "Field-relative: push away from you and the robot drives away from you, whichever way it faces. Flips on red alliance." },
@@ -548,20 +612,20 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     { id: "dlr", t: ["dleft", "dright"], side: "left", y: 322, to: [[427, 305]], k: "D-pad left / right",
       driver: { a: "Speed − / +", d: "Lowers or raises the top speed by 1 ft/s. Hold to repeat: after 0.4 s, then every 0.1 s." } },
     { id: "ddown", t: ["ddown"], side: "left", y: 384, to: [[445, 323]], k: "D-pad down",
-      driver: { a: "Quick turn 90°", d: "One press turns counterclockwise, after a 0.3 s wait. Two quick presses turn clockwise. Moving the right stick cancels it." } },
+      driver: { a: "Quick turn 90°", d: "One press turns counterclockwise, after a 0.3 s wait. Two quick presses turn clockwise. Moving the right stick or disabling cancels it." } },
     { id: "start", t: ["start"], side: "top", x: 534, y: 46, to: [[534, 231]], k: "Start",
-      driver: { a: "Reset position", sim: true, d: "Puts the robot at (3 m, 3 m) facing 0°." } },
+      driver: { a: "Reset position", sim: true, d: "Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub." } },
     { id: "rt", t: ["rt"], side: "right", y: 100, to: [[634, 116]], k: "Right trigger",
       driver: { a: "Auto aim", d: "Hold to face your hub while any part of the robot is in your alliance zone. The right stick is ignored while it turns." },
       operator: { a: "Agitate", d: "Hold to agitate; stops when you let go. The door then closes unless a left trigger is held." } },
     { id: "y", t: ["y"], side: "right", y: 172, to: [[612, 198]], k: "Y",
-      driver: { a: "Slow mode", d: "Press to turn on or off. 20% of the top speed, never below 1 ft/s." } },
+      driver: { a: "Slow mode", d: "Press to turn on or off. 20% of the top speed, never below 1 ft/s. Auto aim and the quick turn turn more slowly too." } },
     { id: "b", t: ["b"], side: "right", y: 231, to: [[645, 231]], k: "B",
-      driver: { a: "Defense lock", d: "Press to turn on or off. The wheels form an X so the robot is hard to push. The sticks do nothing while locked." } },
+      driver: { a: "Swerve Lock", d: "Press to turn on or off. The wheels form an X so the robot is hard to push. The sticks do nothing while locked. It stays locked through a disable until the motors coast (10 s), then locks again on the next teleop enable." } },
     { id: "x", t: ["x"], side: "right", y: 286, to: [[579, 231]], k: "X",
       driver: { a: "Fake vision", sim: true, d: "Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading." } },
     { id: "a", t: ["a"], side: "right", y: 341, to: [[612, 264]], k: "A",
-      driver: { a: "Reset gyro", d: "Face the robot away from your alliance wall first. In the sim, holding A also runs a SysId test." } },
+      driver: { a: "Reset gyro", d: "Face the robot away from your alliance wall first. The real robot also does this by itself while disabled when the Driver Station first says the alliance. Hold 0.6 s to also move to your alliance’s origin corner." } },
     { id: "rs", t: ["rs"], side: "right", y: 396, to: [[560, 305]], k: "Right stick",
       driver: { a: "Turn", d: "Turn speed scales with the top speed. Cancels a quick turn. Ignored while auto aim is turning." },
       operator: { a: "Turn", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
@@ -599,13 +663,13 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       driver: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Field-relative, like the stick." },
       operator: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Only while the controller’s sticks are centered." } },
     { id: "z", t: ["z"], side: "bottom", x: 200, y: 396, to: [c("z")], k: "Z",
-      driver: { a: "Reset gyro", as: "A button", d: "Face the robot away from your alliance wall first." } },
+      driver: { a: "Reset gyro", as: "A button", d: "Face the robot away from your alliance wall first. Hold 0.6 s to also move to your alliance’s origin corner. (In the sim, changing alliance moves the robot to that corner by itself.)" } },
     { id: "x", t: ["x"], side: "bottom", x: 340, y: 396, to: [c("x")], k: "X",
-      driver: { a: "Defense lock", as: "B button", d: "Press to turn on or off. The wheels form an X." } },
+      driver: { a: "Swerve Lock", as: "B button", d: "Press to turn on or off. The wheels form an X. Locks again on the next teleop enable after a disable." } },
     { id: "c", t: ["c"], side: "bottom", x: 480, y: 396, to: [c("c")], k: "C",
       driver: { a: "Fake vision", as: "X button", sim: true, d: "Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to clear." } },
     { id: "v", t: ["v"], side: "bottom", x: 620, y: 396, to: [c("v")], k: "V",
-      driver: { a: "Slow mode", as: "Y button", d: "Press to turn on or off. 20% of the top speed." } },
+      driver: { a: "Slow mode", as: "Y button", d: "Press to turn on or off. 20% of the top speed. Auto aim and the quick turn turn more slowly too." } },
     { id: "up", t: ["up"], side: "right", lx: 966, y: 236, to: [c("up")], k: "Up arrow",
       driver: { a: "Operator on / off", as: "D-pad up", d: "Turns the operator controller on or off." } },
     { id: "lr", t: ["left", "right"], side: "right", lx: 966, y: 316, to: [c("right")], k: "Left / right arrows",

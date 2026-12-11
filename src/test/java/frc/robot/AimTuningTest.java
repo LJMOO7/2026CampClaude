@@ -1,5 +1,9 @@
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Translation2d;
+
+import edu.wpi.first.math.MathUtil;
+
 import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -10,6 +14,11 @@ import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.swervedrive.SwerveSubsystem;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import swervelib.SwerveDrive;
 
@@ -24,6 +33,10 @@ class AimTuningTest {
     if (container != null) return;
     HAL.initialize(500, 0);
     SimHooks.pauseTiming();
+    // Paused, time would stay at however long HAL took to start (different every run), and
+    // the robot's timers would then fire a loop earlier or later from run to run. Start
+    // from exactly 0. (Each test class runs in its own JVM: build.gradle forkEvery = 1.)
+    SimHooks.restartTiming();
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setAutonomous(false);
@@ -36,6 +49,52 @@ class AimTuningTest {
     swerve = drive.getSwerveDrive();
     swerve.stopOdometryThread(); // step the physics ourselves, deterministically
     driver = new XboxControllerSim(0);
+    defaultAimMaxTurnRate = container.aimMaxTurnRate;
+  }
+
+  // Auto aim's max turn as the robot code starts with it (the robot's full turn speed).
+  static double defaultAimMaxTurnRate;
+
+  /**
+   * After each test: everything the tests change goes back to how the robot code starts, so
+   * no test depends on which ran before it. All tests share one robot (setUp builds it once).
+   * Steps with Blue1 set, so followAllianceChange sees the alliance now and a later test's
+   * resetOdometry isn't undone by a teleport to the corner, and for 0.5 s with the controls
+   * released, so the robot is at rest (a test can end while it's still driving or turning).
+   */
+  @AfterEach
+  void restoreDefaults() {
+    if (container == null) return; // skipped before setUp
+    driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightY(0);
+    driver.setLeftTriggerAxis(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+    driver.setAButton(false); driver.setBButton(false); driver.setXButton(false); driver.setYButton(false);
+    driver.setStartButton(false); driver.setBackButton(false);
+    container.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
+    container.aimKp = Constants.Aim.KP;
+    container.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
+    container.aimKd = Constants.Aim.KD;
+    container.aimMaxTurnRate = defaultAimMaxTurnRate;
+    container.quickTurnKp = Constants.QUICK_TURN_KP;
+    container.quickTurnKd = Constants.QUICK_TURN_KD;
+    container.quickTurnDecel = Constants.QUICK_TURN_DECEL;
+    container.quickTurnMinDegreesPerSecond = Constants.QUICK_TURN_MIN_DEGREES_PER_SECOND;
+    container.quickTurnSettleDegrees = Constants.QUICK_TURN_SETTLE_DEGREES;
+    container.quickTurnCoastSeconds = Constants.QUICK_TURN_COAST_SECONDS;
+    container.blockedMinDegPerSecond = Constants.Blocked.MIN_TURN_DEG_PER_S;
+    container.blockedFraction = Constants.Blocked.FRACTION;
+    container.blockedSeconds = Constants.Blocked.SECONDS;
+    container.blockedResponseSeconds = Constants.Blocked.RESPONSE_SECONDS;
+    container.blockedSpeedChangeGap = Constants.Blocked.SPEED_CHANGE_GAP;
+    container.blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
+    drive.simFollowsRealPose = true;
+    drive.simRampSeconds = 0;
+    quickTol = Constants.QUICK_TURN_HOLD_DEGREES;
+    secondPressLoop = 5;
+    secondPressPov = 180;
+    DriverStationSim.setTest(false); // back to teleop (the tuning tests use Test mode)
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    for (int i = 0; i < 25; i++) step();
   }
 
   static void step() {
@@ -58,14 +117,14 @@ class AimTuningTest {
     return edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getNumber("Aim/Lead Error (deg)", 0);
   }
 
+  /** Max |error vs the hub from where the robot is now| while moving, from the last run(). */
+  static double maxNowError;
+
   /**
    * Returns {max |aim error| while moving (after 0.6 s, vs its own predicted aim point),
    * seconds after stopping until within 1.5 deg of the hub and staying there,
    * how far it swings past the hub after stopping (deg)}.
    */
-  /** Max |error vs the hub from where the robot is now| while moving, from the last run(). */
-  static double maxNowError;
-
   static double[] run(double lookahead, double kp, double kd, double coast, double stick, double moveSeconds,
       boolean print) {
     container.aimKd = kd;
@@ -106,6 +165,10 @@ class AimTuningTest {
   @Test
   void aimSettlesWithoutSwingingPast() throws Exception {
     setUp();
+    // Plain odometry, like the real robot: the sim's pose snap when the robot stops
+    // (SwerveSubsystem.simFollowsRealPose) shows up here as a small extra correction.
+    drive.simFollowsRealPose = false;
+    try {
     for (double stick : new double[] {0.6, 1.0}) {
       double[] r = run(Constants.Aim.LOOKAHEAD_SECONDS, Constants.Aim.KP, Constants.Aim.KD,
           Constants.Aim.SPEED_CHANGE_SECONDS, stick, stick == 1.0 ? 0.8 : 1.2, false);
@@ -115,6 +178,9 @@ class AimTuningTest {
       org.junit.jupiter.api.Assertions.assertTrue(r[1] > 0 && r[1] < 0.6, "settles within 0.6 s of stopping");
       org.junit.jupiter.api.Assertions.assertTrue(r[2] < 0.5, "doesn't swing more than 0.5 deg past the hub");
       org.junit.jupiter.api.Assertions.assertTrue(r[0] < 8, "stays within 8 deg of its aim point while moving");
+    }
+    } finally {
+      drive.simFollowsRealPose = true;
     }
   }
 
@@ -225,13 +291,13 @@ class AimTuningTest {
     org.junit.jupiter.api.Assertions.assertTrue(worst <= 1, "aiming should switch at most once, not flip back and forth");
   }
 
-  static void clickX() {
+  static void addFakeVision() {
     driver.setXButton(true); step();
     driver.setXButton(false); step();
   }
 
   /** Hold X long enough to remove all fake readings, then release. */
-  static void holdX() {
+  static void clearFakeVision() {
     driver.setXButton(true);
     for (int i = 0; i < (int) Math.ceil(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS / 0.02) + 3; i++) step();
     driver.setXButton(false); step();
@@ -243,14 +309,14 @@ class AimTuningTest {
     for (int i = 0; i < 50; i++) step();
     drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
     for (int i = 0; i < 25; i++) step();
-    if (fakes) clickX(); else { step(); step(); }
+    if (fakes) addFakeVision(); else { step(); step(); }
     for (int i = 0; i < 25; i++) step(); // past the double-click window
     Pose2d shifted = drive.getPose();
     driver.setLeftY(-0.5); driver.setRightX(0.4); // drive and turn
     for (int i = 0; i < 50; i++) step();
     driver.setLeftY(0); driver.setRightX(0);
     for (int i = 0; i < 25; i++) step();
-    if (fakes) holdX(); else { for (int i = 0; i < (int) Math.ceil(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS / 0.02) + 4; i++) step(); }
+    if (fakes) clearFakeVision(); else { for (int i = 0; i < (int) Math.ceil(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS / 0.02) + 4; i++) step(); }
     step();
     if (fakes) System.out.println("FAKE after first click: " + shifted);
     return drive.getPose();
@@ -266,17 +332,19 @@ class AimTuningTest {
     drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
     for (int i = 0; i < 25; i++) step();
     Pose2d start = drive.getPose();
-    clickX();
+    addFakeVision();
     for (int i = 0; i < 25; i++) step();
     Pose2d moved = drive.getPose();
     // Two more taps: more fakes. Then hold X: all gone.
-    clickX();
+    addFakeVision();
     for (int i = 0; i < 25; i++) step();
-    clickX();
+    addFakeVision();
     for (int i = 0; i < 25; i++) step();
     Pose2d moved3 = drive.getPose();
-    holdX();
+    org.junit.jupiter.api.Assertions.assertTrue(drive.hasFakeVision(), "alert shows while fakes are in");
+    clearFakeVision();
     step();
+    org.junit.jupiter.api.Assertions.assertFalse(drive.hasFakeVision(), "alert gone after clearing");
     Pose2d back = drive.getPose();
     System.out.println("FAKE still: start " + start + "  after X " + moved + "  after 3 taps " + moved3 + "  after hold " + back);
     org.junit.jupiter.api.Assertions.assertTrue(moved.getTranslation().getDistance(start.getTranslation()) > 0.05,
@@ -304,6 +372,7 @@ class AimTuningTest {
     System.out.printf("FAKE estimate vs true: fakes removed %.4f m, %.2f deg; plain odometry up to %.4f m%n", err, headingErr, plainErr);
     org.junit.jupiter.api.Assertions.assertTrue(err <= plainErr + 0.02, "as accurate as plain odometry after removing fakes");
     org.junit.jupiter.api.Assertions.assertTrue(headingErr < 1, "heading back to the true heading");
+
   }
 
   @Test
@@ -338,7 +407,8 @@ class AimTuningTest {
 
   static double quickTol = Constants.QUICK_TURN_HOLD_DEGREES;
   // A quick turn must end this close to the field heading (it used to stop up to 0.5 deg short).
-  static final double QUICK_LAND_DEGREES = 0.25;
+  // Usually within 0.17-0.24 deg; the sim gyro's random drift rarely pushes it to ~0.38.
+  static final double QUICK_LAND_DEGREES = 0.4;
   static int secondPressLoop = 5;
   static int secondPressPov = 180;
 
@@ -439,6 +509,58 @@ class AimTuningTest {
     }
   }
 
+  /**
+   * Disabling the robot forgets the quick turn, both partway through the turn and while a
+   * press is still waiting out the double-press window. Enabling again with the sticks
+   * centered must not turn the robot.
+   */
+  @Test
+  void disablingForgetsTheQuickTurn() throws Exception {
+    setUp();
+    int windowLoops = (int) Math.round(Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS / 0.02);
+    try {
+      // {loops after the press before disabling}: mid-turn, then still inside the window.
+      for (int loops : new int[] {windowLoops + 3, 2}) {
+        driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+        cancelQuickTurn();
+        // From -40 the quick turn goes to 90: a 130 degree turn, so it is still turning
+        // a few loops after it starts.
+        drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(-40)));
+        for (int i = 0; i < 10; i++) step();
+        driver.setPOV(180); step(); driver.setPOV(-1);
+        for (int i = 0; i < loops; i++) step();
+        double atDisable = drive.getPose().getRotation().getDegrees();
+        DriverStationSim.setEnabled(false);
+        // 1 s, well past the double-press window. (The sim keeps running the wheels at their
+        // last speeds while disabled, so the sim robot keeps spinning; a real robot's motors
+        // stop. So this checks the turn the drive is told to make, not the heading.)
+        for (int i = 0; i < 50; i++) step();
+        // The speeds last sent to the swerve drive (YAGSL telemetry). It still holds the
+        // last command from before disabling until the drive command runs again.
+        Object beforeEnable = swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj;
+        DriverStationSim.setEnabled(true);
+        double mostCommanded = 0;
+        int commands = 0;
+        for (int i = 0; i < 100; i++) {
+          step();
+          var sent = swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj;
+          if (sent == beforeEnable) continue; // nothing new sent yet
+          commands++;
+          mostCommanded = Math.max(mostCommanded, Math.abs(Math.toDegrees(sent.omegaRadiansPerSecond)));
+        }
+        System.out.printf("DISABLE %d loops after the press: heading %.1f at disable; most turn commanded in the 2 s after enabling %.2f deg/s%n",
+            loops, atDisable, mostCommanded);
+        assertTrue(Math.abs(Rotation2d.fromDegrees(atDisable).minus(Rotation2d.fromDegrees(90)).getDegrees()) > 30,
+            "test setup: still far from the target when disabled");
+        assertTrue(commands > 90, "the drive command runs again after enabling: " + commands + " loops");
+        assertEquals(0, mostCommanded, 1e-9, "no turn commanded after enabling with the sticks centered");
+      }
+    } finally {
+      DriverStationSim.setEnabled(true);
+      step();
+    }
+  }
+
   @Test
   void quickTurnSweep() throws Exception {
     org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("QUICK_SWEEP") != null, "set QUICK_SWEEP=1 to run");
@@ -534,7 +656,7 @@ class AimTuningTest {
         .getTable("SmartDashboard").getSubTable("Alerts").getEntry("warnings").getStringArray(new String[0]);
     System.out.println("BLOCK alerts: " + java.util.Arrays.toString(warnings));
     org.junit.jupiter.api.Assertions.assertTrue(
-        java.util.Arrays.stream(warnings).anyMatch(w -> w.startsWith("Turn stopped")), "turn-blocked alert shown");
+        java.util.Arrays.stream(warnings).anyMatch(w -> w.startsWith("Turn Stopped")), "turn-blocked alert shown");
     // Unpinned: it stays put (doesn't lunge to finish the turn).
     for (int i = 0; i < 25; i++) step();
     double h = drive.getPose().getRotation().getDegrees();
@@ -564,6 +686,37 @@ class AimTuningTest {
     org.junit.jupiter.api.Assertions.assertTrue(Math.abs(commandedTurnDeg()) > 30, "aims again after re-pressing");
     driver.setRightTriggerAxis(0);
     for (int i = 0; i < 50; i++) step();
+  }
+
+  /** Whether the Elastic Alerts tile shows the turn-blocked warning right now. */
+  static boolean turnBlockedAlertShown() {
+    edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.updateValues(); // the robot loop does this
+    String[] warnings = edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+        .getTable("SmartDashboard").getSubTable("Alerts").getEntry("warnings").getStringArray(new String[0]);
+    return java.util.Arrays.stream(warnings).anyMatch(w -> w.startsWith("Turn Stopped"));
+  }
+
+  /** The turn-blocked alert stays up 5 s after a blocked turn is stopped, so it can be read, then goes away. */
+  @Test
+  void turnBlockedAlertStaysUpFiveSeconds() throws Exception {
+    setUp();
+    cancelQuickTurn();
+    double before = blockedCount();
+    // Quick turn pinned in place (something in the way), as in blockedTurnStops.
+    Pose2d pinned = new Pose2d(8, 4, Rotation2d.fromDegrees(10));
+    drive.resetOdometry(pinned);
+    for (int i = 0; i < 10; i++) step();
+    driver.setPOV(180); step(); driver.setPOV(-1);
+    for (int i = 0; i < 100 && blockedCount() <= before; i++) {
+      drive.resetOdometry(pinned); // can't turn
+      step();
+    }
+    assertTrue(blockedCount() > before, "blocked turn detected");
+    // Detected during this loop; the alert is updated at the start of each loop.
+    for (int i = 0; i < 245; i++) step(); // 4.9 s later
+    assertTrue(turnBlockedAlertShown(), "alert still shown 4.9 s after the turn was stopped");
+    for (int i = 0; i < 10; i++) step(); // 5.1 s later
+    assertFalse(turnBlockedAlertShown(), "alert gone 5.1 s after the turn was stopped");
   }
 
   /** Auto aim from a standstill facing away from the hub (a big turn). */
@@ -681,6 +834,501 @@ class AimTuningTest {
     org.junit.jupiter.api.Assertions.assertEquals(0, falseAlarms, "no false alarms turning while driving full speed");
   }
 
+  // From the last aimZigzag: lowest and highest y reached, and the least room left between
+  // the robot and the hub or side walls (meters; below 0 it touched something).
+  static double minY, maxY, clearance;
+
+  /**
+   * Auto aim held while driving side to side across the blue alliance zone at {@code stick},
+   * snapping the stick from one way to the other every {@code legSeconds}. Returns how
+   * many times the blocked-turn safety went off (nothing is in the way: all false alarms;
+   * x = 1.2 would touch the tower at the middle of the alliance wall).
+   */
+  static double aimZigzag(double x, double stick, double legSeconds, boolean print) {
+    cancelQuickTurn();
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    step(); // let the alliance change go through before setting the pose (followAllianceChange)
+    drive.resetOdometry(new Pose2d(x, 4.0, Rotation2d.fromDegrees(30)));
+    for (int i = 0; i < 10; i++) step();
+    double before = blockedCount();
+    driver.setRightTriggerAxis(1);
+    for (int i = 0; i < 25; i++) step(); // aim first
+    int legSteps = (int) Math.round(legSeconds / 0.02);
+    minY = 99; maxY = -99; clearance = 99;
+    for (int leg = 0; leg < 8; leg++) {
+      double dir = leg % 2 == 0 ? 1 : -1; // +1 = field +y
+      driver.setLeftX(-dir * stick);
+      int steps = leg == 0 ? legSteps / 2 : legSteps; // start in the middle of the lane
+      for (int i = 0; i < steps; i++) {
+        step();
+        minY = Math.min(minY, drive.getPose().getY()); maxY = Math.max(maxY, drive.getPose().getY());
+        // Room between the robot (0.6 m from center to a corner) and the hub (a 1.2 m square)
+        // or the side walls: below 0 it touched something.
+        var sim = drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getTranslation();
+        double dx = Math.max(0, Math.abs(sim.getX() - Constants.Field.BLUE_HUB.getX()) - 0.6);
+        double dy = Math.max(0, Math.abs(sim.getY() - Constants.Field.BLUE_HUB.getY()) - 0.6);
+        clearance = Math.min(clearance, Math.min(Math.hypot(dx, dy), Math.min(sim.getY(), 8.07 - sim.getY())) - 0.6);
+        if (print) {
+          System.out.printf("ZZ x=%.2f hdg=%6.1f simX=%.2f simY=%.2f ", drive.getPose().getX(), drive.getPose().getRotation().getDegrees(),
+              drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getX(),
+              drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getY());
+          System.out.printf("ZZ leg=%d t=%.2f y=%.2f vy=%5.2f cmd=%7.1f expect=%7.1f actual=%7.1f blocked=%.0f%n", leg, i * 0.02,
+              drive.getPose().getY(), drive.getFieldVelocity().vyMetersPerSecond, Math.toDegrees(container.lastAimTurnRateForTest()),
+              Math.toDegrees(container.expectedTurnRateForTest()),
+              Math.toDegrees(drive.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond), blockedCount() - before);
+        }
+      }
+    }
+    driver.setLeftX(0); driver.setRightTriggerAxis(0);
+    for (int i = 0; i < 25; i++) step();
+    return blockedCount() - before;
+  }
+
+  /**
+   * Plain odometry (not following the sim pose) stays close to where the sim robot really is through hard
+   * reversals, spinning, and bumping a wall (SwerveSubsystem.SimPigeon2). With YAGSL's
+   * generic sim gyro, bumps alone shifted the heading 3 to 11 degrees.
+   */
+  @Test
+  void estimatedPoseStaysOnTheSimRobot() throws Exception {
+    setUp();
+    drive.simFollowsRealPose = false; // measure plain odometry with the sim gyro
+    try {
+    double[][] drive_ = {{0,-1,0},{0,1,0},{0,1,0},{0,-1,0},{-1,0,0},{1,0,0},{1,0,0},{-1,0,0},
+        {0.7,-0.7,0},{-0.7,0.7,0},{-0.7,0.7,0},{0.7,-0.7,0}};
+    double[][] spin = {{0,0,1},{0,0,-1},{0,0,1},{0,0,-1},{0,-1,1},{0,1,-1},{-1,0,1},{1,0,-1}};
+    // Left into the side wall, push, turn while pushing, then back out.
+    double[][] wall = {{-1,0,0},{-1,0,0},{-1,0,0},{-1,0,0},{-1,0,0},{-1,0,1},{-1,0,-1},
+        {1,0,0},{1,0,0},{1,0,0},{1,0,0},{1,0,0}};
+    for (double[][] legs : new double[][][] {drive_, spin, wall}) {
+      String name = legs == drive_ ? "reversals" : legs == spin ? "spinning" : "wall";
+      double pos = 0, hdg = 0;
+      for (int rep = 0; rep < 3; rep++) {
+        driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0);
+        for (int i = 0; i < 40; i++) step();
+        Pose2d start = new Pose2d(8.27, 4.03, Rotation2d.kZero);
+        swerve.resetOdometry(start);
+        drive.resetOdometry(start);
+        for (int i = 0; i < 10; i++) step();
+        for (double[] l : legs) {
+          driver.setLeftX(l[0]); driver.setLeftY(l[1]); driver.setRightX(l[2]);
+          for (int i = 0; i < 25; i++) step();
+        }
+        driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0);
+        for (int i = 0; i < 40; i++) step();
+        Pose2d est = drive.getPose(), truth = swerve.getSimulationDriveTrainPose().orElseThrow();
+        pos = Math.max(pos, est.getTranslation().getDistance(truth.getTranslation()));
+        hdg = Math.max(hdg, Math.abs(est.getRotation().minus(truth.getRotation()).getDegrees()));
+      }
+      System.out.printf("POSE %s: estimate off by up to %.3f m, %.2f deg%n", name, pos, hdg);
+      org.junit.jupiter.api.Assertions.assertTrue(pos < 0.15, name + ": position stays close");
+      org.junit.jupiter.api.Assertions.assertTrue(hdg < 2.5, name + ": heading stays close");
+    }
+    } finally {
+      drive.simFollowsRealPose = true;
+    }
+  }
+
+  /**
+   * Drive sideways while aiming, let go, and let it settle: aim ends within 0.5 degrees.
+   * Before Aim.MIN_TURN_DEG_PER_S it could stop about 1 degree off (modules ignore tiny turns).
+   */
+  @Test
+  void aimSettlesOnTargetAfterDriving() throws Exception {
+    setUp();
+    DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
+    double worst = 0, sum = 0; int n = 0;
+    try {
+    for (double y0 : new double[] {1.5, 2.2, 6.5, 5.8}) {
+      for (double stick : new double[] {1.0, 0.6, 0.3}) {
+        for (int legTicks : new int[] {20, 45}) {
+          driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0);
+          for (int i = 0; i < 25; i++) step();
+          drive.resetOdometry(new Pose2d(13.8, y0, Rotation2d.fromDegrees(180)));
+          for (int i = 0; i < 10; i++) step();
+          driver.setRightTriggerAxis(1);
+          driver.setLeftX(y0 < 4 ? -stick : stick);
+          for (int i = 0; i < legTicks; i++) step();
+          driver.setLeftX(0);
+          for (int i = 0; i < 150; i++) step();
+          double e = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getNumber("Aim/Error (deg)", Double.NaN);
+          Pose2d p = drive.getPose();
+          System.out.printf("STALL y0=%.1f stick=%.1f ticks=%d: ends (%.2f,%.2f) aim error %.2f deg%n", y0, stick, legTicks, p.getX(), p.getY(), e);
+          worst = Math.max(worst, Math.abs(e)); sum += Math.abs(e); n++;
+        }
+      }
+    }
+    } finally {
+      driver.setRightTriggerAxis(0);
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+      step();
+    }
+    System.out.printf("STALL worst %.2f avg %.2f%n", worst, sum / n);
+    org.junit.jupiter.api.Assertions.assertTrue(worst <= 0.5, "aim settles within 0.5 degrees");
+  }
+
+  /** Red driver stick for a field velocity (fraction of max speed). */
+  static void redStick(double vx, double vy) {
+    driver.setLeftY(MathUtil.clamp(vx, -1, 1));
+    driver.setLeftX(MathUtil.clamp(vy, -1, 1));
+  }
+
+  /**
+   * Drives around the red half for {@code seconds} like a driver on the keyboard (full
+   * stick, sudden changes, turning, bumping things), then drives to the middle of the red
+   * zone on the hub's line by watching the real sim robot (like watching the dashboard),
+   * and holds auto aim. Returns {how far the real robot points off the hub (deg), how far
+   * the code's position is off (m), its heading (deg)}.
+   */
+  static double[] driveAroundThenAim(long seed, double seconds) {
+    DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
+    java.util.Random rnd = new java.util.Random(seed);
+    driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0);
+    for (int i = 0; i < 25; i++) step();
+    drive.resetOdometry(new Pose2d(14.54, 4.0345, Rotation2d.fromDegrees(180)));
+    for (int i = 0; i < 10; i++) step();
+    double vx = 0, vy = 0, w = 0;
+    int legLeft = 0;
+    for (int i = 0; i < seconds * 50; i++) {
+      Pose2d t = swerve.getSimulationDriveTrainPose().orElseThrow();
+      if (legLeft-- <= 0) {
+        legLeft = 10 + rnd.nextInt(40);
+        int dir = rnd.nextInt(9);
+        vx = dir == 8 ? 0 : Math.round(Math.cos(dir * Math.PI / 4));
+        vy = dir == 8 ? 0 : Math.round(Math.sin(dir * Math.PI / 4));
+        w = rnd.nextInt(3) - 1;
+        // Head back when near the edge of the red half.
+        if (t.getX() < 10.0) vx = 1;
+        if (t.getY() < 1.2) vy = 1;
+        if (t.getY() > 6.9) vy = -1;
+      }
+      redStick(vx, vy);
+      driver.setRightX(w * 0.8);
+      step();
+    }
+    driver.setRightX(0);
+    // Drive to the target by eye (real pose), slowing near each waypoint. Straight at it can
+    // catch on the hub's ramps, and a straight leg in x can push into the red trench wall
+    // or the tower. So route around the hub (x 11.3-12.5, y 3.4-4.6), the red trench wall
+    // (x 11.2-12.6, y 1.3-1.6) and the tower (x 15.4-15.5, y 3.7-4.9): out of the trench
+    // along x, then to a clear lane (y 2.5 or 5.6), along it to x = 14.54, then to the target.
+    Translation2d target = new Translation2d(14.54, 4.0345);
+    Translation2d p0 = swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation();
+    double laneY = p0.getY() < 4.0345 ? 2.5 : 5.6;
+    java.util.List<Translation2d> wps = new java.util.ArrayList<>();
+    if (p0.getY() < 1.3 && p0.getX() > 10.7 && p0.getX() < 13.1) wps.add(new Translation2d(13.4, p0.getY()));
+    wps.add(null); // (current x, lane)
+    wps.add(new Translation2d(14.54, laneY));
+    wps.add(target);
+    int phase = 0;
+    for (int i = 0; i < 1500; i++) {
+      Translation2d at = swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation();
+      Translation2d goal = wps.get(phase) == null ? new Translation2d(at.getX(), laneY) : wps.get(phase);
+      Translation2d d = goal.minus(at);
+      var v = swerve.getMapleSimDrive().orElseThrow().getDriveTrainSimulatedChassisSpeedsFieldRelative();
+      if (phase < wps.size() - 1 && d.getNorm() < 0.05) { phase++; continue; }
+      if (phase == wps.size() - 1 && d.getNorm() < 0.03 && Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) < 0.05) break;
+      double k = Math.min(1, d.getNorm() * 1.2) / Math.max(d.getNorm(), 1e-9);
+      redStick(Math.max(Math.abs(d.getX() * k), 0.12) * Math.signum(d.getX()) * (Math.abs(d.getX()) > 0.01 ? 1 : 0),
+               Math.max(Math.abs(d.getY() * k), 0.12) * Math.signum(d.getY()) * (Math.abs(d.getY()) > 0.01 ? 1 : 0));
+      step();
+    }
+    redStick(0, 0);
+    Translation2d homed = swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation();
+    assertTrue(homed.getDistance(target) < 0.1, String.format(
+        "seed %d: driving to the middle of the zone stopped at (%.2f, %.2f), %.2f m from the target (%.2f, %.2f), "
+            + "after starting from (%.2f, %.2f) with waypoint %d of %d next: stuck on something?",
+        seed, homed.getX(), homed.getY(), homed.getDistance(target), target.getX(), target.getY(),
+        p0.getX(), p0.getY(), phase + 1, wps.size()));
+    for (int i = 0; i < 25; i++) step();
+    driver.setRightTriggerAxis(1);
+    for (int i = 0; i < 150; i++) step();
+    driver.setRightTriggerAxis(0);
+    Pose2d est = drive.getPose(), truth = swerve.getSimulationDriveTrainPose().orElseThrow();
+    Translation2d hub = Constants.Field.RED_HUB;
+    double off = hub.minus(truth.getTranslation()).getAngle().minus(truth.getRotation()).getDegrees();
+    return new double[] {off, est.getTranslation().getDistance(truth.getTranslation()),
+        est.getRotation().minus(truth.getRotation()).getDegrees(), truth.getX(), truth.getY()};
+  }
+
+  /**
+   * Drive around the red half for a minute (bumping things), drive to the middle of the
+   * red zone by watching the real sim robot, and hold auto aim: the real robot points at
+   * the hub. Plain odometry ended 0.5 to 1 m off here (SwerveSubsystem.simFollowsRealPose).
+   */
+  @Test
+  void aimIsCenteredAfterDrivingAround() throws Exception {
+    setUp();
+    try {
+      for (long seed = 1; seed <= 4; seed++) {
+        double[] r = driveAroundThenAim(seed, 60);
+        System.out.printf("AROUND seed %d: real robot at (%.2f,%.2f) points %.2f deg off the hub; code pose off %.3f m, %.2f deg%n",
+            seed, r[3], r[4], r[0], r[1], r[2]);
+        org.junit.jupiter.api.Assertions.assertTrue(Math.hypot(r[3] - 14.54, r[4] - 4.0345) < 0.1,
+            String.format("seed %d: reached the middle of the zone (ended at %.2f, %.2f)", seed, r[3], r[4]));
+        org.junit.jupiter.api.Assertions.assertTrue(r[1] < 0.01, "code's position is on the sim robot");
+        org.junit.jupiter.api.Assertions.assertTrue(Math.abs(r[0]) < 1, "real robot points at the hub");
+      }
+    } finally {
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+      step();
+    }
+  }
+
+  /**
+   * Tap A: heading zeroed, position kept. Hold A: also moves to your alliance's origin
+   * corner (blue: next to the field's (0, 0); red: the diagonally opposite corner).
+   */
+  @Test
+  void holdingATeleportsIntoYourAllianceCorner() throws Exception {
+    setUp();
+    try {
+    for (AllianceStationID station : new AllianceStationID[] {AllianceStationID.Blue1, AllianceStationID.Red1}) {
+      DriverStationSim.setAllianceStationId(station);
+      boolean red = station == AllianceStationID.Red1;
+      driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0);
+      for (int i = 0; i < 25; i++) step();
+      drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
+      for (int i = 0; i < 10; i++) step();
+      driver.setAButton(true); step();
+      driver.setAButton(false); step();
+      for (int i = 0; i < 40; i++) step();
+      Pose2d tapped = drive.getPose();
+      org.junit.jupiter.api.Assertions.assertEquals(6, tapped.getX(), 0.05, "tap keeps the position");
+      org.junit.jupiter.api.Assertions.assertEquals(red ? 180 : 0, Math.abs(tapped.getRotation().getDegrees()), 0.5, "tap zeroes the heading");
+      org.junit.jupiter.api.Assertions.assertEquals(red ? 180 : 0,
+          Math.abs(swerve.getSimulationDriveTrainPose().orElseThrow().getRotation().getDegrees()), 0.5,
+          "sim: the robot itself turns to face away from the wall");
+      driver.setAButton(true);
+      for (int i = 0; i < (int) Math.ceil(Constants.RESET_POSE_HOLD_SECONDS / 0.02) + 3; i++) step();
+      driver.setAButton(false); step();
+      for (int i = 0; i < 25; i++) step(); // let the physics settle against the walls
+      Pose2d held = drive.getPose();
+      Pose2d real = swerve.getSimulationDriveTrainPose().orElseThrow();
+      System.out.println("HOLD A " + station + ": tap " + tapped + "  hold " + held + "  sim robot " + real);
+      // Tucked into your origin corner: blue (0, 0), red the diagonally opposite one.
+      double halfLength = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2, halfWidth = Constants.ROBOT_WIDTH_WITH_BUMPERS / 2;
+      double x = red ? Constants.Field.LENGTH - halfLength : halfLength;
+      double y = red ? Constants.Field.WIDTH - halfWidth : halfWidth;
+      org.junit.jupiter.api.Assertions.assertEquals(x, held.getX(), 0.05, "x in your corner");
+      org.junit.jupiter.api.Assertions.assertEquals(y, held.getY(), 0.05, "y in your corner");
+      org.junit.jupiter.api.Assertions.assertEquals(red ? 180 : 0, Math.abs(held.getRotation().getDegrees()), 0.5, "facing away from your wall");
+      org.junit.jupiter.api.Assertions.assertEquals(0, real.getTranslation().getDistance(held.getTranslation()), 0.02, "the sim robot teleported there");
+      // Driving afterwards: the code's position moves as far as the sim robot does.
+      Pose2d realBefore = swerve.getSimulationDriveTrainPose().orElseThrow();
+      driver.setLeftY(-0.5);
+      for (int i = 0; i < 25; i++) step();
+      driver.setLeftY(0);
+      for (int i = 0; i < 40; i++) step();
+      double realMoved = swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation().getDistance(realBefore.getTranslation());
+      double codeMoved = drive.getPose().getTranslation().getDistance(held.getTranslation());
+      System.out.printf("HOLD A then drive: sim robot moved %.3f m, code %.3f m%n", realMoved, codeMoved);
+      org.junit.jupiter.api.Assertions.assertTrue(realMoved > 0.5, "it drove");
+      org.junit.jupiter.api.Assertions.assertEquals(realMoved, codeMoved, 0.03, "code's position follows the sim robot from the corner");
+    }
+    } finally {
+      driver.setAButton(false); driver.setLeftY(0);
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+      step();
+    }
+  }
+
+  @Test
+  void changingAllianceInTheSimTeleportsToThatCorner() throws Exception {
+    setUp();
+    double half = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2;
+    try {
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+      for (int i = 0; i < 10; i++) step();
+      for (AllianceStationID station : new AllianceStationID[] {AllianceStationID.Red1, AllianceStationID.Blue2}) {
+        drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
+        for (int i = 0; i < 10; i++) step();
+        DriverStationSim.setAllianceStationId(station);
+        for (int i = 0; i < 25; i++) step();
+        boolean red = station == AllianceStationID.Red1;
+        Pose2d real = swerve.getSimulationDriveTrainPose().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(red ? Constants.Field.LENGTH - half : half, real.getX(), 0.05);
+        org.junit.jupiter.api.Assertions.assertEquals(red ? Constants.Field.WIDTH - half : half, real.getY(), 0.05);
+        org.junit.jupiter.api.Assertions.assertEquals(0, real.getTranslation().getDistance(drive.getPose().getTranslation()), 0.02);
+      }
+      // Another station on the same alliance leaves the robot where it is.
+      drive.resetOdometry(new Pose2d(6, 2, Rotation2d.kZero));
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue3);
+      for (int i = 0; i < 25; i++) step();
+      org.junit.jupiter.api.Assertions.assertEquals(6, drive.getPose().getX(), 0.05);
+    } finally {
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    }
+  }
+
+  @Test
+  void aFreshSimStartsInYourAllianceCorner() throws Exception {
+    setUp();
+    try {
+      for (AllianceStationID station : new AllianceStationID[] {AllianceStationID.Blue1, AllianceStationID.Red1}) {
+        drive.resetOdometry(new Pose2d(16, 4, Rotation2d.k180deg)); // where the sim spawns: the red tower
+        container.forgetAllianceForTest(); // as if the sim had just started
+        DriverStationSim.setAllianceStationId(station);
+        for (int i = 0; i < 25; i++) step();
+        boolean red = station == AllianceStationID.Red1;
+        double half = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2;
+        Pose2d real = swerve.getSimulationDriveTrainPose().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(red ? Constants.Field.LENGTH - half : half, real.getX(), 0.05, station + " x");
+        org.junit.jupiter.api.Assertions.assertEquals(red ? Constants.Field.WIDTH - half : half, real.getY(), 0.05, station + " y");
+        org.junit.jupiter.api.Assertions.assertEquals(red ? 180 : 0, Math.abs(real.getRotation().getDegrees()), 0.5);
+      }
+    } finally {
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    }
+  }
+
+  /**
+   * Real robot (its version of followAllianceChange, called directly): when the alliance
+   * first becomes known or changes while disabled, the heading is zeroed for that alliance
+   * like tapping A, and the position is kept. Never while enabled.
+   */
+  @Test
+  void realRobotZeroesTheHeadingWhenTheAllianceIsKnownWhileDisabled() throws Exception {
+    setUp();
+    try {
+      // {station, forget the alliance first (as if the robot code had just started)}
+      Object[][] cases = {{AllianceStationID.Blue1, true}, {AllianceStationID.Red1, false}, {AllianceStationID.Blue2, false}};
+      for (Object[] c : cases) {
+        AllianceStationID station = (AllianceStationID) c[0];
+        boolean red = station == AllianceStationID.Red1;
+        DriverStationSim.setEnabled(true);
+        driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+        for (int i = 0; i < 25; i++) step();
+        drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
+        for (int i = 0; i < 10; i++) step();
+        DriverStationSim.setEnabled(false);
+        step();
+        if ((boolean) c[1]) container.forgetAllianceForTest();
+        // No step between setting the alliance and the call: the sim's version (bound to
+        // the loop) would otherwise act on it first.
+        DriverStationSim.setAllianceStationId(station);
+        DriverStationSim.notifyNewData();
+        DriverStation.refreshData();
+        container.followAllianceChange(false);
+        Pose2d after = drive.getPose();
+        System.out.println("REAL ALLIANCE " + station + " while disabled: " + after);
+        assertEquals(red ? 180 : 0, Math.abs(after.getRotation().getDegrees()), 0.5, station + ": heading zeroed for the alliance");
+        assertEquals(6, after.getX(), 0.05, station + ": position kept (x)");
+        assertEquals(2, after.getY(), 0.05, station + ": position kept (y)");
+      }
+      // Enabled: a change only gets noted. The heading stays, then and after disabling.
+      DriverStationSim.setEnabled(true);
+      for (int i = 0; i < 5; i++) step();
+      drive.resetOdometry(new Pose2d(6, 2, Rotation2d.fromDegrees(30)));
+      for (int i = 0; i < 5; i++) step();
+      DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
+      DriverStationSim.notifyNewData();
+      DriverStation.refreshData();
+      container.followAllianceChange(false);
+      assertEquals(30, drive.getPose().getRotation().getDegrees(), 0.5, "enabled: heading not touched");
+      DriverStationSim.setEnabled(false);
+      step();
+      container.followAllianceChange(false);
+      assertEquals(30, drive.getPose().getRotation().getDegrees(), 0.5, "no zero later for a change made while enabled");
+    } finally {
+      DriverStationSim.setEnabled(true);
+      DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+      step();
+    }
+  }
+
+  /** Sim: disabling while a stick is held stops the robot, like the real robot's motors. */
+  @Test
+  void disablingWhileDrivingStopsTheSimRobot() throws Exception {
+    setUp();
+    try {
+      drive.resetOdometry(new Pose2d(8.27, 2.0, Rotation2d.kZero));
+      for (int i = 0; i < 10; i++) step();
+      driver.setLeftY(-0.8); driver.setRightX(0.6);
+      for (int i = 0; i < 40; i++) step();
+      var moving = swerve.getMapleSimDrive().orElseThrow().getDriveTrainSimulatedChassisSpeedsFieldRelative();
+      org.junit.jupiter.api.Assertions.assertTrue(Math.hypot(moving.vxMetersPerSecond, moving.vyMetersPerSecond) > 1, "driving");
+      DriverStationSim.setEnabled(false); // stick still held
+      for (int i = 0; i < 50; i++) step();
+      var v = swerve.getMapleSimDrive().orElseThrow().getDriveTrainSimulatedChassisSpeedsFieldRelative();
+      System.out.printf("DISABLE stop: %.3f m/s, %.1f deg/s%n", Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond), Math.toDegrees(v.omegaRadiansPerSecond));
+      org.junit.jupiter.api.Assertions.assertTrue(Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) < 0.05, "stopped driving");
+      org.junit.jupiter.api.Assertions.assertTrue(Math.abs(Math.toDegrees(v.omegaRadiansPerSecond)) < 3, "stopped turning");
+    } finally {
+      driver.setLeftY(0); driver.setRightX(0);
+      DriverStationSim.setEnabled(true);
+      for (int i = 0; i < 10; i++) step();
+    }
+  }
+
+  @Test
+  void zigzagTrace() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("ZIGZAG_TRACE") != null, "set ZIGZAG_TRACE=1 to run");
+    setUp();
+    aimZigzag(1.9, 1.0, 0.8, true);
+  }
+
+  @Test
+  void aimWhileZigzaggingAcrossTheZoneHasNoFalseAlarms() throws Exception {
+    setUp();
+    double total = 0;
+    try {
+      // 0 = the sim as is; 0.25 = like the real robot, motors ramp over 0.25 s.
+      for (double ramp : new double[] {0, 0.25}) {
+        drive.simRampSeconds = ramp;
+        // {x, leg seconds}. Aiming while driving sideways drifts the robot toward the hub, so
+        // lanes nearer the hub only get short legs.
+        for (double[] lane : new double[][] {{1.9, 0.35}, {1.9, 0.8}, {1.9, 1.1}, {2.4, 0.35}, {2.4, 0.8}}) {
+          for (double stick : new double[] {1.0, 0.6}) {
+            double x = lane[0], leg = lane[1];
+            if (ramp > 0 && leg > 1) continue; // drifts into the hub
+            {
+              double n = aimZigzag(x, stick, leg, false);
+              System.out.printf("ZIGZAG ramp=%.2f x=%.1f stick=%.1f leg=%.2f s  y %.1f..%.1f  room %.2f m  false alarms=%.0f%n",
+                  ramp, x, stick, leg, minY, maxY, clearance, n);
+              org.junit.jupiter.api.Assertions.assertTrue(clearance > 0, "lane stays clear of the hub and walls");
+              total += n;
+            }
+          }
+        }
+      }
+    } finally {
+      drive.simRampSeconds = 0;
+    }
+    org.junit.jupiter.api.Assertions.assertEquals(0, total, "no false alarms aiming while changing direction");
+  }
+
+  /** In Zone (blue): on once any part is in, stays on until 10 cm out; aiming matches it. */
+  @Test
+  void inZoneHoldsUntilTenCentimetersOut() throws Exception {
+    setUp();
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    driver.setLeftX(0); driver.setLeftY(0); driver.setRightTriggerAxis(0);
+    for (int i = 0; i < 10; i++) step();
+    // Find x0, where the robot is right at the line (depth 0) at this y.
+    double x0 = 4.4;
+    for (int k = 0; k < 6; k++) {
+      drive.resetOdometry(new Pose2d(x0, 1.0, Rotation2d.fromDegrees(90)));
+      step();
+      x0 += edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getNumber("Aim/Into Zone (m)", 0);
+    }
+    double[][] steps = {{-0.5, 0}, {0.05, 1}, {-0.05, 1}, {-0.08, 1}, {-0.13, 0}, {-0.05, 0}, {0.02, 1}};
+    for (double[] st : steps) {
+      drive.resetOdometry(new Pose2d(x0 - st[0], 1.0, Rotation2d.fromDegrees(90)));
+      step(); step();
+      boolean in = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/In Zone", false);
+      assertEquals(st[1] == 1, in, "depth " + st[0] + " m");
+    }
+    // Aiming agrees with the tile: in at -0.05 after being in, out at -0.05 after being out.
+    drive.resetOdometry(new Pose2d(x0 - 0.05, 1.0, Rotation2d.fromDegrees(90))); step(); step();
+    driver.setRightTriggerAxis(1); step(); step();
+    assertTrue(edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false), "aims when In Zone is on");
+    drive.resetOdometry(new Pose2d(x0 + 0.05, 1.0, Rotation2d.fromDegrees(90))); step(); step();
+    assertTrue(edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false), "keeps aiming 5 cm out");
+    driver.setRightTriggerAxis(0);
+    for (int i = 0; i < 10; i++) step();
+  }
+
   @Test
   void blockedSweep() throws Exception {
     org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("BLOCK_SWEEP") != null, "set BLOCK_SWEEP=1 to run");
@@ -731,6 +1379,189 @@ class AimTuningTest {
       }
       driver.setRightTriggerAxis(0); driver.setLeftX(0);
       System.out.printf("BWHICH %-14s false alarms %.0f%n", names[k], blockedCount() - b);
+    }
+  }
+
+  /**
+   * In Test mode (tuning only runs there), presses a Tuning button and steps until it
+   * finishes (or maxSeconds). Returns the status.
+   */
+  static String tune(edu.wpi.first.wpilibj2.command.Command button, double maxSeconds) {
+    DriverStationSim.setTest(true);
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+    for (int i = 0; i < 25; i++) step();
+    drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero)); // clear of the hub and walls
+    for (int i = 0; i < 10; i++) step();
+    CommandScheduler.getInstance().schedule(button);
+    for (int i = 0; i < maxSeconds / 0.02 && button.isScheduled(); i++) step();
+    return edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
+  }
+
+  @Test
+  void tuneButtonsStartLowAndTuneKpAndKd() throws Exception {
+    setUp();
+    try {
+      String aim = tune(container.tuneAutoAim, 120);
+      System.out.println("TUNE AIM " + aim);
+      assertTrue(aim.contains("done"), aim);
+      assertTrue(container.aimKp > GainSearch.START_KP, "aim KP raised: " + container.aimKp);
+      assertTrue(container.aimKd > 0, "aim KD tuned: " + container.aimKd);
+      String quick = tune(container.tuneQuickTurn, 120);
+      System.out.println("TUNE QUICK " + quick);
+      assertTrue(quick.contains("done"), quick);
+      assertTrue(container.quickTurnKp > GainSearch.START_KP, "quick KP raised: " + container.quickTurnKp);
+      assertTrue(container.quickTurnKd > 0, "quick KD tuned: " + container.quickTurnKd);
+    } finally {
+      container.aimKp = Constants.Aim.KP; container.aimKd = Constants.Aim.KD;
+      container.quickTurnKp = Constants.QUICK_TURN_KP; container.quickTurnKd = Constants.QUICK_TURN_KD;
+    }
+  }
+
+  @Test
+  void tuneAutoAimFacesAwayThenAimsAtTheHubOnTheDashboard() throws Exception {
+    setUp();
+    DriverStationSim.setTest(true); // tuning only runs in Test mode
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+    for (int i = 0; i < 25; i++) step();
+    drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
+    for (int i = 0; i < 10; i++) step();
+    CommandScheduler.getInstance().schedule(container.tuneAutoAim);
+    boolean aimingOnTarget = false, facedAway = false, aimingOffTarget = false;
+    for (int i = 0; i < 120 / 0.02 && container.tuneAutoAim.isScheduled(); i++) {
+      step();
+      boolean aiming = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false);
+      boolean onTarget = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/On Target", false);
+      double err = Math.abs(edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getNumber("Aim/Error (deg)", 0));
+      if (!aiming && err > 160) facedAway = true;
+      if (aiming && err > 90) aimingOffTarget = true;
+      if (aiming && onTarget) aimingOnTarget = true;
+    }
+    step(); step(); // the Aim tiles update at the start of each loop
+    String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
+    System.out.println("TUNE AIM AT HUB " + status);
+    try {
+      assertTrue(status.contains("done"), status);
+      assertTrue(facedAway, "turned to face away from the hub");
+      assertTrue(aimingOffTarget, "Aiming shown while turning back toward the hub");
+      assertTrue(aimingOnTarget, "On Target turned green while aiming");
+      assertFalse(edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", true), "not Aiming after");
+      assertTrue(Math.abs(errorDeg()) < 5, "ends facing the hub: " + errorDeg());
+    } finally {
+      container.aimKp = Constants.Aim.KP; container.aimKd = Constants.Aim.KD;
+    }
+  }
+
+  @Test
+  void movingAStickStopsTuningAndPutsTheGainsBack() throws Exception {
+    setUp();
+    tune(container.tuneAutoAim, 1.5); // part way in
+    assertTrue(container.tuneAutoAim.isScheduled(), "still tuning");
+    driver.setLeftY(0.5);
+    for (int i = 0; i < 3; i++) step();
+    driver.setLeftY(0);
+    String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
+    assertFalse(container.tuneAutoAim.isScheduled(), "stopped");
+    assertTrue(status.contains("stopped") && status.contains("stick"), status);
+    assertEquals(Constants.Aim.KP, container.aimKp, 1e-9);
+    assertEquals(Constants.Aim.KD, container.aimKd, 1e-9);
+    for (int i = 0; i < 25; i++) step();
+  }
+
+  @Test
+  void tunePressOutsideTestModeDoesNothing() throws Exception {
+    setUp();
+    DriverStationSim.setTest(false); // teleop
+    for (int i = 0; i < 10; i++) step();
+    drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
+    for (int i = 0; i < 25; i++) step();
+    for (var button : new edu.wpi.first.wpilibj2.command.Command[] {container.tuneAutoAim, container.tuneQuickTurn}) {
+      Pose2d before = drive.getPose();
+      CommandScheduler.getInstance().schedule(button);
+      double mostTurn = 0, mostSpeed = 0;
+      for (int i = 0; i < 100; i++) {
+        step();
+        var v = swerve.getRobotVelocity();
+        mostTurn = Math.max(mostTurn, Math.abs(Math.toDegrees(v.omegaRadiansPerSecond)));
+        mostSpeed = Math.max(mostSpeed, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond));
+      }
+      String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
+      assertFalse(button.isScheduled(), "not running");
+      assertTrue(status.contains("only works in Test mode"), status);
+      assertEquals(Constants.Aim.KP, container.aimKp, 1e-9);
+      assertEquals(Constants.QUICK_TURN_KP, container.quickTurnKp, 1e-9);
+      assertTrue(mostTurn < 2 && mostSpeed < 0.05, "didn't move: " + mostTurn + " deg/s, " + mostSpeed + " m/s");
+      assertEquals(0, drive.getPose().getRotation().minus(before.getRotation()).getDegrees(), 1.0, "same heading");
+      assertTrue(drive.getPose().getTranslation().getDistance(before.getTranslation()) < 0.02, "same place");
+      assertEquals(drive.getDefaultCommand(), drive.getCurrentCommand(), "sticks still drive");
+    }
+  }
+
+  @Test
+  void operatorStickStopsTuning() throws Exception {
+    setUp();
+    var operator = new XboxControllerSim(1);
+    try {
+      tune(container.tuneQuickTurn, 1.5); // part way in
+      assertTrue(container.tuneQuickTurn.isScheduled(), "still tuning");
+      operator.setRightX(0.5);
+      for (int i = 0; i < 3; i++) step();
+      String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
+      assertFalse(container.tuneQuickTurn.isScheduled(), "stopped");
+      assertTrue(status.contains("stopped") && status.contains("operator"), status);
+      assertEquals(Constants.QUICK_TURN_KP, container.quickTurnKp, 1e-9);
+      assertEquals(Constants.QUICK_TURN_KD, container.quickTurnKd, 1e-9);
+    } finally {
+      operator.setRightX(0);
+      for (int i = 0; i < 25; i++) step();
+    }
+  }
+
+  @Test
+  void slowModeCapsAutoAimAndQuickTurn() throws Exception {
+    setUp();
+    drive.setSlowSpeed();
+    try {
+      double limitDeg = Math.toDegrees(swerve.getMaximumChassisAngularVelocity());
+      assertTrue(limitDeg < Math.toDegrees(defaultAimMaxTurnRate) * 0.5, "slow mode lowers the turn limit: " + limitDeg);
+      // Quick turn: never asks for more than the slow-mode limit, still lands on the heading.
+      double mostQuick = 0;
+      driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
+      cancelQuickTurn();
+      drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(-80)));
+      for (int i = 0; i < 10; i++) step();
+      container.lastQuickTurnRate = 0; // forget an earlier test's quick turn
+      for (int i = 0; i < 150; i++) {
+        driver.setPOV(i == 0 ? 180 : -1);
+        step();
+        mostQuick = Math.max(mostQuick, Math.abs(Math.toDegrees(container.lastQuickTurnRate)));
+      }
+      System.out.printf("SLOW limit %.1f deg/s, quick turn asked at most %.1f, ended %.2f%n", limitDeg, mostQuick,
+          drive.getPose().getRotation().getDegrees());
+      assertTrue(mostQuick > limitDeg * 0.9, "quick turn uses the slow-mode limit: " + mostQuick);
+      assertTrue(mostQuick <= limitDeg + 1e-6, "quick turn capped: " + mostQuick);
+      assertEquals(0, drive.getPose().getRotation().getDegrees(), QUICK_LAND_DEGREES, "quick turn lands on 0");
+      // Auto aim from facing well away from the hub.
+      cancelQuickTurn();
+      drive.resetOdometry(new Pose2d(2.0, 0.8, Rotation2d.kZero));
+      for (int i = 0; i < 5; i++) step();
+      drive.resetOdometry(new Pose2d(2.0, 0.8, Rotation2d.fromDegrees(errorDeg() + 150)));
+      for (int i = 0; i < 10; i++) step();
+      double mostAim = 0;
+      container.lastAimTurnRate = 0; // forget an earlier test's aim
+      driver.setRightTriggerAxis(1);
+      for (int i = 0; i < 150; i++) {
+        step();
+        mostAim = Math.max(mostAim, Math.abs(Math.toDegrees(container.lastAimTurnRateForTest())));
+      }
+      System.out.printf("SLOW auto aim asked at most %.1f deg/s, error %.2f deg%n", mostAim, errorDeg());
+      assertTrue(mostAim > limitDeg * 0.9, "auto aim uses the slow-mode limit: " + mostAim);
+      assertTrue(mostAim <= limitDeg + 1e-6, "auto aim capped: " + mostAim);
+      assertTrue(Math.abs(errorDeg()) < 2, "auto aim settles on the hub: " + errorDeg());
+    } finally {
+      driver.setRightTriggerAxis(0);
+      drive.setFastSpeed();
     }
   }
 }

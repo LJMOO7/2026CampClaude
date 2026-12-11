@@ -18,11 +18,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 
-/**
- * The VM is configured to automatically run this class, and to call the functions corresponding to each mode, as
- * described in the TimedRobot documentation. If you change the name of this class or the package after creating this
- * project, you must also update the build.gradle file in the project.
- */
 public class Robot extends TimedRobot
 {
 
@@ -35,14 +30,14 @@ public class Robot extends TimedRobot
 
   // Alerts (Elastic "Alerts" tile, /SmartDashboard/Alerts).
   private final Alert lowBatteryAlert =
-      new Alert("Battery low (under 11.5 V): swap in a charged battery.", AlertType.kWarning);
+      new Alert("Battery Low: Under 11.5 V. Swap in a charged battery.", AlertType.kWarning);
   private final Alert brownoutAlert =
-      new Alert("Brownout: the battery dropped so low that motors were cut. Swap the battery.", AlertType.kError);
+      new Alert("Brownout: Voltage dropped so low that motors were cut. Swap the battery.", AlertType.kError);
   private final Alert canBusAlert =
-      new Alert("CAN bus errors or overloaded: check the CAN wiring and connectors.", AlertType.kWarning);
+      new Alert("CAN Bus Problem: Errors or overload. Check the CAN wiring and connectors.", AlertType.kWarning);
   // Voltage sags while driving hard, so only warn when it stays low for 3 s.
   private final Debouncer lowBatteryDebounce = new Debouncer(3.0);
-  // Brownout and CAN alerts stay up 10 s after the last problem, so they can be seen.
+  // Brownout and CAN alerts stay up 5 s after the last problem, so they can be seen.
   private double lastBrownoutTime = Double.NEGATIVE_INFINITY;
   private double lastCanProblemTime = Double.NEGATIVE_INFINITY;
   private int lastCanErrorCount = -1;
@@ -60,14 +55,9 @@ public class Robot extends TimedRobot
     return instance;
   }
 
-  /**
-   * This function is run when the robot is first started up and should be used for any initialization code.
-   */
   @Override
   public void robotInit()
   {
-    // Instantiate our RobotContainer.  This will perform all our button bindings, and put our
-    // autonomous chooser on the dashboard.
     m_robotContainer = new RobotContainer();
 
     // Create a timer to disable motor brake a few seconds after disable.  This will let the robot stop
@@ -80,20 +70,9 @@ public class Robot extends TimedRobot
     }
   }
 
-  /**
-   * This function is called every 20 ms, no matter the mode. Use this for items like diagnostics that you want ran
-   * during disabled, autonomous, teleoperated and test.
-   *
-   * <p>This runs after the mode specific periodic functions, but before LiveWindow and
-   * SmartDashboard integrated updating.
-   */
   @Override
   public void robotPeriodic()
   {
-    // Runs the Scheduler.  This is responsible for polling buttons, adding newly-scheduled
-    // commands, running already-scheduled commands, removing finished or interrupted commands,
-    // and running subsystem periodic() methods.  This must be called from the robot's periodic
-    // block in order for anything in the Command-based framework to work.
     CommandScheduler.getInstance().run();
     // Robot status: true (green) when enabled, false (red) when disabled.
     SmartDashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
@@ -111,7 +90,7 @@ public class Robot extends TimedRobot
     {
       lastBrownoutTime = now;
     }
-    brownoutAlert.set(now - lastBrownoutTime < 10);
+    brownoutAlert.set(now - lastBrownoutTime < 5);
     CANStatus can = RobotController.getCANStatus();
     int canErrors = can.busOffCount + can.transmitErrorCount + can.receiveErrorCount + can.txFullCount;
     if ((lastCanErrorCount >= 0 && canErrors > lastCanErrorCount) || can.percentBusUtilization > 0.9)
@@ -119,12 +98,9 @@ public class Robot extends TimedRobot
       lastCanProblemTime = now;
     }
     lastCanErrorCount = canErrors;
-    canBusAlert.set(now - lastCanProblemTime < 10);
+    canBusAlert.set(now - lastCanProblemTime < 5);
   }
 
-  /**
-   * This function is called once each time the robot enters Disabled mode.
-   */
   @Override
   public void disabledInit()
   {
@@ -144,25 +120,18 @@ public class Robot extends TimedRobot
     }
   }
 
-  /**
-   * This autonomous runs the autonomous command selected by your {@link RobotContainer} class.
-   */
   @Override
   public void autonomousInit()
   {
     m_robotContainer.setMotorBrake(true);
     m_autonomousCommand = m_robotContainer.getAutonomousCommand();
 
-    // schedule the autonomous command (example)
     if (m_autonomousCommand != null)
     {
-      m_autonomousCommand.schedule();
+      CommandScheduler.getInstance().schedule(m_autonomousCommand);
     }
   }
 
-  /**
-   * This function is called periodically during autonomous.
-   */
   @Override
   public void autonomousPeriodic()
   {
@@ -171,10 +140,8 @@ public class Robot extends TimedRobot
   @Override
   public void teleopInit()
   {
-    // This makes sure that the autonomous stops running when
-    // teleop starts running. If you want the autonomous to
-    // continue until interrupted by another command, remove
-    // this line or comment it out.
+    // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
+    m_robotContainer.setMotorBrake(true);
     if (m_autonomousCommand != null)
     {
       m_autonomousCommand.cancel();
@@ -184,9 +151,6 @@ public class Robot extends TimedRobot
     }
   }
 
-  /**
-   * This function is called periodically during operator control.
-   */
   @Override
   public void teleopPeriodic()
   {
@@ -195,29 +159,21 @@ public class Robot extends TimedRobot
   @Override
   public void testInit()
   {
-    // Cancels all running commands at the start of test mode.
+    // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
+    m_robotContainer.setMotorBrake(true);
     CommandScheduler.getInstance().cancelAll();
   }
 
-  /**
-   * This function is called periodically during test mode.
-   */
   @Override
   public void testPeriodic()
   {
   }
 
-  /**
-   * This function is called once when the robot is first started up.
-   */
   @Override
   public void simulationInit()
   {
   }
 
-  /**
-   * This function is called periodically whilst in simulation.
-   */
   @Override
   public void simulationPeriodic()
   {

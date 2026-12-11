@@ -11,6 +11,7 @@ import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,12 @@ class AgitateDoubleTapTest {
   static void setUp() {
     assertTrue(HAL.initialize(500, 0));
     SimHooks.pauseTiming();
+    // Paused, time would stay at however long HAL took to start (different every run), and
+    // the robot's timers would then fire a loop earlier or later from run to run. Start
+    // from exactly 0. (Each test class runs in its own JVM: build.gradle forkEvery = 1.)
+    SimHooks.restartTiming();
+    // Blue, the same as restoreDefaults leaves it after each test.
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setAutonomous(false);
     DriverStationSim.setTest(false);
@@ -31,6 +38,31 @@ class AgitateDoubleTapTest {
     container = new RobotContainer();
     driver = new XboxControllerSim(0);
     driver.setPOV(-1); // D-pad released (sim defaults to 0 = up, which toggles the operator off)
+    defaultAimMaxTurnRate = container.aimMaxTurnRate;
+  }
+
+  // Auto aim's max turn as the robot code starts with it (the robot's full turn speed).
+  static double defaultAimMaxTurnRate;
+
+  /**
+   * After each test: controls released, enabled, aim gains back to how the robot code
+   * starts, and Blue1, stepped so followAllianceChange sees the alliance now and a later
+   * test's resetOdometry isn't undone by a teleport to the corner, and for 0.5 s so the
+   * robot is at rest. All tests share one robot, so no test should depend on which ran
+   * before it.
+   */
+  @AfterEach
+  void restoreDefaults() {
+    for (XboxControllerSim pad : new XboxControllerSim[] {driver, new XboxControllerSim(1)}) {
+      pressEverything(pad, false);
+      pad.setPOV(-1);
+    }
+    container.aimKp = Constants.Aim.KP;
+    container.aimKd = Constants.Aim.KD;
+    container.aimMaxTurnRate = defaultAimMaxTurnRate;
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    step(25);
   }
 
   /** One robot loop: 20 ms of time, new joystick data, scheduler run. */
@@ -41,6 +73,25 @@ class AgitateDoubleTapTest {
       edu.wpi.first.wpilibj.DriverStation.refreshData();
       CommandScheduler.getInstance().run();
     }
+  }
+
+  @Test
+  void swerveLockComesBackAfterADisable() {
+    java.util.function.Supplier<String> mode = () -> SmartDashboard.getString("Drive/Lock Mode", "");
+    driver.setBButton(true); step(1); driver.setBButton(false); step(2);
+    assertEquals("Brake + Locked", mode.get(), "B locks");
+    DriverStationSim.setEnabled(false); step(3);
+    assertEquals("Brake + Locked", mode.get(), "still locked right after disabling");
+    container.setMotorBrake(false); step(1); // what Robot.disabledPeriodic does after 10 s
+    assertEquals("Coast", mode.get(), "released while coasting");
+    container.setMotorBrake(true); // Robot.teleopInit
+    DriverStationSim.setEnabled(true); step(3);
+    assertEquals("Brake + Locked", mode.get(), "locks again on enable");
+    driver.setBButton(true); step(1); driver.setBButton(false); step(2);
+    assertEquals("Brake", mode.get(), "B still unlocks");
+    DriverStationSim.setEnabled(false); step(3);
+    DriverStationSim.setEnabled(true); step(3);
+    assertEquals("Brake", mode.get(), "no relock when it wasn't locked");
   }
 
   static boolean agitating() { return SmartDashboard.getBoolean("TrapDoor/Agitating", false); }
@@ -69,8 +120,16 @@ class AgitateDoubleTapTest {
     System.out.println("after double tap: agitating=" + agitating() + " setpoint=" + setpoint());
     assertTrue(agitating(), "double tap should start agitating");
     double a = setpoint();
-    step(10);
-    System.out.println("200ms later: setpoint=" + setpoint());
+    // Agitating moves the door: within one swing (kAgitateSeconds, plus a few loops of
+    // margin) the setpoint changes from a. (It changes right about 200 ms after a, so
+    // checking exactly then would depend on loop timing.)
+    boolean moved = false;
+    for (int i = 0; i < Math.ceil(Constants.TrapDoor.kAgitateSeconds / 0.02) + 3; i++) {
+      step(1);
+      moved |= setpoint() != a;
+    }
+    System.out.println("a swing later: setpoint=" + setpoint() + " (was " + a + ")");
+    assertTrue(moved, "agitating changes the setpoint from " + a);
     assertTrue(agitating(), "keeps agitating after the trigger is released");
     tapLeftTrigger();
     step(2);
@@ -110,10 +169,10 @@ class AgitateDoubleTapTest {
         edu.wpi.first.math.geometry.Rotation2d.kZero)); // back bumper 5 cm inside the zone
     step(2);
     assertTrue(SmartDashboard.getBoolean("Aim/Aiming", false), "aims while part of the robot is in the zone");
-    drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(line + half + 0.10, 2,
-        edu.wpi.first.math.geometry.Rotation2d.kZero)); // whole robot 10 cm past the line (beyond the few-cm exit margin)
+    drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(line + half + 0.15, 2,
+        edu.wpi.first.math.geometry.Rotation2d.kZero)); // whole robot 15 cm past the line (beyond the 10 cm exit margin)
     step(2);
-    assertFalse(SmartDashboard.getBoolean("Aim/Aiming", false), "stops once the whole robot is past the line");
+    assertFalse(SmartDashboard.getBoolean("Aim/Aiming", false), "stops once the whole robot is more than 10 cm past the line");
 
     // Red: zone line is measured from the red wall.
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Red1);
@@ -123,13 +182,36 @@ class AgitateDoubleTapTest {
         edu.wpi.first.math.geometry.Rotation2d.kZero)); // front bumper 5 cm inside the red zone
     step(2);
     assertTrue(SmartDashboard.getBoolean("Aim/Aiming", false), "red: aims while part of the robot is in the zone");
-    drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(redLine - half - 0.10, 2,
-        edu.wpi.first.math.geometry.Rotation2d.kZero)); // whole robot 10 cm out of the red zone
+    drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(redLine - half - 0.15, 2,
+        edu.wpi.first.math.geometry.Rotation2d.kZero)); // whole robot 15 cm out of the red zone (beyond the 10 cm exit margin)
     step(2);
     assertFalse(SmartDashboard.getBoolean("Aim/Aiming", false), "red: stops once the whole robot is out");
     driver.setRightTriggerAxis(0);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     step(2);
+  }
+
+  /**
+   * Releasing left trigger while disabled still closes the trapdoor, so it doesn't swing back
+   * open when the robot is enabled again.
+   */
+  @Test
+  void releasingTheTriggerWhileDisabledClosesTheTrapdoor() {
+    try {
+      step(60); // past any double-tap window from other tests
+      driver.setLeftTriggerAxis(1); step(3);
+      assertEquals(Constants.TrapDoor.kOpenPosition, setpoint(), 1e-9, "held: open");
+      DriverStationSim.setEnabled(false); step(3);
+      driver.setLeftTriggerAxis(0); step(3);
+      assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "released while disabled: closed");
+      DriverStationSim.setEnabled(true); step(3);
+      assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "still closed after enabling");
+      assertFalse(SmartDashboard.getBoolean("TrapDoor/Open", true), "dashboard shows it closed");
+    } finally {
+      driver.setLeftTriggerAxis(0);
+      DriverStationSim.setEnabled(true);
+      step(2);
+    }
   }
 
   @Test
@@ -315,6 +397,7 @@ class AgitateDoubleTapTest {
   void disabledInputsDontChangeTheDashboard() {
     XboxControllerSim operator = new XboxControllerSim(1);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    step(1); // let the alliance change go through before setting the pose (followAllianceChange)
     // In the alliance zone, so a held right trigger would start auto aim if enabled.
     drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     step(5);
@@ -342,12 +425,53 @@ class AgitateDoubleTapTest {
     assertEquals(before, snapshot(), "enabling with nothing held changes nothing");
   }
 
+  @Test
+  void aimGainsCanBeTunedFromTheDashboard() {
+    step(2);
+    assertEquals(Constants.Aim.KP, SmartDashboard.getNumber("Tuning/Aim KP", -1), 1e-9, "KP published");
+    assertEquals(Constants.Aim.KD, SmartDashboard.getNumber("Tuning/Aim KD", -1), 1e-9, "KD published");
+    double fullTurn = SmartDashboard.getNumber("Tuning/Aim Max Turn (deg per s)", -1);
+    assertTrue(fullTurn > 100, "max aim turn published: " + fullTurn);
+
+    try {
+    // Like typing in Elastic and pressing submit.
+    SmartDashboard.putNumber("Tuning/Aim KP", 4); SmartDashboard.putNumber("Tuning/Aim KD", 0.3);
+    SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 120);
+    step(2);
+    assertEquals(4, container.aimKp, 1e-9, "KP used");
+    assertEquals(0.3, container.aimKd, 1e-9, "KD used");
+    assertEquals(120, Math.toDegrees(container.aimMaxTurnRate), 1e-6, "max aim turn used");
+
+    // Auto aim turns no faster than the max, however far off it is.
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    step(1); // let the alliance change go through before setting the pose (followAllianceChange)
+    drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 0.8, edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-90)));
+    driver.setRightTriggerAxis(1); step(2);
+    assertEquals(120, Math.abs(Math.toDegrees(container.driveWithHubAim.get().omegaRadiansPerSecond)), 1e-6, "aim turn capped");
+    driver.setRightTriggerAxis(0); step(2);
+
+    // Nonsense values are refused and the box shows the value in use again.
+    SmartDashboard.putNumber("Tuning/Aim KP", -3); SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 0);
+    step(2);
+    assertEquals(4, container.aimKp, 1e-9, "negative KP refused");
+    assertEquals(4, SmartDashboard.getNumber("Tuning/Aim KP", -1), 1e-9, "box shows KP in use");
+    assertEquals(120, Math.toDegrees(container.aimMaxTurnRate), 1e-6, "zero max turn refused");
+    } finally {
+      // Back to the defaults for the other tests.
+      driver.setRightTriggerAxis(0);
+      SmartDashboard.putNumber("Tuning/Aim KP", Constants.Aim.KP); SmartDashboard.putNumber("Tuning/Aim KD", Constants.Aim.KD);
+      SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", fullTurn);
+      step(2);
+    }
+  }
+
   static double headingDeg() { return drivebase().getPose().getRotation().getDegrees(); }
 
   @Test
   void resettingTheGyroAfterAQuickTurnDoesntTurnBack() {
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     driver.setPOV(-1);
+    step(1); // let the alliance change go through before setting the pose (followAllianceChange)
     drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(8, 4, edu.wpi.first.math.geometry.Rotation2d.kZero));
     step(10);
     // D-pad down: quick turn counterclockwise to 90, which it then holds.
@@ -360,6 +484,43 @@ class AgitateDoubleTapTest {
     step(100);
     System.out.println("2 s after resetting the gyro: heading " + headingDeg());
     assertEquals(0, headingDeg(), 3, "stays facing the same way: doesn't turn back");
+  }
+
+  /** Idle mode of every drive and steering SPARK MAX, as the SPARK MAX reports it. */
+  static java.util.List<com.revrobotics.spark.config.SparkBaseConfig.IdleMode> idleModes() {
+    var modes = new java.util.ArrayList<com.revrobotics.spark.config.SparkBaseConfig.IdleMode>();
+    for (var module : drivebase().getSwerveDrive().getModules()) {
+      for (Object motor : new Object[] {module.getDriveMotor().getMotor(), module.getAngleMotor().getMotor()}) {
+        modes.add(((com.revrobotics.spark.SparkMax) motor).configAccessor.getIdleMode());
+      }
+    }
+    return modes;
+  }
+
+  /** Brake and coast (Robot: coast 10 s after disabling) actually reach the SPARK MAXes. */
+  @Test
+  void brakeAndCoastReachTheSparkMaxes() {
+    var brake = com.revrobotics.spark.config.SparkBaseConfig.IdleMode.kBrake;
+    var coast = com.revrobotics.spark.config.SparkBaseConfig.IdleMode.kCoast;
+    try {
+      drivebase().setMotorBrake(false);
+      System.out.println("after coast: " + idleModes());
+      assertEquals(8, idleModes().size(), "4 drive and 4 steering motors");
+      assertTrue(idleModes().stream().allMatch(m -> m == coast), "all coast: " + idleModes());
+      assertEquals("Coast", edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Drive/Lock Mode", ""),
+          "Locked tile shows coast");
+      drivebase().setMotorBrake(true);
+      System.out.println("after brake: " + idleModes());
+      assertTrue(idleModes().stream().allMatch(m -> m == brake), "all brake: " + idleModes());
+      assertEquals("Brake", edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Drive/Lock Mode", ""),
+          "Locked tile shows brake");
+      drivebase().setXLocked(true);
+      assertEquals("Brake + Locked", edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Drive/Lock Mode", ""),
+          "Locked tile shows both");
+      drivebase().setXLocked(false);
+    } finally {
+      drivebase().setMotorBrake(true);
+    }
   }
 
   static boolean opEnabled() {
