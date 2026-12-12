@@ -4,23 +4,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.HAL;
+import edu.wpi.first.wpilibj.simulation.PWMSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import frc.robot.Constants;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class LEDSubsystemTest {
-  static final int LENGTH = 30;
+  static final int PORT = 3;
   static LEDSubsystem leds;
+  static PWMSim pwm;
 
   @BeforeAll
   static void setUp() {
     HAL.initialize(500, 0);
     SimHooks.pauseTiming();
     SimHooks.restartTiming();
-    leds = new LEDSubsystem(0, LENGTH);
+    leds = new LEDSubsystem(PORT);
+    pwm = new PWMSim(PORT);
   }
 
   @BeforeEach
@@ -42,9 +46,11 @@ class LEDSubsystemTest {
     SmartDashboard.getEntry("LEDs/Test Effect/selected").setString(option);
   }
 
-  static int[] rgb(int i) {
-    var b = leds.buffer();
-    return new int[] {b.getRed(i), b.getGreen(i), b.getBlue(i)};
+  /** The pattern the Blinkin's firmware picks for a pulse this wide (0.5 us timer ticks). */
+  static int blinkinDecodes(int pulseMicroseconds) {
+    int ticks = pulseMicroseconds * 2;
+    assertTrue(ticks >= 1990 && ticks <= 4000, "a pulse the Blinkin accepts: " + pulseMicroseconds + " us");
+    return Math.max(0, Math.min(99, (ticks - 2000) * 100 / 2000));
   }
 
   @Test
@@ -79,15 +85,38 @@ class LEDSubsystemTest {
   }
 
   @Test
-  void solidColorReachesTheBufferAtTheSetBrightness() {
-    pick("Solid green");
-    update();
-    int expected = (int) Math.round(255 * Constants.LEDs.BRIGHTNESS);
-    for (int i : new int[] {0, LENGTH / 2, LENGTH - 1}) {
-      int[] c = rgb(i);
-      assertEquals(0, c[0]);
-      assertEquals(expected, c[1], 2.0);
-      assertEquals(0, c[2]);
+  void patternTableMatchesRevsTable() {
+    // Values and pulse widths from REV's Blinkin LED pattern table.
+    assertEquals(-0.99, BlinkinPattern.RAINBOW.value(), 1e-9);
+    assertEquals(1005, BlinkinPattern.RAINBOW.pulseMicroseconds());
+    assertEquals(-0.35, BlinkinPattern.LARSON_SCANNER_RED.value(), 1e-9);
+    assertEquals(-0.11, BlinkinPattern.STROBE_RED.value(), 1e-9);
+    assertEquals(0.61, BlinkinPattern.RED.value(), 1e-9);
+    assertEquals(1805, BlinkinPattern.RED.pulseMicroseconds());
+    assertEquals(0.87, BlinkinPattern.BLUE.value(), 1e-9);
+    assertEquals(1935, BlinkinPattern.BLUE.pulseMicroseconds());
+    assertEquals(0.99, BlinkinPattern.BLACK.value(), 1e-9);
+    assertEquals(1995, BlinkinPattern.BLACK.pulseMicroseconds());
+    Set<Integer> seen = new HashSet<>();
+    for (BlinkinPattern p : BlinkinPattern.values()) {
+      assertTrue(seen.add(p.index), p + " has its own place in the table");
+      // The Blinkin picks this pattern, with 4 us to spare either way.
+      assertEquals(p.index, blinkinDecodes(p.pulseMicroseconds()), p.toString());
+      assertEquals(p.index, blinkinDecodes(p.pulseMicroseconds() - 4), p.toString());
+      assertEquals(p.index, blinkinDecodes(p.pulseMicroseconds() + 4), p.toString());
+    }
+  }
+
+  @Test
+  void everyStateSendsItsPatternsPulseOnThePwmPort() {
+    assertTrue(pwm.getInitialized(), "PWM port " + PORT + " is in use");
+    for (LEDState state : LEDState.values()) {
+      if (state.pattern == null) continue; // custom pattern and dashboard test: below
+      for (LEDState s : LEDState.values()) leds.clear(s);
+      leds.request(state);
+      update();
+      assertEquals(state.pattern, leds.sentPattern(), state.toString());
+      assertEquals(state.pattern.pulseMicroseconds(), pwm.getPulseMicrosecond(), state.toString());
     }
   }
 
@@ -97,75 +126,41 @@ class LEDSubsystemTest {
     pick("Solid blue");
     update();
     assertEquals(LEDState.DASHBOARD_TEST, leds.activeState());
-    int[] c = rgb(5);
-    assertTrue(c[2] > 100 && c[0] == 0 && c[1] == 0, "blue: " + java.util.Arrays.toString(c));
+    assertEquals(1935, pwm.getPulseMicrosecond(), "solid blue is 0.87 in REV's table: 1935 us");
     leds.request(LEDState.FAULT);
     update();
     assertEquals(LEDState.FAULT, leds.activeState());
+    assertEquals(BlinkinPattern.STROBE_RED.pulseMicroseconds(), pwm.getPulseMicrosecond());
     leds.clear(LEDState.FAULT);
     pick("Normal (robot state)");
     update();
     assertEquals(LEDState.TELEOP, leds.activeState(), "Normal ends the test");
+    assertEquals(BlinkinPattern.LIME.pulseMicroseconds(), pwm.getPulseMicrosecond());
   }
 
   @Test
-  void progressBarFillsAtTheSetBrightness() {
-    leds.request(LEDState.TUNING); // purple bar filling over 1.5 s
-    // Step until the bar is roughly half full (it restarts every 1.5 s of robot time).
-    for (int i = 0; i < 75; i++) {
-      update();
-      double phase = (edu.wpi.first.wpilibj.RobotController.getTime() / 1e6) % 1.5 / 1.5;
-      if (phase > 0.4 && phase < 0.6) break;
-    }
-    double phase = (edu.wpi.first.wpilibj.RobotController.getTime() / 1e6) % 1.5 / 1.5;
-    int lit = 0;
-    for (int i = 0; i < LENGTH; i++) if (rgb(i)[0] > 0) lit++;
-    assertEquals(phase * LENGTH, lit, 2.0, "lit LEDs match the bar's progress");
-    assertTrue(rgb(0)[0] > 0 && rgb(LENGTH - 1)[0] == 0, "fills from LED 0");
-    int expected = (int) Math.round(edu.wpi.first.wpilibj.util.Color.kPurple.red * 255 * Constants.LEDs.BRIGHTNESS);
-    assertEquals(expected, rgb(0)[0], 2.0, "dimmed once, not twice");
-  }
-
-  @Test
-  void offBlanksTheStripAndStopsTheOutput() {
-    leds.request(LEDState.FAULT); // even a fault stays dark
+  void offKeepsTheStripDarkEvenDuringAFault() {
+    leds.request(LEDState.FAULT);
     pick("Off");
-    for (int i = 0; i < 5; i++) update();
-    for (int i = 0; i < LENGTH; i++) assertEquals(0, rgb(i)[0] + rgb(i)[1] + rgb(i)[2], "LED " + i + " dark");
-    assertTrue(!leds.isOutputOn(), "output stopped");
+    update();
+    assertEquals(BlinkinPattern.BLACK.pulseMicroseconds(), pwm.getPulseMicrosecond(), "black, not the fault");
     assertEquals("OFF", SmartDashboard.getString("LEDs/State", ""));
     pick("Normal (robot state)");
     update();
-    assertTrue(leds.isOutputOn(), "output back on");
     assertEquals(LEDState.FAULT, leds.activeState());
-    assertTrue(rgb(0)[0] > 0 || rgb(1)[0] >= 0, "drawing again");
+    assertEquals(BlinkinPattern.STROBE_RED.pulseMicroseconds(), pwm.getPulseMicrosecond(), "showing again");
+    assertEquals("FAULT", SmartDashboard.getString("LEDs/State", ""));
   }
 
   @Test
-  void customRgbUsesTheTypedColor() {
-    SmartDashboard.putNumber("LEDs/Custom Red", 200);
-    SmartDashboard.putNumber("LEDs/Custom Green", 0);
-    SmartDashboard.putNumber("LEDs/Custom Blue", 100);
-    pick("Custom RGB (LEDs tab)");
+  void customPatternShowsUntilCleared() {
+    leds.set(LEDState.TELEOP, true);
+    leds.setCustomPattern(BlinkinPattern.RAINBOW);
     update();
-    assertEquals(LEDState.DASHBOARD_TEST, leds.activeState());
-    double k = Constants.LEDs.BRIGHTNESS;
-    assertEquals(200 * k, rgb(3)[0], 2.0);
-    assertEquals(0, rgb(3)[1]);
-    assertEquals(100 * k, rgb(3)[2], 2.0);
-    SmartDashboard.putNumber("LEDs/Custom Green", 300); // out of range: clamped to 255
+    assertEquals(LEDState.CUSTOM_PATTERN, leds.activeState());
+    assertEquals(1005, pwm.getPulseMicrosecond());
+    leds.clearCustomPattern();
     update();
-    assertEquals(255 * k, rgb(3)[1], 2.0);
-  }
-
-  @Test
-  void chaseLightsTheSameNumberOfLedsWhileWrapping() {
-    pick("Chase (white)");
-    for (int step = 0; step < 100; step++) { // 2 s at 30 LEDs/s: wraps past the end twice
-      update();
-      int lit = 0;
-      for (int i = 0; i < LENGTH; i++) if (rgb(i)[0] > 0) lit++;
-      assertEquals(Constants.LEDs.CHASE_LENGTH, lit, "lit LEDs at step " + step);
-    }
+    assertEquals(LEDState.TELEOP, leds.activeState());
   }
 }

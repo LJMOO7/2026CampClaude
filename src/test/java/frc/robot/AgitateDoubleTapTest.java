@@ -523,6 +523,20 @@ class AgitateDoubleTapTest {
     }
   }
 
+  /** The whole robot keeps a pulse the Blinkin accepts on the Blinkin's PWM port. */
+  @Test
+  void robotSendsTheBlinkinAPatternPulse() {
+    var pwm = new edu.wpi.first.wpilibj.simulation.PWMSim(Constants.LEDs.PWM_PORT);
+    step(3);
+    assertTrue(pwm.getInitialized(), "PWM port " + Constants.LEDs.PWM_PORT + " is set up");
+    int pulse = pwm.getPulseMicrosecond();
+    // The Blinkin reads 1000-2000 us pulses; each pattern is a 10 us band (middles 1005-1995).
+    assertTrue(pulse >= 1005 && pulse <= 1995 && (pulse - 1005) % 10 == 0, "a Blinkin pattern's pulse: " + pulse + " us");
+    assertTrue(SmartDashboard.getString("LEDs/Pattern", "").contains(pulse + " us"),
+        "LED Pattern shows what's sent: " + SmartDashboard.getString("LEDs/Pattern", ""));
+    assertEquals(container.leds.activeState().name(), SmartDashboard.getString("LEDs/State", ""));
+  }
+
   static boolean opEnabled() {
     try { var f = RobotContainer.class.getDeclaredField("operatorEnabled"); f.setAccessible(true); return f.getBoolean(container); }
     catch (ReflectiveOperationException e) { throw new RuntimeException(e); }

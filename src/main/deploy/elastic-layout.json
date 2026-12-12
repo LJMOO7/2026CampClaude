@@ -718,45 +718,17 @@
             }
           },
           {
-            "title": "Custom Red",
+            "title": "LED Pattern",
             "x": 0.0,
             "y": 128.0,
-            "width": 128.0,
+            "width": 384.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
-              "topic": "/SmartDashboard/LEDs/Custom Red",
+              "topic": "/SmartDashboard/LEDs/Pattern",
               "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": true
-            }
-          },
-          {
-            "title": "Custom Green",
-            "x": 128.0,
-            "y": 128.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/LEDs/Custom Green",
-              "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": true
-            }
-          },
-          {
-            "title": "Custom Blue",
-            "x": 256.0,
-            "y": 128.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/LEDs/Custom Blue",
-              "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": true
+              "data_type": "string",
+              "show_submit_button": false
             }
           },
           {
