@@ -67,19 +67,19 @@ public final class Constants {
     public static final double LOOKAHEAD_SECONDS = 0.05;
     // Tuned in the physics sim (AimTuningTest): settles 0.4 s after stopping, no swing past.
     // Turn rate (rad/s) per radian of aim error. Higher turns harder; too high swings past.
-    public static final double KP = 10.0;
+    public static final double KP = 8.3;
     // About how long (seconds) the robot takes to reach a new requested speed. Used to
     // predict stopping and starting.
     public static final double SPEED_CHANGE_SECONDS = 0.1;
     // Damping: slows the turn as it closes in on the target so it doesn't swing past.
     // Raise it if the robot swings past the hub; too high makes aiming sluggish. Uses the
     // gyro's turn rate (0.7 re-tuned in sim for that; it was 1.0 on the wheel encoders).
-    public static final double KD = 0.7;
+    public static final double KD = 0.6;
     // Near the target, turn at least this fast (deg/s) until it will stop within
     // SETTLE_DEGREES: slower turns are ignored by the swerve modules, which left aim up to
     // about 1 degree off. Same minimum as the quick turn (QUICK_TURN_MIN_DEGREES_PER_SECOND).
     public static final double MIN_TURN_DEG_PER_S = 15;
-    public static final double SETTLE_DEGREES = 0.3;
+    public static final double SETTLE_DEGREES = 1.7;
   }
 
   public static final double ROBOT_MASS = (148 - 20.3) * 0.453592; // 32lbs * kg per pound
@@ -92,7 +92,7 @@ public final class Constants {
   public static final double QUICK_TURN_DOUBLE_PRESS_SECONDS = 0.3;
   // D-pad down quick turn: turns until within QUICK_TURN_SETTLE_DEGREES of its target,
   // then holds still, and only corrects again if pushed more than QUICK_TURN_HOLD_DEGREES off.
-  public static final double QUICK_TURN_SETTLE_DEGREES = 0.05;
+  public static final double QUICK_TURN_SETTLE_DEGREES = 1;
   public static final double QUICK_TURN_HOLD_DEGREES = 0.5;
   // After the quick turn stops asking to turn, the robot keeps turning for about this many
   // seconds' worth of its current rate (motor lag). It stops asking this early, so it ends
@@ -108,9 +108,9 @@ public final class Constants {
   // swinging past, then holds within 0.5 deg.
   // DECEL is high enough that it doesn't limit anything; lower it if the real robot
   // swings past.
-  public static final double QUICK_TURN_KP = 20.0;
-  public static final double QUICK_TURN_KD = 2.0;
-  public static final double QUICK_TURN_DECEL = 1000.0; // rad/s^2
+  public static final double QUICK_TURN_KP = 5.56;
+  public static final double QUICK_TURN_KD = 0.45;
+  public static final double QUICK_TURN_DECEL = 900.0; // rad/s^2
   // Hold driver A (reset gyro) this long (seconds) to also move to your alliance's origin
   // corner.
   public static final double RESET_POSE_HOLD_SECONDS = 0.6;
