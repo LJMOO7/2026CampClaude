@@ -392,24 +392,25 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </ul>
 
   <h3 id="f-leds">LEDs</h3>
-  <p>An addressable LED strip shows the robot's state. <b>The strip isn't wired yet</b>: set <code>Constants.LEDs.PWM_PORT</code> (roboRIO PWM port of the data wire, now 0) and <code>LENGTH</code> (now 60) to the real strip first. Code: <code>subsystems/leds/</code>.</p>
+  <p>A REV Blinkin LED driver shows the robot's state. The LED strip plugs into the Blinkin; the roboRIO only tells the Blinkin which of its built-in patterns to show, over a PWM cable in roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1). The Blinkin can only show its own patterns (<code>BlinkinPattern</code>), not any color or effect. Code: <code>subsystems/leds/</code>.</p>
+  <p><b>The LEDs only follow the robot while it's enabled.</b> The roboRIO sends no PWM while the robot is disabled, so the Blinkin's status light blinks blue and the strip shows the Blinkin's own "no signal" pattern. That's normal. Once enabled, the status light turns solid blue.</p>
   <p>The highest-priority active state is shown; when it ends, the next one comes back.</p>
   <table>
     <tr><th>Priority</th><th>State</th><th>Looks like</th></tr>
-    <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Red, fast blink</td></tr>
+    <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Red strobe</td></tr>
     <tr><td>Test</td><td>LEDs tab test effect</td><td class="wrap">Whatever is picked</td></tr>
-    <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Yellow fast blink; orange slow blink</td></tr>
-    <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Green pulsing; solid yellow</td></tr>
-    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Purple filling bar; moving red segments with gaps; orange wave; orange breathing</td></tr>
-    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Solid red while disabled; solid green while enabled (autonomous, teleop or test)</td></tr>
+    <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Gold strobe; red heartbeat</td></tr>
+    <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Green pulses; solid yellow</td></tr>
+    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Solid violet; red light chase; fire; solid orange</td></tr>
+    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Disabled: the Blinkin's "no signal" pattern (not set by the code); solid green while enabled (autonomous, teleop or test)</td></tr>
     <tr><td>Default</td><td>Nothing else</td><td class="wrap">Solid orange</td></tr>
   </table>
   <ul>
-    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) picks any effect (solids, rainbow, wave, gradient, blink, breathe, progress, segments, chase). Tests beat everything except faults. <b>Normal (robot state)</b> ends the test. <b>Off</b> turns the strip dark and stops the LED output completely, even faults, until you pick something else. <b>Custom RGB</b> shows the color typed into <b>Custom Red</b>, <b>Custom Green</b> and <b>Custom Blue</b> (0-255, LEDs tab; it updates as you change them). <b>LED State</b> and <b>LED Priority</b> (LEDs tab) show what's on the strip.</li>
-    <li>In the sim: sim window, Hardware → Addressable LEDs shows the strip.</li>
-    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomColor(color)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
-    <li>New effect: a method in <code>LEDEffects</code>. New indication: a constant in <code>LEDState</code> (priority + effect), then request it where the condition is known.</li>
-    <li>Brightness is <code>Constants.LEDs.BRIGHTNESS</code> (now 50%); full white on a long strip draws a lot of current.</li>
+    <li><b>Status light still blinking while enabled:</b> the Blinkin isn't getting the signal. Check that the PWM cable is in the roboRIO PWM port set in <code>Constants.LEDs.PWM_PORT</code>, with the black (ground) wire toward the outside edge of the roboRIO and the plug the right way round in the Blinkin, and that the Blinkin is powered from the robot's battery like the roboRIO. <b>LED Pattern</b> (LEDs tab) shows what the code is sending.</li>
+    <li><b>While disabled:</b> to choose what shows (for example solid red), set the Blinkin's "no signal" pattern on the Blinkin itself with its buttons (setup mode in REV's Blinkin manual). Strip length, brightness and 5 V / 12 V strip type are also set on the Blinkin.</li>
+    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) picks any pattern in <code>BlinkinPattern</code> (solids, rainbow, fire, strobes, heartbeats and more). It only shows while enabled. Tests beat everything except faults. <b>Normal (robot state)</b> ends the test. <b>Off</b> keeps the strip dark, even during faults, until you pick something else. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's being sent.</li>
+    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(pattern)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
+    <li>New pattern: a constant in <code>BlinkinPattern</code>, from REV's LED pattern table. New indication: a constant in <code>LEDState</code> (priority + pattern), then request it where the condition is known.</li>
   </ul>
 </section>
 

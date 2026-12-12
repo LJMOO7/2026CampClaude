@@ -48,7 +48,7 @@ public class RobotContainer {
       "swerve/neo"));
 
   private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
-  // Addressable LED strip (Constants.LEDs). Package-private for tests.
+  // REV Blinkin LED driver (Constants.LEDs). Package-private for tests.
   final LEDSubsystem leds = new LEDSubsystem();
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0); // same 11.5 V / 3 s as the alert
   // The Pigeon reads disconnected for a moment at boot: only a gyro that was connected and
