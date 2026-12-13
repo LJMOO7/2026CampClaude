@@ -66,11 +66,11 @@ public class OpenTrapDoor extends SubsystemBase {
 
   // Alerts (Elastic "Alerts" tile).
   private final Alert m_faultAlert =
-      new Alert("Trap Door Fault: Check the SPARK MAX lights, CAN wire and power.", AlertType.kError);
+      new Alert("Trap Door Fault: The SPARK MAX reports a fault.", AlertType.kError);
   private final Alert m_hotAlert =
-      new Alert("Trap Door Hot: Motor is over 70 °C. Give it a rest.", AlertType.kWarning);
+      new Alert("Trap Door Hot: Motor is over 70 °C.", AlertType.kWarning);
   private final Alert m_stallAlert =
-      new Alert("Trap Door Stalled: Something may be jamming the door.", AlertType.kWarning);
+      new Alert("Trap Door Stalled: The door may be jammed.", AlertType.kWarning);
   // Stalled = drawing over 35 A for half a second (the current limit is 50 A). The alert
   // stays up 5 s after the stall ends, so it can be read.
   private final Debouncer m_stallDebounce = new Debouncer(0.5);
@@ -115,6 +115,20 @@ public class OpenTrapDoor extends SubsystemBase {
     // System.out.println(setPoint);
     m_controller.setSetpoint(setPoint, ControlType.kPosition);
     // m_controller2.setReference(setPoint, ControlType.kPosition);
+  }
+
+  /**
+   * Opens part way: 0 = closed, 1 = fully open (kOpenPosition). Skips tiny changes (under
+   * kTriggerSetpointStep) so a trigger held still doesn't resend the same setpoint.
+   */
+  public void openFraction(double fraction) {
+    fraction = Math.max(0, Math.min(1, fraction));
+    double setPoint = Constants.TrapDoor.kClosedPosition
+        + (Constants.TrapDoor.kOpenPosition - Constants.TrapDoor.kClosedPosition) * fraction;
+    if (Math.abs(setPoint - m_setpoint) > Constants.TrapDoor.kTriggerSetpointStep
+        || (fraction == 1 && m_setpoint != Constants.TrapDoor.kOpenPosition)) {
+      reachSetpoint(setPoint);
+    }
   }
 
   public Command TrapDoor(double setPoint) {

@@ -362,7 +362,7 @@ public class Vision
     Cameras(String name, Rotation3d robotToCamRotation, Translation3d robotToCamTranslation,
             Matrix<N3, N1> singleTagStdDevs, Matrix<N3, N1> multiTagStdDevsMatrix)
     {
-      latencyAlert = new Alert("Camera Lag: '" + name + "' has high latency.", AlertType.kWarning);
+      latencyAlert = new Alert("Camera Lag: '" + name + "' is lagging.", AlertType.kWarning);
 
       camera = new PhotonCamera(name);
 

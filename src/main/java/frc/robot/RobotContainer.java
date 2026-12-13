@@ -263,6 +263,11 @@ public class RobotContainer {
     gyroTurnRate = sim.isPresent()
         ? sim.get().getGyroSimulation().getMeasuredAngularVelocity().in(RadiansPerSecond)
         : swerve.getGyro().getYawAngularVelocity().in(RadiansPerSecond);
+    if (drivebase.poseOnlyStopsWheels()) {
+      // Pose-only driving on the real robot: the robot (and its gyro) stays still while the
+      // position turns, so measure the position's turn, or every turn would look blocked.
+      gyroTurnRate = drivebase.getPoseOnlyTurnRate();
+    }
   }
 
   // Quick turn (D-pad down): turning toward quickTurnTarget, in radians counted
@@ -425,7 +430,7 @@ public class RobotContainer {
   // alert stays up 5 s, so it can be read.
   private int blockedCount = 0;
   private final Alert turnBlockedAlert =
-      new Alert("Turn Stopped: Something blocked the robot from turning.", AlertType.kWarning);
+      new Alert("Turn Stopped: Something blocked the turn.", AlertType.kWarning);
   private double lastBlockedTime = Double.NEGATIVE_INFINITY;
 
   // When D-pad down was pressed with no turn decided yet (NaN = none). One press turns
@@ -502,8 +507,11 @@ public class RobotContainer {
   }
 
   // Sim only: shown while fake vision readings (driver X) are in.
+  private final Alert poseOnlyAlert = new Alert(
+      "Pose-Only Driving: Sticks move only the position.",
+      AlertType.kWarning);
   private final Alert fakeVisionAlert = new Alert(
-      "Fake Vision (Sim): Fake readings are moving the robot's position. Hold X to remove them.",
+      "Fake Vision (Sim): Fake readings are active.",
       AlertType.kWarning);
 
   /** Runs {@code reset} (something that redefines the heading), then headingWasReset. */
@@ -1112,7 +1120,7 @@ public class RobotContainer {
       CommandScheduler.getInstance().schedule(agitate);
       lastTrapdoorPress = Double.NEGATIVE_INFINITY;
     } else {
-      OpenTrapDoor.reachSetpoint(Constants.TrapDoor.kOpenPosition);
+      OpenTrapDoor.openFraction(trapdoorTriggerFraction());
       // Only a driver press can be the first half of a double-tap.
       lastTrapdoorPress = allowDoubleTap ? now : Double.NEGATIVE_INFINITY;
     }
@@ -1130,6 +1138,20 @@ public class RobotContainer {
         Commands.sequence(
             Commands.runOnce(action),
             Commands.waitSeconds(Constants.TOP_SPEED_REPEAT_SECONDS)).repeatedly());
+  }
+
+  /**
+   * How far open the left trigger asks the trapdoor to be, 0 to 1: the driver's or the
+   * enabled operator's, whichever is pressed further. Just past the deadband is 0 (barely
+   * open), fully pressed is 1.
+   */
+  double trapdoorTriggerFraction() {
+    double axis = driverXbox.getLeftTriggerAxis();
+    if (operatorEnabled) {
+      axis = Math.max(axis, opXbox.getLeftTriggerAxis());
+    }
+    double deadband = Constants.TrapDoor.kTriggerDeadband;
+    return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
   }
 
   // When left trigger was last pressed, for spotting a double-tap (agitate).
@@ -1260,19 +1282,30 @@ public class RobotContainer {
           () -> drivebase.adjustTopSpeed(Constants.TOP_SPEED_STEP_FEET)));
 
       // Left trigger (driver, or operator when enabled) runs the trapdoor:
-      //  - Press and hold: open while held, close on release.
+      //  - Press and hold: open as far as the trigger is pressed (half pressed = half
+      //    open, fully pressed = fully open), following the trigger; close on release.
+      //    If both are held, the one pressed further wins.
       //  - Driver only: double-tap (two presses within kDoubleTapSeconds) agitates,
       //    shaking the trapdoor a little toward closed and back to knock a stuck item out.
       //    It keeps going after the trigger is released.
       //  - Press while agitating (driver or operator): stop. The trapdoor stays open while
       //    that press is held and closes on release.
       // Turning the operator off while they hold it counts as a release.
-      Trigger driverTrapdoor = driverXbox.leftTrigger();
-      Trigger operatorTrapdoor = opXbox.leftTrigger().and(() -> operatorEnabled);
+      Trigger driverTrapdoor = driverXbox.leftTrigger(Constants.TrapDoor.kTriggerDeadband);
+      Trigger operatorTrapdoor = opXbox.leftTrigger(Constants.TrapDoor.kTriggerDeadband)
+          .and(() -> operatorEnabled);
       Trigger trapdoorHeld = driverTrapdoor.or(operatorTrapdoor);
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
       driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, true)));
       operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, false)));
+      // While held (and not agitating), follow the trigger. Every loop, after the
+      // press/release bindings above. Not while disabled: the door can't move then, and
+      // a setpoint changed while disabled would make it jump on enable.
+      CommandScheduler.getInstance().getDefaultButtonLoop().bind(() -> {
+        if (trapdoorHeld.getAsBoolean() && !agitate.isScheduled() && DriverStation.isEnabled()) {
+          OpenTrapDoor.openFraction(trapdoorTriggerFraction());
+        }
+      });
       // Runs while disabled too: a release while disabled must still close it, or the
       // trapdoor would stay told to be open and swing open when the robot is enabled.
       trapdoorHeld.onFalse(Commands.runOnce(() -> {
@@ -1303,7 +1336,16 @@ public class RobotContainer {
       driverXbox.a().debounce(Constants.RESET_POSE_HOLD_SECONDS).onTrue(resettingHeading(
           () -> drivebase.resetOdometry(originCornerPose())));
       driverXbox.start().whileTrue(Commands.none());
-      driverXbox.back().whileTrue(Commands.none());
+      // Back (- on a Switch controller): toggle pose-only driving, to fix the robot's
+      // position by hand when it's lost (no AprilTags to correct it). The wheels stay
+      // stopped and the sticks slide and turn only the position on the field: line the
+      // robot on the Field tile up with where it really is, then press Back again to drive
+      // normally from there. In the sim it drives normally (there's no real robot to line
+      // up with). No keyboard key.
+      driverXbox.back().onTrue(Commands.runOnce(() -> {
+        drivebase.setPoseOnly(!drivebase.isPoseOnly());
+        poseOnlyAlert.set(drivebase.isPoseOnly());
+      }));
       // Toggle the whole operator controller on/off (driving and trapdoor).
       driverXbox.povUp().onTrue(Commands.runOnce(() -> {
         operatorEnabled = !operatorEnabled;

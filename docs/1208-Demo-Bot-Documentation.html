@@ -212,7 +212,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
         <button type="button" data-role="driver" aria-pressed="true">Driver <span>port 0</span></button>
         <button type="button" data-role="operator" aria-pressed="false" id="operator">Operator <span>port 1</span></button>
       </div>
-      <p class="fig-note" data-for="driver">LB, RB and Back aren’t used.</p>
+      <p class="fig-note" data-for="driver">LB and RB aren’t used.</p>
       <p class="fig-note" data-for="operator" hidden>Works only while the driver has it on (D-pad up), and the sticks only while the driver’s sticks are centered.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1000 462" role="img" aria-label="Game controller with each control labeled">
@@ -252,7 +252,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Field-relative.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Turn speed scales with top speed. Cancels a quick turn. Ignored while auto aim is turning.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Auto aim</td><td class="wrap">Faces your hub while any part of the robot is in your alliance zone. See <a href="#f-aim">Auto aim</a>.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Closes on release, even a release while disabled.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as you press it: half pressed is half open, fully pressed is fully open, and it follows the trigger. Closes on release, even a release while disabled.</td></tr>
       <tr><td>Left trigger (double-tap)</td><td>Agitate</td><td class="wrap">Two presses within 0.25 s. Keeps going after release; press LT again to stop. See <a href="#f-door">Trap door</a>.</td></tr>
       <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. Disabling cancels it. See <a href="#f-quick">Quick turn</a>.</td></tr>
       <tr><td>D-pad left / right</td><td>Top speed down / up</td><td class="wrap">Steps 1 ft/s. Hold to repeat (after 0.4 s, every 0.1 s).</td></tr>
@@ -262,14 +262,15 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>A</td><td>Reset gyro</td><td class="wrap">Face away from your alliance wall first. In the sim the robot turns in place to face away from your wall by itself. Cancels a held quick turn. On the real robot this also happens by itself while disabled when the Driver Station first says the alliance or it changes; A zeroes it again any time. Hold 0.6 s to also move to your alliance’s origin corner: (0, 0) on blue, the diagonally opposite corner on red. In the sim the robot teleports there. On the real robot, put it in that corner first. (A is the bottom button, labelled B on a Switch controller.)</td></tr>
       <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub (+ on a Switch controller). The robot moves to your alliance’s origin corner (not this spot) by itself when the sim starts and when you change alliance (Alliance Station in the Sim Controller Bridge).</td></tr>
       <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading. A warning alert shows while fake readings are in.</td></tr>
-      <tr><td>LB, RB, Back</td><td>Not used</td><td class="wrap"></td></tr>
+      <tr><td>Back</td><td>Fix position by hand</td><td class="wrap">Press to turn on or off (− on a Switch controller). For when the robot’s position is lost and there are no AprilTags to correct it. While on, the wheels stay stopped and the sticks slide and turn only the robot’s position on the field. Line the robot on the <b>Field</b> tile up with where it really is (Y slow mode helps for small moves), then press Back again to drive normally from there. A <b>Pose-Only Driving</b> alert shows while it’s on. The robot must be enabled. Nothing blocks it: it goes through the hub, walls and other field elements. In the sim the robot drives with the normal physics (wheels, acceleration, momentum) and only stops colliding, until you press Back again.</td></tr>
+      <tr><td>LB, RB</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
     <h4>Operator (port 1)</h4>
     <table>
       <tr><th>Input</th><th>Action</th><th>Details</th></tr>
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Same as the driver’s.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Same as the driver’s.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as pressed, like the driver’s. If both press, the one pressed further wins. No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Agitate</td><td class="wrap">Stops on release. The door closes unless a left trigger is held.</td></tr>
       <tr><td>Everything else</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
@@ -378,6 +379,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <h3 id="f-door">Trap door</h3>
   <ul>
     <li>Open is about −60°; closed is 0°.</li>
+    <li>The left trigger opens the door as far as it’s pressed: just past 10% (<code>kTriggerDeadband</code>) is barely open, fully pressed is fully open, and the door follows the trigger while held. Under 10% counts as released, so a resting trigger never opens it. A new position is sent only when it moves more than about 0.7° (<code>kTriggerSetpointStep</code>). The trigger does nothing while the robot is disabled. On the keyboard (F) it’s all or nothing.</li>
     <li>Agitate swings between open (−0.167 rotations, about −60°) and −0.04 rotations (about −14°), a 46° swing, spending 0.25 s at each end, to knock a stuck piece out.</li>
     <li>Driver double-tap starts agitating and it keeps going until a left trigger is pressed again. The door then stays open while that trigger is held.</li>
     <li>The operator agitates only while holding the right trigger.</li>
@@ -392,7 +394,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </ul>
 
   <h3 id="f-leds">LEDs</h3>
-  <p>A <b>REV Blinkin</b> LED controller drives the strip and shows the robot's state. The Blinkin is on roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 0) and picks its pattern from the pulse width. The code sends each pattern's exact pulse width from the REV Blinkin manual (REV-11-1105-UM, section 5): 1005 &micro;s for pattern 1 up to 1995 &micro;s for pattern 100, in 10 &micro;s steps (<code>BlinkinPattern</code>). It doesn't use WPILib's <code>Spark</code> class, whose current pulse range (999&ndash;2003 &micro;s with a deadband around 1500) lands up to two patterns off the manual's table. The strip type and length are set on the Blinkin itself, not in code. Code: <code>subsystems/leds/</code>.</p>
+  <p>A <b>REV Blinkin</b> LED controller drives the strip and shows the robot's state. The Blinkin is on roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1) and picks its pattern from the pulse width. The code sends each pattern's exact pulse width from the REV Blinkin manual (REV-11-1105-UM, section 5): 1005 &micro;s for pattern 1 up to 1995 &micro;s for pattern 100, in 10 &micro;s steps (<code>BlinkinPattern</code>). It doesn't use WPILib's <code>Spark</code> class, whose current pulse range (999&ndash;2003 &micro;s with a deadband around 1500) lands up to two patterns off the manual's table. The strip type and length are set on the Blinkin itself, not in code. Code: <code>subsystems/leds/</code>.</p>
   <p>The highest-priority active state is shown; when it ends, the next one comes back.</p>
   <table>
     <tr><th>Priority</th><th>State</th><th>Blinkin pattern</th></tr>
@@ -497,7 +499,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="cards">
     <div class="card"><h3>Sim Controller Bridge</h3>
       <p>Feeds Xbox, PlayStation and Switch controllers and the keyboard into the sim, and replaces the Driver Station. A Mac menu bar app (<code>tools/sim-controller-bridge/</code>) and a Windows tray app (<code>tools/sim-controller-bridge-windows/</code>) with the same features and settings file.</p>
-      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Choose who drives: controller, keyboard, or one only.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code> and <code>SDL2.dll</code> together.</li></ul></div>
+      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Pick who drives by dragging: each input (the keyboard and every connected controller) is a row you drag onto <b>Joystick 0 (driver)</b>, <b>Joystick 1 (operator)</b> or <b>Unassigned</b>. Dropping onto a taken joystick swaps the two. On a Mac it’s the <b>Inputs</b> submenu (hover it in the menu bar menu); on Windows, the <b>Joysticks</b> window.</li><li>Empty joysticks fill by themselves whenever inputs change (and at startup): joystick 0 (driver) first, with a connected input that’s turned on, controllers before the keyboard. If nothing is spare, the operator’s input moves to the driver. A controller that comes back after being replaced waits in <b>Unassigned</b> unless a joystick is free.</li><li><b>Controller Priority</b> (in the menu, on by default; <code>controllerPriority</code> in the settings): when a controller that’s turned on connects while the keyboard is driving, the controller takes joystick 0 once no driving key has been pressed for 2 seconds. The keyboard moves to joystick 1 if it’s free, or else to <b>Unassigned</b>. Dragging anything, or turning that controller off, cancels the wait. With it off, the controller becomes the operator.</li><li>Each input can be turned off (its checkbox, or a click on its row on a Mac). An input that’s off sends nothing and is never moved by itself, so turn a controller off before dragging it to <b>Unassigned</b> if you want it to stay there.</li><li>Controllers show their battery (like <i>85%</i> or <i>charging</i>) when the system reports it.</li><li>Saved in the settings file as <code>joystickSlots</code> and <code>disabledInputs</code>. By default the first controller drives and the keyboard is the operator.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code> and <code>SDL2.dll</code> together.</li></ul></div>
     <div class="card"><h3>Window layouts</h3>
       <p>In the bridge menu under <b>Window Layout</b>.</p>
       <ul><li><b>Choose Windows…</b> picks which windows to save; the check order is the order they come to the front.</li><li><b>Snap Windows to Layout</b> puts them back.</li><li><b>New</b>, <b>Rename</b> and <b>Delete Layout</b> manage named layouts.</li></ul></div>
@@ -602,8 +604,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   // the line's elbow (via) and end points (to), and what it does per role.
   var PAD = [
     { id: "lt", t: ["lt"], side: "left", y: 110, to: [[366, 116]], k: "Left trigger",
-      driver: { a: "Trap door", d: "Hold to open; it closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
-      operator: { a: "Open trap door", d: "Hold to open. No double-tap for the operator. Pressing it while agitating stops agitating." } },
+      driver: { a: "Trap door", d: "Hold to open, as far as you press it (half pressed = half open). It closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
+      operator: { a: "Open trap door", d: "Hold to open, as far as you press it. No double-tap for the operator. Pressing it while agitating stops agitating." } },
     { id: "ls", t: ["ls"], side: "left", y: 200, to: [[395, 231]], k: "Left stick",
       driver: { a: "Drive", d: "Field-relative: push away from you and the robot drives away from you, whichever way it faces. Flips on red alliance." },
       operator: { a: "Drive", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
@@ -613,7 +615,9 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       driver: { a: "Speed − / +", d: "Lowers or raises the top speed by 1 ft/s. Hold to repeat: after 0.4 s, then every 0.1 s." } },
     { id: "ddown", t: ["ddown"], side: "left", y: 384, to: [[445, 323]], k: "D-pad down",
       driver: { a: "Quick turn 90°", d: "One press turns counterclockwise, after a 0.3 s wait. Two quick presses turn clockwise. Moving the right stick or disabling cancels it." } },
-    { id: "start", t: ["start"], side: "top", x: 534, y: 46, to: [[534, 231]], k: "Start",
+    { id: "back", t: ["back"], side: "top", x: 410, y: 46, to: [[466, 231]], k: "Back",
+      driver: { a: "Fix position", d: "Press to turn on or off. When the robot’s position is lost: the wheels stay stopped and the sticks move only its position on the Field tile. Line it up with where the robot really is, then press Back again." } },
+    { id: "start", t: ["start"], side: "top", x: 590, y: 46, to: [[534, 231]], k: "Start",
       driver: { a: "Reset position", sim: true, d: "Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub." } },
     { id: "rt", t: ["rt"], side: "right", y: 100, to: [[634, 116]], k: "Right trigger",
       driver: { a: "Auto aim", d: "Hold to face your hub while any part of the robot is in your alliance zone. The right stick is ignored while it turns." },

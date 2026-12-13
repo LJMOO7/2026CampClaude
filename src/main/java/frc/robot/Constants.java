@@ -181,6 +181,14 @@ public final class Constants {
     public static final double kAgitateSeconds = 0.25;
     // Two left trigger presses this close together (seconds) count as a double-tap.
     public static final double kDoubleTapSeconds = 0.25;
+    // Left trigger opens the trapdoor as far as it's pressed: pressed past
+    // kTriggerDeadband counts as pressed (barely open), fully pressed = kOpenPosition.
+    // Below kTriggerDeadband counts as released (closed), so a resting trigger that
+    // reads a little above 0 doesn't open it.
+    public static final double kTriggerDeadband = 0.1;
+    // A new trigger position is sent to the motor only once the setpoint would move
+    // more than this (rotations, about 0.7 degrees), so trigger noise doesn't flood CAN.
+    public static final double kTriggerSetpointStep = 0.002;
     }
 
   /**
@@ -191,7 +199,7 @@ public final class Constants {
   public static final class LEDs {
     // CHANGE ME if needed: the PWM port the Blinkin's PWM cable is plugged into (0-9 on the
     // roboRIO). Nothing else in this code uses PWM.
-    public static final int PWM_PORT = 0;
+    public static final int PWM_PORT = 1;
     // Shown when nothing else asks for the LEDs.
     public static final frc.robot.subsystems.leds.BlinkinPattern DEFAULT_PATTERN =
         frc.robot.subsystems.leds.BlinkinPattern.ORANGE;

@@ -538,4 +538,71 @@ class AgitateDoubleTapTest {
       throw new RuntimeException(e);
     }
   }
+
+  /** Fraction of the way from closed to open the trapdoor is told to be. */
+  static double openFraction() {
+    return (setpoint() - Constants.TrapDoor.kClosedPosition)
+        / (Constants.TrapDoor.kOpenPosition - Constants.TrapDoor.kClosedPosition);
+  }
+
+  /** Trigger at axis a: expected fraction open (deadband mapped to 0, full press to 1). */
+  static double expected(double a) {
+    double d = Constants.TrapDoor.kTriggerDeadband;
+    return Math.max(0, (a - d) / (1 - d));
+  }
+
+  @Test
+  void trapdoorOpensAsFarAsTheTriggerIsPressed() {
+    step(20);
+    double tol = Constants.TrapDoor.kTriggerSetpointStep / Math.abs(Constants.TrapDoor.kOpenPosition) + 1e-9;
+    driver.setLeftTriggerAxis(0.55); step(3);
+    assertEquals(expected(0.55), openFraction(), tol, "half pressed: half open");
+    assertEquals(0.5, openFraction(), tol);
+    driver.setLeftTriggerAxis(0.3); step(3);
+    assertEquals(expected(0.3), openFraction(), tol, "follows the trigger back down");
+    driver.setLeftTriggerAxis(1); step(3);
+    assertEquals(Constants.TrapDoor.kOpenPosition, setpoint(), 1e-9, "fully pressed: fully open");
+    driver.setLeftTriggerAxis(0.05); step(3); // under the deadband counts as released
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "released: closed");
+    assertFalse(agitating(), "slow presses aren't a double-tap");
+  }
+
+  @Test
+  void restingTriggerNoiseDoesNotOpen() {
+    step(20);
+    driver.setLeftTriggerAxis(0.08); step(5);
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9);
+  }
+
+  @Test
+  void furtherPressedControllerWinsAndAgitateIgnoresTheAmount() {
+    var operator = new XboxControllerSim(1);
+    step(20);
+    driver.setLeftTriggerAxis(0.4); operator.setLeftTriggerAxis(0.8); step(3);
+    double tol = Constants.TrapDoor.kTriggerSetpointStep / Math.abs(Constants.TrapDoor.kOpenPosition) + 1e-9;
+    assertEquals(expected(0.8), openFraction(), tol, "the trigger pressed further wins");
+    driver.setLeftTriggerAxis(0); operator.setLeftTriggerAxis(0); step(20);
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9);
+    // Double-tap with partial presses still agitates, and agitating isn't overridden.
+    driver.setLeftTriggerAxis(0.5); step(2); driver.setLeftTriggerAxis(0); step(2);
+    driver.setLeftTriggerAxis(0.5); step(2); driver.setLeftTriggerAxis(0); step(2);
+    assertTrue(agitating(), "partial double-tap agitates");
+    driver.setLeftTriggerAxis(0.5); step(2); // press stops agitating, then follows the trigger
+    assertFalse(agitating());
+    step(2);
+    assertEquals(expected(0.5), openFraction(), tol, "after stopping, follows the trigger");
+    driver.setLeftTriggerAxis(0); step(3);
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9);
+  }
+
+  @Test
+  void triggerMovedWhileDisabledDoesNothing() {
+    step(20);
+    DriverStationSim.setEnabled(false); step(2);
+    driver.setLeftTriggerAxis(0.7); step(5);
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "no opening while disabled");
+    driver.setLeftTriggerAxis(0); step(2);
+    DriverStationSim.setEnabled(true); step(3);
+    assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9);
+  }
 }

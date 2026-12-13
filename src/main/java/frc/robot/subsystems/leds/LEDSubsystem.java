@@ -41,6 +41,7 @@ public class LEDSubsystem extends SubsystemBase {
   static final int MIN_PULSE_MICROS = 1000, MAX_PULSE_MICROS = 2000;
 
   private final PWM blinkin;
+  private final int pwmPort;
   // State -> time (FPGA seconds) it stops; +infinity until cleared. IDLE is implied.
   private final EnumMap<LEDState, Double> activeUntil = new EnumMap<>(LEDState.class);
   private final SendableChooser<String> testEffect = new SendableChooser<>();
@@ -56,6 +57,7 @@ public class LEDSubsystem extends SubsystemBase {
   }
 
   LEDSubsystem(int pwmPort) {
+    this.pwmPort = pwmPort;
     blinkin = new PWM(pwmPort);
     blinkin.setPeriodMultiplier(PWM.PeriodMultiplier.k1X); // a pulse every ~5 ms, like a Spark
     testEffect.setDefaultOption(NORMAL, NORMAL);
@@ -178,6 +180,11 @@ public class LEDSubsystem extends SubsystemBase {
       SmartDashboard.putString("LEDs/State", name);
       SmartDashboard.putString("LEDs/Priority", off ? "NONE" : best.priority.name());
     }
+    // Read back from the roboRIO's PWM hardware (FPGA), not from this code's variables, so
+    // it shows what the port is really set to output. 0 while disabled (PWM off).
+    SmartDashboard.putNumber("LEDs/PWM Output (us)",
+        edu.wpi.first.wpilibj.DriverStation.isEnabled() ? blinkin.getPulseTimeMicroseconds() : 0);
+    SmartDashboard.putNumber("LEDs/PWM Port", pwmPort);
     SmartDashboard.putString("LEDs/Pattern", manual
         ? "Manual " + micros + " us (" + pattern.label() + ")"
         : pattern.label() + " (" + micros + " us)");

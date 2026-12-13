@@ -69,6 +69,7 @@ class AimTuningTest {
     driver.setLeftTriggerAxis(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
     driver.setAButton(false); driver.setBButton(false); driver.setXButton(false); driver.setYButton(false);
     driver.setStartButton(false); driver.setBackButton(false);
+    drive.setPoseOnly(false);
     container.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
     container.aimKp = Constants.Aim.KP;
     container.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
@@ -1564,4 +1565,69 @@ class AimTuningTest {
       drive.setFastSpeed();
     }
   }
+
+  /** The whole robot program drives the Blinkin's PWM port, with the right pulse per state. */
+  @Test
+  void robotProgramDrivesTheBlinkinPort() {
+    var pwm = new edu.wpi.first.wpilibj.simulation.PWMSim(Constants.LEDs.PWM_PORT);
+    assertTrue(pwm.getInitialized(), "PWM " + Constants.LEDs.PWM_PORT + " opened by the robot program");
+    for (int port = 0; port < 20; port++) {
+      boolean open = new edu.wpi.first.wpilibj.simulation.PWMSim(port).getInitialized();
+      assertEquals(port == Constants.LEDs.PWM_PORT, open, "only the Blinkin uses PWM (port " + port + ")");
+    }
+    for (int i = 0; i < 5; i++) step();
+    var shown = container.leds.activeState();
+    assertEquals(container.leds.sentPattern().pulseMicros, pwm.getPulseMicrosecond(), "state " + shown);
+    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.GREEN.pulseMicros, pwm.getPulseMicrosecond(),
+        "teleop enabled: green, 1885 us (state " + shown + ")");
+    DriverStationSim.setEnabled(false);
+    for (int i = 0; i < 5; i++) step();
+    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.RED.pulseMicros, pwm.getPulseMicrosecond(),
+        "disabled: red, 1805 us (the real roboRIO blanks PWM while disabled)");
+    DriverStationSim.setEnabled(true);
+    for (int i = 0; i < 5; i++) step();
+    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.GREEN.pulseMicros, pwm.getPulseMicrosecond());
+  }
+
+  static void pressBack() {
+    driver.setBackButton(true); step(); driver.setBackButton(false); step();
+  }
+
+  /**
+   * Back toggles pose-only driving. In the sim it drives with the same physics as normal
+   * driving (wheels turn, the sim robot drives); only the real robot keeps its wheels stopped.
+   */
+  @Test
+  void backTogglesPoseOnlyDriving() throws Exception {
+    setUp();
+    // Start in front of the blue hub and drive straight through it.
+    drive.resetOdometry(new Pose2d(3.0, Constants.Field.BLUE_HUB.getY(), Rotation2d.kZero));
+    for (int i = 0; i < 25; i++) step();
+    pressBack();
+    assertTrue(drive.isPoseOnly(), "Back turns pose-only driving on");
+    assertFalse(drive.poseOnlyStopsWheels(), "the sim drives the wheels (real physics)");
+    driver.setLeftY(-1); // forward (field +x on blue), toward the hub
+    double maxWheel = 0, maxGap = 0;
+    for (int i = 0; i < 60; i++) {
+      step();
+      for (var state : swerve.getStates()) maxWheel = Math.max(maxWheel, Math.abs(state.speedMetersPerSecond));
+      maxGap = Math.max(maxGap, swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation()
+          .getDistance(drive.getPose().getTranslation()));
+    }
+    driver.setLeftY(0);
+    for (int i = 0; i < 10; i++) step();
+    Pose2d end = drive.getPose();
+    System.out.printf("POSE ONLY through the hub: ended at x=%.2f, wheels %.2f m/s, sim gap %.3f m%n", end.getX(), maxWheel, maxGap);
+    assertTrue(maxWheel > 2, "wheels drove it (physics, not a teleport): " + maxWheel);
+    assertTrue(end.getX() > Constants.Field.BLUE_HUB.getX() + 1.0, "drove through the hub: x=" + end.getX());
+    assertTrue(maxGap < 0.1, "position follows the sim robot: " + maxGap);
+    pressBack();
+    assertFalse(drive.isPoseOnly(), "Back again turns it off");
+    driver.setLeftY(-0.5);
+    for (int i = 0; i < 25; i++) step();
+    driver.setLeftY(0);
+    for (int i = 0; i < 30; i++) step();
+    assertTrue(drive.getPose().getX() > end.getX() + 0.3, "drives normally again afterwards");
+  }
+
 }

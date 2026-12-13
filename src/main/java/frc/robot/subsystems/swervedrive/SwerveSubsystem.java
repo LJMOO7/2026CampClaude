@@ -253,7 +253,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   // Alert (Elastic "Alerts" tile) when the Pigeon 2 gyro stops talking.
   private final Alert gyroAlert = new Alert(
-      "Gyro Disconnected: Check the Pigeon 2. Field driving, quick turns and auto aim won't work right.",
+      "Gyro Disconnected: The Pigeon 2 isn't responding.",
       AlertType.kError);
 
   private static final String MAX_SPEED_KEY = "swerve/Max Speed (ft per s)";
@@ -584,8 +584,70 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
     return run(() -> {
+      if (poseOnlyStopsWheels()) {
+        drivePoseOnly(velocity.get());
+        return;
+      }
       swerveDrive.driveFieldOriented(simRamp(velocity.get()));
     });
+  }
+
+  // Pose-only driving (Back toggles it): the wheels stay stopped and the sticks move only
+  // the code's position, to put it back on the real robot's position by hand when it's
+  // lost (no AprilTags to correct it). Nothing can block it: on the real robot only the
+  // estimate moves. In the sim the sim robot drives normally (same wheels, acceleration and
+  // momentum as regular driving) but its bumpers stop colliding, so it drives through the
+  // hub, walls and other elements.
+  private boolean poseOnly = false;
+  private double poseOnlyTurnRate = 0; // rad/s the estimate was last turned at
+
+  /** Turns pose-only driving on or off. */
+  public void setPoseOnly(boolean on) {
+    poseOnly = on;
+    poseOnlyTurnRate = 0;
+    swerveDrive.getMapleSimDrive().ifPresent(sim -> {
+      // Sensor fixtures still move with the physics but get no collision response, so
+      // field elements don't block the robot. Back to solid when pose-only ends (the
+      // physics pushes it out if it stopped inside something).
+      for (var fixture : sim.getFixtures()) {
+        fixture.setSensor(on);
+      }
+    });
+  }
+
+  public boolean isPoseOnly() {
+    return poseOnly;
+  }
+
+  /** Pose-only driving is on and this is the real robot: the wheels stay stopped. */
+  public boolean poseOnlyStopsWheels() {
+    return poseOnly && RobotBase.isReal();
+  }
+
+  /** Pose-only driving: the turn rate (rad/s) the estimate is turning at, in place of the gyro's. */
+  public double getPoseOnlyTurnRate() {
+    return poseOnlyTurnRate;
+  }
+
+  /**
+   * Real robot only: moves the position by one loop (20 ms) of the field-relative speeds,
+   * with the wheels stopped so the robot doesn't drive. Sets the pose (resetOdometry); only
+   * the code's position moves, and odometry carries on from there.
+   */
+  private void drivePoseOnly(ChassisSpeeds fieldSpeeds) {
+    double dt = 0.02;
+    swerveDrive.drive(new ChassisSpeeds()); // wheels stopped: the robot doesn't move
+    simRamped = new ChassisSpeeds();
+    poseOnlyTurnRate = fieldSpeeds.omegaRadiansPerSecond;
+    if (fieldSpeeds.vxMetersPerSecond == 0 && fieldSpeeds.vyMetersPerSecond == 0
+        && fieldSpeeds.omegaRadiansPerSecond == 0) {
+      return; // sticks centered: leave the pose alone
+    }
+    Pose2d p = getPose();
+    resetOdometry(new Pose2d(
+        p.getX() + fieldSpeeds.vxMetersPerSecond * dt,
+        p.getY() + fieldSpeeds.vyMetersPerSecond * dt,
+        p.getRotation().plus(Rotation2d.fromRadians(fieldSpeeds.omegaRadiansPerSecond * dt))));
   }
 
   /**
