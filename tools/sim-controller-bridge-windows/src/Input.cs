@@ -17,6 +17,14 @@ namespace SimControllerBridge
     public string Name = "game controller";
     public bool Nintendo;
 
+    // SDL_JoystickPowerLevel: -1 unknown, 0 empty, 1 low, 2 medium, 3 full, 4 wired.
+    // For Xbox controllers SDL gets it from XInputGetBatteryInformation.
+    public int PowerLevel()
+    {
+      try { return Sdl.SDL_JoystickCurrentPowerLevel(Sdl.SDL_GameControllerGetJoystick(Handle)); }
+      catch (EntryPointNotFoundException) { return -1; }
+    }
+
     // Xbox layout. SDL's controller API already maps Xbox, PlayStation and
     // Nintendo controllers onto it; with SDL_GAMECONTROLLER_USE_BUTTON_LABELS
     // off, A/B/X/Y mean bottom/right/left/top on every controller.
@@ -52,6 +60,8 @@ namespace SimControllerBridge
     bool started;
     bool byPosition = true;
     public string Error = "";
+    // Set while the bridge's own virtual Xbox 360 pad is appearing, so it isn't read back.
+    public Func<bool> IgnoreNewXbox360;
 
     public Controllers(Action<string> log) { this.log = log; }
 
@@ -121,6 +131,11 @@ namespace SimControllerBridge
       if (list.Any(c => c.InstanceId == id)) return;   // already open
       int type = Sdl.SDL_GameControllerGetType(h);
       var name = Sdl.Utf8(Sdl.SDL_GameControllerName(h));
+      if (IgnoreNewXbox360 != null && IgnoreNewXbox360() && name != null && name.IndexOf("Xbox 360", StringComparison.OrdinalIgnoreCase) >= 0)
+      {
+        Sdl.SDL_GameControllerClose(h);
+        return;
+      }
       var c2 = new Controller
       {
         Handle = h, InstanceId = id, Name = string.IsNullOrEmpty(name) ? "game controller" : name,

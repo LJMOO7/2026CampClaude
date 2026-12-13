@@ -143,6 +143,7 @@ namespace SimControllerBridge
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern byte SDL_GameControllerGetButton(IntPtr gc, int button);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDL_GameControllerGetJoystick(IntPtr gc);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int SDL_JoystickInstanceID(IntPtr joystick);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int SDL_JoystickCurrentPowerLevel(IntPtr joystick);
 
     public static string Utf8(IntPtr p)
     {

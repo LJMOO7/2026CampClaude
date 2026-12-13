@@ -152,8 +152,10 @@ namespace SimControllerBridge
   public class Settings
   {
     public string SimulatorURL = "ws://localhost:3300/wpilibws";
+    // From before joystickSlots; still read and written so older files and the
+    // macOS app keep working. keyboardSlot -1 starts the keyboard disabled.
     public int FirstControllerSlot = 0;
-    public int KeyboardSlot = 1;              // -1 turns the keyboard joystick off
+    public int KeyboardSlot = 1;
     public bool NintendoButtonsByPosition = true;
     // Process names (without .exe) or program names, matched without case.
     public List<string> KeyboardApps = new List<string> { "java", "javaw", "AdvantageScope", "elastic_dashboard", "Elastic" };
@@ -175,6 +177,18 @@ namespace SimControllerBridge
     {
       { "AdvantageScope", new List<string> { "l" } },
     };
+    // Set in the Joysticks window (see JoystickAssignment).
+    public List<string> JoystickSlots = new List<string> { JoystickAssignment.AnyController, JoystickAssignment.KeyboardId };
+    public List<string> DisabledInputs = new List<string>();
+    // A controller that connects while the keyboard drives takes joystick 0 once
+    // the keyboard is idle (see JoystickAssignment.TryPromote).
+    public bool ControllerPriority = true;
+    // Use the real Driver Station: the bridge stops sending joysticks and enable
+    // to the simulator and instead plays joystick 0 through a virtual Xbox 360
+    // controller (needs the ViGEmBus driver). See VirtualPad.cs.
+    public bool VirtualXboxPad = false;
+    // False when the file predates these keys, so older choices can be carried over.
+    public bool HasJoystickKeys = true;
 
     // Same field names as the macOS app's settings.json.
     public Dictionary<string, object> ToJsonObject()
@@ -193,6 +207,10 @@ namespace SimControllerBridge
             { { "up", KeyboardPov.Up }, { "right", KeyboardPov.Right }, { "down", KeyboardPov.Down }, { "left", KeyboardPov.Left } } },
         { "toggleEnableKey", ToggleEnableKey },
         { "catchKeys", CatchKeys.ToDictionary(kv => kv.Key, kv => (object)kv.Value) },
+        { "joystickSlots", JoystickSlots },
+        { "disabledInputs", DisabledInputs },
+        { "controllerPriority", ControllerPriority },
+        { "virtualXboxPad", VirtualXboxPad },
       };
     }
 
@@ -243,6 +261,11 @@ namespace SimControllerBridge
         var o = Json.Obj(v) ?? throw new FormatException("catchKeys must be an object");
         s.CatchKeys = o.ToDictionary(kv => kv.Key, kv => Json.Strings(kv.Value));
       }
+      s.HasJoystickKeys = root.ContainsKey("joystickSlots");
+      if (root.TryGetValue("joystickSlots", out v)) s.JoystickSlots = Json.Strings(v);
+      if (root.TryGetValue("disabledInputs", out v)) s.DisabledInputs = Json.Strings(v);
+      if (root.TryGetValue("controllerPriority", out v)) s.ControllerPriority = v is bool cp ? cp : throw new FormatException("controllerPriority must be true or false");
+      if (root.TryGetValue("virtualXboxPad", out v)) s.VirtualXboxPad = v is bool vp ? vp : throw new FormatException("virtualXboxPad must be true or false");
       return s;
     }
 
@@ -288,6 +311,49 @@ namespace SimControllerBridge
       var unknown = Current.AllKeyNames().Where(k => Keys.Code(k) == null).Distinct().OrderBy(k => k).ToList();
       if (unknown.Count > 0) Error = "Unknown key names in settings: " + string.Join(", ", unknown);
     }
+
+    // Saves the joystick slots and disabled inputs into the file, keeping every
+    // other key the user has. Returns false (and writes nothing) if the file
+    // can't be read as JSON, so a file with a typo isn't overwritten.
+    public bool SaveJoysticks(JoystickAssignment a)
+    {
+      var slots = a.Saved.ToList();
+      var disabled = a.Disabled.OrderBy(x => x, StringComparer.Ordinal).ToList();
+      if (!Merge(root => { root["joystickSlots"] = slots; root["disabledInputs"] = disabled; })) return false;
+      Current.JoystickSlots = slots;
+      Current.DisabledInputs = disabled;
+      Current.HasJoystickKeys = true;
+      return true;
+    }
+
+    public bool SaveVirtualXboxPad(bool on)
+    {
+      if (!Merge(root => root["virtualXboxPad"] = on)) return false;
+      Current.VirtualXboxPad = on;
+      return true;
+    }
+
+    public bool SaveControllerPriority(bool on)
+    {
+      if (!Merge(root => root["controllerPriority"] = on)) return false;
+      Current.ControllerPriority = on;
+      return true;
+    }
+
+    // Read-modify-write of the file, keeping every key it doesn't set.
+    bool Merge(Action<Dictionary<string, object>> change)
+    {
+      try
+      {
+        var root = File.Exists(Path) ? Json.Obj(Json.Parse(File.ReadAllText(Path))) : new Dictionary<string, object>();
+        if (root == null) return false;
+        change(root);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
+        File.WriteAllText(Path, Json.Write(root, pretty: true) + "\n");
+        return true;
+      }
+      catch (Exception) { return false; }
+    }
   }
 
   // ---------------------------------------------------------------- Keys
@@ -332,6 +398,9 @@ namespace SimControllerBridge
     public bool[] Buttons = new bool[10];
     public int Pov = -1;
 
+    // Nothing pushed or pressed.
+    public bool IsNeutral { get { return Axes.All(a => a == 0) && Buttons.All(b => !b) && Pov == -1; } }
+
     public string Message(int slot)
     {
       return Json.Write(new Dictionary<string, object>
@@ -358,61 +427,180 @@ namespace SimControllerBridge
     }
   }
 
-  // Which input drives (firstControllerSlot, normally joystick 0) and which is
-  // the operator (keyboardSlot, normally joystick 1), or only one of them.
-  public enum Inputs { ControllerDrives, KeyboardDrives, ControllerOnly, KeyboardOnly }
-
-  public static class Slots
+  // Which input sends on joystick 0 (driver) and joystick 1 (operator), set by
+  // dragging rows in the Joysticks window and filled in automatically (see
+  // AutoFill). Inputs are named by id: "keyboard", a controller's name ("Xbox
+  // Controller", "Xbox Controller #2" for a second one with the same name), or
+  // "controller", a placeholder that AutoFill replaces. Saved in settings.json
+  // as "joystickSlots" (two ids, "" = empty) and "disabledInputs".
+  public class JoystickAssignment
   {
-    public static readonly Inputs[] All = { Inputs.ControllerDrives, Inputs.KeyboardDrives, Inputs.ControllerOnly, Inputs.KeyboardOnly };
+    public const int SlotCount = 2;
+    public const string KeyboardId = "keyboard";
+    public const string AnyController = "controller";
+    public static readonly string[] SlotNames = { "Joystick 0 (driver)", "Joystick 1 (operator)" };
 
-    public static string Label(Inputs i)
+    // What each slot holds ("" = empty). A controller that's unplugged stays
+    // here until AutoFill finds something to replace it with.
+    public string[] Saved = { AnyController, KeyboardId };
+    public HashSet<string> Disabled = new HashSet<string>();
+
+    public JoystickAssignment() { }
+
+    public JoystickAssignment(IList<string> slots, IEnumerable<string> disabled)
     {
-      switch (i)
+      for (int i = 0; i < SlotCount; i++) Saved[i] = slots != null && i < slots.Count ? (slots[i] ?? "") : "";
+      // One input per slot.
+      if (Saved[1].Length > 0 && Saved[1] == Saved[0]) Saved[1] = "";
+      Disabled = new HashSet<string>(disabled ?? new string[0]);
+    }
+
+    // Ids for connected controllers, in connection order; repeated names get " #2", " #3".
+    public static List<string> ControllerIds(IEnumerable<string> names)
+    {
+      var ids = new List<string>();
+      var seen = new Dictionary<string, int>();
+      foreach (var name in names)
       {
-        case Inputs.KeyboardDrives: return "Keyboard (controller is operator)";
-        case Inputs.ControllerOnly: return "Controller only (keyboard off)";
-        case Inputs.KeyboardOnly: return "Keyboard only (controllers off)";
-        default: return "Controller (keyboard is operator)";
+        int n;
+        seen[name] = n = (seen.TryGetValue(name, out n) ? n : 0) + 1;
+        ids.Add(n == 1 ? name : name + " #" + n);
+      }
+      return ids;
+    }
+
+    static bool Connected(string id, IList<string> controllers) { return id == KeyboardId || controllers.Contains(id); }
+
+    // The input in each slot if it's connected, else "".
+    public string[] Resolve(IList<string> controllers)
+    {
+      return Saved.Select(id => Connected(id, controllers) ? id : "").ToArray();
+    }
+
+    // Inputs in no slot: the keyboard first, then controllers in connection order.
+    public List<string> Unassigned(IList<string> controllers)
+    {
+      var shown = Resolve(controllers);
+      return new[] { KeyboardId }.Concat(controllers).Where(id => !shown.Contains(id)).ToList();
+    }
+
+    // The slot an input sends on, or -1.
+    public int SlotOf(string id, IList<string> controllers) { return Array.IndexOf(Resolve(controllers), id); }
+
+    public bool IsEnabled(string id) { return !Disabled.Contains(id); }
+
+    public void SetEnabled(string id, bool on)
+    {
+      if (on) Disabled.Remove(id); else Disabled.Add(id);
+      if (!on && id == PendingPromotion) PendingPromotion = null;
+    }
+
+    // Moves an input onto slot 0 or 1, or to Unassigned (-1). Dropping onto an
+    // occupied slot swaps: the input that was there goes where the dragged one
+    // came from. Run AutoFill afterwards.
+    public void Drop(string id, int target, IList<string> controllers)
+    {
+      if (target >= SlotCount) return;
+      int from = Array.IndexOf(Resolve(controllers), id);
+      if (target < 0) { if (from >= 0) Saved[from] = ""; return; }
+      if (target == from) return;
+      string occupant = Resolve(controllers)[target];
+      Saved[target] = id;
+      if (from >= 0) Saved[from] = occupant;
+      // An unplugged copy saved in the other slot loses it: one input per slot.
+      for (int i = 0; i < SlotCount; i++) if (i != target && Saved[i] == id) Saved[i] = "";
+    }
+
+    // Fills empty joysticks, driver first. Run whenever inputs change (connect,
+    // disconnect, check/uncheck, drag) and at startup. Returns true if it moved anything.
+    //   1. Joystick 0, if empty or its input is unplugged, takes a connected,
+    //      enabled input that isn't on joystick 1: controllers first (in
+    //      connection order), then the keyboard. If there's none, joystick 1's
+    //      input moves to joystick 0 (when it's connected and enabled). With
+    //      controllerPriority on, joystick 1's controller moves to joystick 0
+    //      before the keyboard is used there.
+    //   2. Joystick 1 the same, from what's left.
+    //   3. A disabled (unchecked) input is never moved, and a slot holding one is left alone.
+    // A replaced input that reconnects later is a spare in Unassigned.
+    public bool AutoFill(IList<string> controllers, bool controllerPriority = false)
+    {
+      var before = string.Join("\u0001", Saved);
+      Func<string, bool> usable = id => id.Length > 0 && Connected(id, controllers) && IsEnabled(id);
+      for (int i = 0; i < SlotCount; i++)
+      {
+        var cur = Saved[i];
+        bool keep = cur.Length > 0 && (Connected(cur, controllers) || !IsEnabled(cur));
+        if (keep) continue;
+        int other = SlotCount - 1 - i;
+        var pad = controllers.FirstOrDefault(c => usable(c) && c != Saved[other]);
+        bool keyboardSpare = usable(KeyboardId) && Saved[other] != KeyboardId;
+        bool promote = i == 0 && usable(Saved[other]);
+        if (pad != null) Saved[i] = pad;
+        else if (i == 0 && controllerPriority && promote && Saved[other] != KeyboardId) { Saved[0] = Saved[other]; Saved[other] = ""; }
+        else if (keyboardSpare) Saved[i] = KeyboardId;
+        else if (promote) { Saved[0] = Saved[other]; Saved[other] = ""; }
+      }
+      return string.Join("\u0001", Saved) != before;
+    }
+
+    // controllerPriority: a controller that connected while the keyboard held
+    // joystick 0, waiting for the keyboard to go idle. Cancelled by any drag
+    // (CancelPromotion) or by unchecking that controller.
+    public string PendingPromotion;
+
+    // Call for each controller that connects (or reconnects).
+    public void ControllerConnected(string id, bool controllerPriority)
+    {
+      if (controllerPriority && IsEnabled(id) && Saved[0] == KeyboardId) PendingPromotion = id;
+    }
+
+    public void CancelPromotion() { PendingPromotion = null; }
+
+    // Gives the waiting controller joystick 0 once the keyboard is idle. The
+    // keyboard moves to joystick 1 if it's empty or holds that controller
+    // (a swap), else to Unassigned (still checked). Returns true if it moved anything.
+    public bool TryPromote(IList<string> controllers, bool keyboardIdle)
+    {
+      var id = PendingPromotion;
+      if (id == null) return false;
+      if (!controllers.Contains(id) || !IsEnabled(id) || Saved[0] != KeyboardId) { PendingPromotion = null; return false; }
+      if (!keyboardIdle) return false;
+      PendingPromotion = null;
+      Saved[0] = id;
+      if (Saved[1].Length == 0 || Saved[1] == id) Saved[1] = KeyboardId;
+      return true;
+    }
+
+    // Settings from before the Joysticks window: the old "Driver" choice (in
+    // state.json) and keyboardSlot -1 (keyboard off).
+    public static JoystickAssignment FromLegacy(string inputs, int keyboardSlot)
+    {
+      var a = new JoystickAssignment();
+      if (inputs == "KeyboardDrives") a.Saved = new[] { KeyboardId, AnyController };
+      else if (inputs == "KeyboardOnly") a.Saved = new[] { KeyboardId, "" };
+      if (inputs == "ControllerOnly" || keyboardSlot < 0) a.Disabled.Add(KeyboardId);
+      return a;
+    }
+  }
+
+  // Controller battery, from SDL_JoystickCurrentPowerLevel (which uses
+  // XInputGetBatteryInformation for Xbox controllers). It gives a level, not a percentage.
+  public static class Battery
+  {
+    public static string Label(int sdlPowerLevel)
+    {
+      switch (sdlPowerLevel)
+      {
+        case 0: return "battery: empty";
+        case 1: return "battery: low";
+        case 2: return "battery: medium";
+        case 3: return "battery: full";
+        case 4: return "wired";
+        default: return "";   // unknown
       }
     }
 
-    public static Inputs Parse(string s)
-    {
-      foreach (var i in All) if (i.ToString() == s || Label(i) == s) return i;
-      return Inputs.ControllerDrives;
-    }
-
-    // The keyboard's joystick slot right now, or -1 when it's off. The keyboard
-    // takes the driver's slot when it's picked as driver, and also when no
-    // controller is connected, so a keyboard alone always drives.
-    public static int KeyboardSlot(Settings s, Inputs inputs, int connectedControllers)
-    {
-      if (s.KeyboardSlot < 0 || inputs == Inputs.ControllerOnly) return -1;
-      if (inputs == Inputs.KeyboardDrives || inputs == Inputs.KeyboardOnly || connectedControllers == 0)
-        return s.FirstControllerSlot;
-      return s.KeyboardSlot;
-    }
-
-    // How many controllers are sent (none in "Keyboard only").
-    public static int ActiveControllers(Inputs inputs, int connected)
-    {
-      return inputs == Inputs.KeyboardOnly ? 0 : connected;
-    }
-
-    // Joystick slots for the controllers: consecutive from firstControllerSlot,
-    // skipping the keyboard's slot, up to slot 5.
-    public static List<int> ControllerSlots(Settings s, int keyboardSlot, int count)
-    {
-      var slots = new List<int>();
-      int slot = s.FirstControllerSlot;
-      while (slots.Count < count && slot <= 5)
-      {
-        if (slot != keyboardSlot) slots.Add(slot);
-        slot++;
-      }
-      return slots;
-    }
+    public static bool IsLow(int sdlPowerLevel) { return sdlPowerLevel == 0 || sdlPowerLevel == 1; }
   }
 
   public static class KeyboardJoystick
@@ -434,6 +622,17 @@ namespace SimControllerBridge
       state.Pov = JoystickState.PovAngle(any(p.Up), any(p.Right), any(p.Down), any(p.Left));
       return state;
     }
+  }
+
+  // Whether the keyboard joystick has been untouched (no mapped key down) for a while.
+  public class KeyboardIdle
+  {
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);
+    DateTime lastActive = DateTime.MinValue;
+
+    public void Update(bool active, DateTime now) { if (active) lastActive = now; }
+
+    public bool IsIdle(DateTime now) { return now - lastActive >= Wait; }
   }
 
   // The enable key toggles on each new press. It's tracked everywhere but only
@@ -484,7 +683,8 @@ namespace SimControllerBridge
   {
     public Mode Mode = Mode.Teleop;
     public string Station = "red1";
-    public Inputs Inputs = Inputs.ControllerDrives;
+    // The old "Driver" menu choice, read only to carry it over to the joystick slots.
+    public string LegacyInputs = "";
 
     public static AppState Load(string path)
     {
@@ -496,7 +696,7 @@ namespace SimControllerBridge
         Mode m;
         if (o.TryGetValue("mode", out v) && Enum.TryParse(v as string ?? "", out m)) st.Mode = m;
         if (o.TryGetValue("station", out v) && DriverStation.Stations.Contains(v as string)) st.Station = (string)v;
-        if (o.TryGetValue("inputs", out v)) st.Inputs = Slots.Parse(v as string ?? "");
+        if (o.TryGetValue("inputs", out v)) st.LegacyInputs = v as string ?? "";
       }
       catch (Exception) { }
       return st;
@@ -507,7 +707,7 @@ namespace SimControllerBridge
       try
       {
         File.WriteAllText(path, Json.Write(new Dictionary<string, object>
-          { { "mode", Mode.ToString() }, { "station", Station }, { "inputs", Inputs.ToString() } }, pretty: true));
+          { { "mode", Mode.ToString() }, { "station", Station } }, pretty: true));
       }
       catch (Exception) { }
     }

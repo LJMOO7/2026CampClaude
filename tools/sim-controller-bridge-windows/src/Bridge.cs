@@ -23,6 +23,8 @@ namespace SimControllerBridge
     public readonly AppState State;
     public readonly SimConnection Sim;
     public readonly Controllers Pads;
+    VirtualPad virtualPad;
+    bool virtualPadFailed;
     public readonly KeyboardInput Keyboard = new KeyboardInput();
     public readonly ForegroundApp Front = new ForegroundApp();
     readonly EnableKey enableKey = new EnableKey();
@@ -43,9 +45,12 @@ namespace SimControllerBridge
       Settings.Load();
       if (Settings.Error.Length > 0) Log(Settings.Error);
       State = AppState.Load(statePath);
+      LoadJoysticks();
       // Alliance station from the command line if given (like the macOS app).
       if (args.Length > 0 && DriverStation.Stations.Contains(args[0].ToLowerInvariant())) State.Station = args[0].ToLowerInvariant();
       Pads = new Controllers(Log);
+      // The virtual pad shows up in SDL as another Xbox controller; ignore it.
+      Pads.IgnoreNewXbox360 = () => virtualPad != null && (DateTime.UtcNow - virtualPad.CreatedAt).TotalSeconds < 3;
       Sim = new SimConnection(() => S.SimulatorURL);
       Sim.OnConnected += () =>
       {
@@ -65,6 +70,7 @@ namespace SimControllerBridge
       Sim.Start();
       Log("Waiting for the simulator at " + S.SimulatorURL + " ...");
       timer.Tick += (s, e) => Tick();
+      startedAt = DateTime.Now;
       timer.Start();
     }
 
@@ -78,14 +84,113 @@ namespace SimControllerBridge
 
     // --- Inputs
 
-    public List<Controller> ActiveControllers()
+    // Which input sends on joystick 0 and 1, and which are unchecked.
+    public JoystickAssignment Joysticks = new JoystickAssignment();
+
+    void LoadJoysticks()
     {
-      return State.Inputs == Inputs.KeyboardOnly ? new List<Controller>() : Pads.Connected.ToList();
+      if (S.HasJoystickKeys) Joysticks = new JoystickAssignment(S.JoystickSlots, S.DisabledInputs);
+      else
+      {
+        // A settings file from before the Joysticks window: carry over the old
+        // Driver choice and keyboardSlot, then add the new keys to the file.
+        Joysticks = JoystickAssignment.FromLegacy(State.LegacyInputs, S.KeyboardSlot);
+        Settings.SaveJoysticks(Joysticks);
+      }
     }
 
-    public int KeyboardSlot() { return Slots.KeyboardSlot(S, State.Inputs, Pads.Connected.Count); }
+    // Connected controllers' ids, in the same order as Pads.Connected.
+    public List<string> ControllerIds()
+    {
+      return JoystickAssignment.ControllerIds(Pads.Connected.Select(c => c.Name));
+    }
 
-    public List<int> ControllerSlots(int count) { return Slots.ControllerSlots(S, KeyboardSlot(), count); }
+    public Controller PadFor(string id)
+    {
+      int i = ControllerIds().IndexOf(id);
+      return i < 0 ? null : Pads.Connected[i];
+    }
+
+    public static string InputName(string id) { return id == JoystickAssignment.KeyboardId ? "Keyboard" : id; }
+
+    public void DropInput(string id, int slot)
+    {
+      var ids = ControllerIds();
+      // A manual drag wins over a controller waiting to take joystick 0.
+      Joysticks.CancelPromotion();
+      Joysticks.Drop(id, slot, ids);
+      Joysticks.AutoFill(ids, S.ControllerPriority);
+      SaveJoysticks();
+      Log(slot < 0 ? InputName(id) + " unassigned." : InputName(id) + " is " + JoystickAssignment.SlotNames[slot] + ".");
+    }
+
+    public void SetInputEnabled(string id, bool on)
+    {
+      if (Joysticks.IsEnabled(id) == on) return;
+      Joysticks.SetEnabled(id, on);
+      Joysticks.AutoFill(ControllerIds(), S.ControllerPriority);
+      SaveJoysticks();
+      Log(InputName(id) + (on ? " enabled." : " disabled: it sends nothing."));
+    }
+
+    // Real Driver Station mode: joystick 0 goes through a virtual Xbox 360
+    // controller instead of to the simulator.
+    public void SetVirtualXboxPad(bool on)
+    {
+      virtualPadFailed = false;
+      if (!Settings.SaveVirtualXboxPad(on))
+      {
+        S.VirtualXboxPad = on;
+        Log("Couldn't save the virtual Xbox controller setting: the settings file has an error. It's used until you quit.");
+      }
+      if (!on) StopVirtualPad();
+      Log(on ? "Virtual Xbox controller on: the real Driver Station gets joystick 0; the bridge no longer sends joysticks or enable to the simulator."
+             : "Virtual Xbox controller off.");
+    }
+
+    void StopVirtualPad()
+    {
+      if (virtualPad == null) return;
+      virtualPad.Dispose();
+      virtualPad = null;
+    }
+
+    // Creates the virtual pad when needed. Returns false (and says why, once) if it can't.
+    bool EnsureVirtualPad()
+    {
+      if (virtualPad != null) return true;
+      if (virtualPadFailed) return false;
+      try
+      {
+        virtualPad = new VirtualPad();
+        Log("Virtual Xbox controller created. In the Driver Station's USB tab, drag it to the top (slot 0), then press Rescan.");
+        return true;
+      }
+      catch (Exception e)
+      {
+        virtualPadFailed = true;
+        Log("Couldn't make the virtual Xbox controller (" + e.GetType().Name + "). Install the ViGEmBus driver, then turn it on again. Using the simulator link meanwhile.");
+        return false;
+      }
+    }
+
+    public void SetControllerPriority(bool on)
+    {
+      if (!on) Joysticks.CancelPromotion();
+      if (!Settings.SaveControllerPriority(on))
+      {
+        S.ControllerPriority = on;
+        Log("Couldn't save Controller Priority: the settings file has an error. It's used until you quit.");
+        return;
+      }
+      Log("Controller Priority " + (on ? "on: a controller that connects takes joystick 0 once the keyboard is idle." : "off."));
+    }
+
+    void SaveJoysticks()
+    {
+      if (!Settings.SaveJoysticks(Joysticks))
+        Log("Couldn't save joysticks: the settings file has an error. They're used until you quit.");
+    }
 
     public bool TypingElsewhere { get { return Front.MenuOpen; } }
 
@@ -95,6 +200,14 @@ namespace SimControllerBridge
     public bool KeyboardDriving() { return !TypingElsewhere && KeyboardAppInFront(); }
 
     bool wasPaused;
+    DateTime? startedAt;
+    HashSet<string> lastIds = new HashSet<string>();
+    readonly KeyboardIdle keyboardIdle = new KeyboardIdle();
+
+    void LogJoysticks(List<string> ids)
+    {
+      Log("Joysticks: " + string.Join(", ", Joysticks.Resolve(ids).Select((x, i) => i + " " + (x.Length == 0 ? "empty" : InputName(x)))) + ".");
+    }
 
     void Tick()
     {
@@ -107,30 +220,48 @@ namespace SimControllerBridge
         : new HashSet<int>(catchNames.Select(Keys.Code).Where(c => c != null).Select(c => c.Value));
 
       Pads.Poll();
-      // Slots whose input went away get zeros, so the robot never keeps
-      // driving on stale input.
+      // Joystick 0 and 1 are sent every tick; an empty slot, or one whose input
+      // is unchecked, gets zeros. Slots whose input went away get zeros too, so
+      // the robot never keeps driving on stale input.
       var slotsNow = new HashSet<int>();
-      var pads = ActiveControllers();
-      var slots = ControllerSlots(pads.Count);
-      for (int i = 0; i < Math.Min(pads.Count, slots.Count); i++)
+      var ids = ControllerIds();
+      var now = DateTime.Now;
+      var keyboardState = KeyboardDriving() ? KeyboardJoystick.State(S, Keyboard.IsDown) : new JoystickState();
+      keyboardIdle.Update(!keyboardState.IsNeutral, now);
+      foreach (var id in ids.Where(x => !lastIds.Contains(x))) Joysticks.ControllerConnected(id, S.ControllerPriority);
+      lastIds = new HashSet<string>(ids);
+      // Fill empty joysticks. Not in the first second: controllers that were
+      // already plugged in are still being reported, and the keyboard would
+      // take the driver's joystick ahead of them.
+      bool moved = startedAt.HasValue && (now - startedAt.Value).TotalSeconds >= 1 && Joysticks.AutoFill(ids, S.ControllerPriority);
+      // Controller Priority: a newly connected controller takes joystick 0 from
+      // the keyboard once nobody has used the keyboard for 2 seconds.
+      if (Joysticks.TryPromote(ids, keyboardIdle.IsIdle(now))) moved = true;
+      if (moved) { SaveJoysticks(); LogJoysticks(ids); }
+      bool useVirtual = S.VirtualXboxPad && EnsureVirtualPad();
+      if (!S.VirtualXboxPad) StopVirtualPad();
+      var shown = Joysticks.Resolve(ids);
+      for (int slot = 0; slot < shown.Length; slot++)
       {
-        Sim.Send(pads[i].Read().Message(slots[i]));
-        slotsNow.Add(slots[i]);
+        var id = shown[slot];
+        var state = new JoystickState();
+        if (id.Length > 0 && Joysticks.IsEnabled(id))
+        {
+          if (id == JoystickAssignment.KeyboardId) state = keyboardState;
+          else state = Pads.Connected[ids.IndexOf(id)].Read();
+        }
+        if (useVirtual) { if (slot == 0) virtualPad.Send(state); }
+        else Sim.Send(state.Message(slot));
+        slotsNow.Add(slot);
       }
-      int keyboard = KeyboardSlot();
-      if (keyboard >= 0 && keyboard <= 5)
-      {
-        var state = KeyboardDriving() ? KeyboardJoystick.State(S, Keyboard.IsDown) : new JoystickState();
-        Sim.Send(state.Message(keyboard));
-        slotsNow.Add(keyboard);
-      }
-      foreach (var slot in usedSlots.Except(slotsNow)) Sim.Send(new JoystickState().Message(slot));
+      if (!useVirtual) foreach (var slot in usedSlots.Except(slotsNow)) Sim.Send(new JoystickState().Message(slot));
       usedSlots = slotsNow;
 
       // The enable key toggles on each new press, only while the keyboard drives.
       if (!string.IsNullOrEmpty(S.ToggleEnableKey) && enableKey.Pressed(Keyboard.IsDown(S.ToggleEnableKey), KeyboardDriving()))
         ToggleEnabled();
-      Sim.Send(DriverStation.Message(RobotEnabled, State.Mode, State.Station));
+      // With the real Driver Station in charge, it enables and disables the robot.
+      if (!useVirtual) Sim.Send(DriverStation.Message(RobotEnabled, State.Mode, State.Station));
       var h = Changed;
       if (h != null) h();
     }
@@ -159,13 +290,6 @@ namespace SimControllerBridge
       Log("Alliance station: " + DriverStation.StationLabel(s) + ".");
     }
 
-    public void SetInputs(Inputs i)
-    {
-      State.Inputs = i;
-      State.Save(statePath);
-      Log("Driver: " + Slots.Label(i) + ".");
-    }
-
     // --- Settings and controllers
 
     public void ReloadSettings()
@@ -173,7 +297,9 @@ namespace SimControllerBridge
       var oldUrl = S.SimulatorURL;
       bool oldByPosition = S.NintendoButtonsByPosition;
       Settings.Load();
+      LoadJoysticks();
       if (S.SimulatorURL != oldUrl) Sim.Reconnect();
+      virtualPadFailed = false;
       if (S.NintendoButtonsByPosition != oldByPosition) Pads.Reload(S.NintendoButtonsByPosition);
       Log(Settings.Error.Length == 0 ? "Settings reloaded." : Settings.Error);
     }
@@ -222,6 +348,7 @@ namespace SimControllerBridge
       timer.Stop();
       // Unhook the keyboard first: Windows drops a hook whose thread stops responding.
       Keyboard.Dispose();
+      StopVirtualPad();
       var messages = Enumerable.Range(0, 6).Select(slot => new JoystickState().Message(slot)).ToList();
       messages.Add(DriverStation.Message(false, State.Mode, State.Station));
       Sim.SendNow(messages, 1000);

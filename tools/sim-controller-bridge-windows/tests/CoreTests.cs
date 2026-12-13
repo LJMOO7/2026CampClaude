@@ -156,37 +156,246 @@ static class CoreTests
 
   // --- Slots
 
-  public static void KeyboardSlotRules()
+  static List<string> L(params string[] ids) { return ids.ToList(); }
+  static string Slots(JoystickAssignment a, List<string> pads) { return string.Join("|", a.Resolve(pads)); }
+  // What the app does: fill in, then show.
+  static string Filled(JoystickAssignment a, List<string> pads) { a.AutoFill(pads); return Slots(a, pads); }
+
+  public static void JoystickDefaultsFirstControllerThenKeyboard()
   {
     var s = new Settings();
-    Check.Equal(1, Slots.KeyboardSlot(s, Inputs.ControllerDrives, 1), "operator with a controller");
-    Check.Equal(0, Slots.KeyboardSlot(s, Inputs.ControllerDrives, 0), "drives with no controller");
-    Check.Equal(0, Slots.KeyboardSlot(s, Inputs.KeyboardDrives, 1), "keyboard drives");
-    Check.Equal(-1, Slots.KeyboardSlot(s, Inputs.ControllerOnly, 1), "off");
-    Check.Equal(0, Slots.KeyboardSlot(s, Inputs.KeyboardOnly, 2), "keyboard only");
-    s.KeyboardSlot = -1;
-    Check.Equal(-1, Slots.KeyboardSlot(s, Inputs.ControllerDrives, 0), "turned off in settings");
+    var a = new JoystickAssignment(s.JoystickSlots, s.DisabledInputs);
+    Check.Equal("Xbox|keyboard", Filled(a, L("Xbox", "PS5")), "first controller on 0, keyboard on 1");
+    Check.Equal("PS5", string.Join(",", a.Unassigned(L("Xbox", "PS5"))), "second controller unassigned");
+    Check.True(a.IsEnabled("keyboard") && a.IsEnabled("Xbox"), "all enabled");
+    Check.True(!a.AutoFill(L("Xbox", "PS5")), "nothing more to do");
   }
 
-  public static void ControllerSlotsSkipTheKeyboard()
+  public static void EmptyDriverIsFilledControllersFirst()
   {
-    var s = new Settings();
-    Check.Equal("0", string.Join(",", Slots.ControllerSlots(s, 1, 1)), "one controller");
-    Check.Equal("0,2,3", string.Join(",", Slots.ControllerSlots(s, 1, 3)), "three controllers");
-    Check.Equal("1,2", string.Join(",", Slots.ControllerSlots(s, 0, 2)), "keyboard drives");
-    Check.Equal("0,2,3,4,5", string.Join(",", Slots.ControllerSlots(s, 1, 9)), "at most slot 5");
-    Check.Equal(0, Slots.ActiveControllers(Inputs.KeyboardOnly, 2), "keyboard only sends no controllers");
-    Check.Equal(2, Slots.ActiveControllers(Inputs.ControllerOnly, 2), "controllers sent");
+    var a = new JoystickAssignment(L("", ""), null);
+    Check.Equal("PS5|Xbox", Filled(a, L("PS5", "Xbox")), "controllers in connection order");
+    var b = new JoystickAssignment(L("", "Xbox"), null);
+    Check.Equal("PS5|Xbox", Filled(b, L("Xbox", "PS5")), "not the operator's input while a spare exists");
   }
 
-  public static void InputsLabelsAndParsing()
+  public static void KeyboardUsedWhenNoController()
   {
-    foreach (var i in Slots.All)
-    {
-      Check.Equal(i, Slots.Parse(i.ToString()), "by name");
-      Check.Equal(i, Slots.Parse(Slots.Label(i)), "by label");
-    }
-    Check.Equal(Inputs.ControllerDrives, Slots.Parse("junk"), "default");
+    var a = new JoystickAssignment(L("controller", "keyboard"), null);
+    Check.Equal("keyboard|", Filled(a, L()), "keyboard moves up to drive");
+    Check.Equal("keyboard|Xbox", Filled(a, L("Xbox")), "a controller that connects takes the free operator joystick");
+    var b = new JoystickAssignment(L("", ""), null);
+    Check.Equal("keyboard|", Filled(b, L()), "keyboard fills an empty driver");
+  }
+
+  public static void DisconnectRefillsAndReconnectIsASpare()
+  {
+    var a = new JoystickAssignment(L("Xbox", "keyboard"), null);
+    Check.Equal("Xbox|keyboard", Filled(a, L("Xbox", "PS5")), "start");
+    Check.Equal("PS5|keyboard", Filled(a, L("PS5")), "unplugged driver replaced by the spare");
+    Check.Equal("PS5|keyboard", Filled(a, L("PS5", "Xbox")), "reconnected one is a spare");
+    Check.Equal("Xbox", string.Join(",", a.Unassigned(L("PS5", "Xbox"))), "listed as unassigned");
+    var b = new JoystickAssignment(L("Xbox", "keyboard"), null);
+    Check.Equal("keyboard|", Filled(b, L()), "no spare: operator promoted to driver");
+    var c = new JoystickAssignment(L("Xbox", ""), new[] { "keyboard" });
+    Check.Equal("|", Filled(c, L()), "nothing to fill with");
+    Check.Equal("Xbox", c.Saved[0], "unplugged input kept until replaced");
+    Check.Equal("Xbox|", Filled(c, L("Xbox")), "comes back when not replaced");
+  }
+
+  public static void OperatorPromotedToDriver()
+  {
+    var a = new JoystickAssignment(L("", "PS5"), new[] { "keyboard" });
+    Check.Equal("PS5|", Filled(a, L("PS5")), "no spare: operator moves to driver");
+    var b = new JoystickAssignment(L("", "PS5"), null);
+    Check.Equal("keyboard|PS5", Filled(b, L("PS5")), "a spare (even the keyboard) is used before moving the operator");
+    var c = new JoystickAssignment(L("", "PS5"), null);
+    Check.Equal("Xbox|PS5", Filled(c, L("PS5", "Xbox")), "spare controller preferred over the keyboard");
+  }
+
+  public static void DisabledInputIsNeverMoved()
+  {
+    var a = new JoystickAssignment(L("", "keyboard"), new[] { "keyboard" });
+    Check.Equal("|keyboard", Filled(a, L()), "disabled operator not promoted");
+    var b = new JoystickAssignment(L("Xbox", "keyboard"), new[] { "Xbox" });
+    Check.Equal("|keyboard", Filled(b, L("PS5")), "slot of an unplugged disabled input is left alone");
+    Check.Equal("Xbox", b.Saved[0], "still there");
+    var c = new JoystickAssignment(L("", ""), new[] { "Xbox" });
+    Check.Equal("keyboard|", Filled(c, L("Xbox")), "disabled controller not picked");
+  }
+
+  public static void DropSwapsThenAutoFills()
+  {
+    var pads = L("Xbox", "PS5");
+    var a = new JoystickAssignment(L("Xbox", "keyboard"), null);
+    a.Drop("keyboard", 0, pads); a.AutoFill(pads);
+    Check.Equal("keyboard|Xbox", Slots(a, pads), "dropping on an occupied slot swaps");
+    a.Drop("PS5", 1, pads); a.AutoFill(pads);
+    Check.Equal("keyboard|PS5", Slots(a, pads), "from unassigned replaces");
+    Check.Equal("Xbox", string.Join(",", a.Unassigned(pads)), "replaced one goes to unassigned");
+    a.Drop("keyboard", -1, pads);
+    Check.Equal("Xbox|PS5", Filled(a, pads), "dragged out: refilled from spares");
+    var one = L("Xbox");
+    var b = new JoystickAssignment(L("Xbox", "keyboard"), null);
+    b.Drop("Xbox", -1, one);
+    Check.Equal("Xbox|keyboard", Filled(b, one), "the only controller dragged out is refilled");
+    b.SetEnabled("Xbox", false);
+    b.Drop("Xbox", -1, one);
+    Check.Equal("keyboard|", Filled(b, one), "an unchecked one stays out");
+    Check.Equal(0, b.SlotOf("keyboard", one), "slot of");
+    Check.Equal(-1, b.SlotOf("Xbox", one), "unassigned slot");
+    Check.Equal("keyboard|", Slots(new JoystickAssignment(L("keyboard", "keyboard"), null), L()), "one input per slot");
+  }
+
+  // --- Controller Priority
+
+  public static void PriorityPrefersControllerOverKeyboardForDriver()
+  {
+    var on = new JoystickAssignment(L("", "PS5"), null);
+    on.AutoFill(L("PS5"), controllerPriority: true);
+    Check.Equal("PS5|keyboard", Slots(on, L("PS5")), "operator's controller moves to driver, keyboard to operator");
+    var off = new JoystickAssignment(L("", "PS5"), null);
+    off.AutoFill(L("PS5"), controllerPriority: false);
+    Check.Equal("keyboard|PS5", Slots(off, L("PS5")), "off: spare keyboard drives");
+    Check.True(new Settings().ControllerPriority, "on by default");
+    Check.True(!Settings.FromJson("{\"controllerPriority\": false}").ControllerPriority, "read from settings");
+  }
+
+  public static void ConnectingControllerWaitsForIdleKeyboard()
+  {
+    var pads = L("Xbox");
+    var a = new JoystickAssignment(L("keyboard", ""), null);
+    a.ControllerConnected("Xbox", true);
+    a.AutoFill(pads, true);
+    Check.Equal("keyboard|Xbox", Slots(a, pads), "goes to operator first");
+    Check.True(!a.TryPromote(pads, keyboardIdle: false), "keyboard in use: waits");
+    Check.Equal("keyboard|Xbox", Slots(a, pads), "unchanged while waiting");
+    Check.True(a.TryPromote(pads, keyboardIdle: true), "idle: promoted");
+    Check.Equal("Xbox|keyboard", Slots(a, pads), "swapped with the keyboard");
+    Check.True(!a.TryPromote(pads, true), "only once per connect");
+  }
+
+  public static void PromotionSendsKeyboardToUnassignedWhenOperatorIsTaken()
+  {
+    var pads = L("PS5", "Xbox");
+    var a = new JoystickAssignment(L("keyboard", "PS5"), null);
+    a.ControllerConnected("Xbox", true);
+    Check.True(a.TryPromote(pads, true), "promoted");
+    Check.Equal("Xbox|PS5", Slots(a, pads), "operator kept");
+    Check.True(a.IsEnabled("keyboard") && a.Unassigned(pads).Contains("keyboard"), "keyboard unassigned but still checked");
+  }
+
+  public static void PromotionCancelledByDragUncheckOrSettingOff()
+  {
+    var pads = L("Xbox");
+    var a = new JoystickAssignment(L("keyboard", ""), null);
+    a.ControllerConnected("Xbox", true);          // waiting while the keyboard is in use
+    a.AutoFill(pads, true);
+    a.CancelPromotion();                          // the app does this on every drag
+    a.Drop("Xbox", 1, pads);
+    a.AutoFill(pads, true);
+    Check.True(!a.TryPromote(pads, true), "drag cancels");
+    Check.Equal("keyboard|Xbox", Slots(a, pads), "manual choice kept");
+
+    a.ControllerConnected("Xbox", true);
+    a.SetEnabled("Xbox", false);
+    Check.True(!a.TryPromote(pads, true), "unchecking cancels");
+
+    var off = new JoystickAssignment(L("keyboard", ""), null);
+    off.ControllerConnected("Xbox", false);
+    Check.True(!off.TryPromote(pads, true), "setting off: no promotion");
+    var dis = new JoystickAssignment(L("keyboard", ""), new[] { "Xbox" });
+    dis.ControllerConnected("Xbox", true);
+    Check.True(!dis.TryPromote(pads, true), "an unchecked controller isn't promoted");
+    var notKb = new JoystickAssignment(L("PS5", ""), null);
+    notKb.ControllerConnected("Xbox", true);
+    Check.True(!notKb.TryPromote(L("PS5", "Xbox"), true), "only replaces the keyboard");
+  }
+
+  public static void KeyboardIdleAfterTwoSeconds()
+  {
+    var k = new KeyboardIdle();
+    var t = new DateTime(2026, 1, 1, 12, 0, 0);
+    Check.True(k.IsIdle(t), "never used");
+    k.Update(true, t);
+    Check.True(!k.IsIdle(t.AddSeconds(1.9)), "used 1.9 s ago");
+    k.Update(false, t.AddSeconds(1));
+    Check.True(k.IsIdle(t.AddSeconds(2)), "idle after 2 s");
+    Check.True(new JoystickState().IsNeutral, "neutral");
+    var j = new JoystickState(); j.Buttons[3] = true;
+    Check.True(!j.IsNeutral, "button down");
+  }
+
+  public static void SavingControllerPriorityKeepsTheUsersKeys()
+  {
+    var f = new SettingsFile(Path.Combine(TempDir(), "settings.json"));
+    File.WriteAllText(f.Path, "{\"myOwnKey\": 5}");
+    f.Load();
+    Check.True(f.SaveControllerPriority(false), "saved");
+    f.Load();
+    Check.True(!f.Current.ControllerPriority, "round trip");
+    Check.True(File.ReadAllText(f.Path).Contains("myOwnKey"), "kept");
+  }
+
+  public static void DisabledInputsAndDuplicateNames()
+  {
+    var a = new JoystickAssignment(null, new[] { "keyboard" });
+    Check.True(!a.IsEnabled("keyboard"), "disabled");
+    a.SetEnabled("keyboard", true);
+    a.SetEnabled("Xbox", false);
+    Check.True(a.IsEnabled("keyboard") && !a.IsEnabled("Xbox"), "toggled");
+    Check.Equal("Xbox,PS5,Xbox #2,Xbox #3", string.Join(",", JoystickAssignment.ControllerIds(L("Xbox", "PS5", "Xbox", "Xbox"))), "ids");
+  }
+
+  public static void OldDriverChoicesCarryOver()
+  {
+    var pads = L("Xbox");
+    Check.Equal("Xbox|keyboard", Filled(JoystickAssignment.FromLegacy("ControllerDrives", 1), pads), "controller drives");
+    Check.Equal("keyboard|Xbox", Filled(JoystickAssignment.FromLegacy("KeyboardDrives", 1), pads), "keyboard drives");
+    Check.Equal("keyboard|", Slots(JoystickAssignment.FromLegacy("KeyboardOnly", 1), pads), "keyboard only");
+    Check.True(!JoystickAssignment.FromLegacy("ControllerOnly", 1).IsEnabled("keyboard"), "controller only disables the keyboard");
+    Check.True(!JoystickAssignment.FromLegacy("", -1).IsEnabled("keyboard"), "keyboardSlot -1 disables the keyboard");
+    Check.True(JoystickAssignment.FromLegacy("", 1).IsEnabled("keyboard"), "default enabled");
+    Check.True(!Settings.FromJson("{\"keyboardSlot\": 1}").HasJoystickKeys, "old file has no joystick keys");
+    var s = Settings.FromJson("{\"joystickSlots\": [\"keyboard\", \"\"], \"disabledInputs\": [\"Xbox\"]}");
+    Check.True(s.HasJoystickKeys, "new keys read");
+    Check.Equal("keyboard|", string.Join("|", s.JoystickSlots), "slots read");
+    Check.Equal("Xbox", s.DisabledInputs[0], "disabled read");
+  }
+
+  public static void SavingJoysticksKeepsTheUsersKeys()
+  {
+    var dir = TempDir();
+    var f = new SettingsFile(Path.Combine(dir, "settings.json"));
+    File.WriteAllText(f.Path, "{\"keyboardSlot\": 1, \"myOwnKey\": {\"a\": [1, 2.5]}, \"keyboardApps\": [\"java\"]}");
+    f.Load();
+    var a = new JoystickAssignment(L("keyboard", "Xbox"), new[] { "PS5" });
+    Check.True(f.SaveJoysticks(a), "saved");
+    var root = Json.Obj(Json.Parse(File.ReadAllText(f.Path)));
+    Check.True(root.ContainsKey("myOwnKey"), "unknown key kept");
+    Check.Equal("java", Json.Strings(root["keyboardApps"])[0], "user value kept");
+    Check.True(!root.ContainsKey("simulatorURL"), "defaults not added");
+    f.Load();
+    Check.Equal("keyboard|Xbox", string.Join("|", f.Current.JoystickSlots), "slots round trip");
+    Check.Equal("PS5", f.Current.DisabledInputs[0], "disabled round trip");
+    File.WriteAllText(f.Path, "{ broken");
+    Check.True(!f.SaveJoysticks(a), "a broken file isn't overwritten");
+    Check.Equal("{ broken", File.ReadAllText(f.Path), "untouched");
+    // First run writes the new keys with the defaults.
+    var g = new SettingsFile(Path.Combine(dir, "new", "settings.json"));
+    g.Load();
+    Check.True(g.Current.HasJoystickKeys, "first-run file has the keys");
+    Check.Equal("controller|keyboard", string.Join("|", g.Current.JoystickSlots), "default slots");
+  }
+
+  public static void BatteryLabels()
+  {
+    Check.Equal("", Battery.Label(-1), "unknown shows nothing");
+    Check.Equal("battery: low", Battery.Label(1), "low");
+    Check.Equal("battery: full", Battery.Label(3), "full");
+    Check.Equal("wired", Battery.Label(4), "wired");
+    Check.Equal("", Battery.Label(5), "max isn't a level");
+    Check.True(Battery.IsLow(0) && !Battery.IsLow(2), "low");
   }
 
   // --- Keyboard joystick
@@ -236,11 +445,12 @@ static class CoreTests
   {
     var path = Path.Combine(TempDir(), "state.json");
     Check.Equal(Mode.Teleop, AppState.Load(path).Mode, "defaults with no file");
-    new AppState { Mode = Mode.Test, Station = "blue3", Inputs = Inputs.KeyboardOnly }.Save(path);
+    new AppState { Mode = Mode.Test, Station = "blue3" }.Save(path);
     var st = AppState.Load(path);
     Check.Equal(Mode.Test, st.Mode, "mode");
     Check.Equal("blue3", st.Station, "station");
-    Check.Equal(Inputs.KeyboardOnly, st.Inputs, "inputs");
+    File.WriteAllText(path, "{\"mode\":\"Teleop\",\"inputs\":\"KeyboardDrives\"}");
+    Check.Equal("KeyboardDrives", AppState.Load(path).LegacyInputs, "old driver choice read");
     File.WriteAllText(path, "{\"station\":\"purple9\"}");
     Check.Equal("red1", AppState.Load(path).Station, "bad station ignored");
   }

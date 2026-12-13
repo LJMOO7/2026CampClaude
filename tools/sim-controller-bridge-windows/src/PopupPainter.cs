@@ -19,13 +19,24 @@ namespace SimControllerBridge
     public string EnableKey = "return";
     public Mode Mode = Mode.Teleop;
     public string Station = "red1";
-    public Inputs Inputs = Inputs.ControllerDrives;
-    public List<KeyValuePair<string, string>> Devices = new List<KeyValuePair<string, string>>(); // "Joystick 0" -> name
+    public string JoysticksSummary = "";     // e.g. "Xbox Controller, Keyboard"
+    public List<DeviceRow> Devices = new List<DeviceRow>();
     public string Last = "";
     public List<string> Warnings = new List<string>();
     public string LayoutName = "Layout 1";
     public string LayoutInfo = "";
     public int LayoutCount = 1;
+  }
+
+  // A status line: "Joystick 0", "Xbox Controller", and on the right "battery: low".
+  class DeviceRow
+  {
+    public string Name, Value, Detail;
+    public bool Dim;      // empty, disabled or not sending
+    public bool Warn;     // a low battery
+
+    public DeviceRow(string name, string value, string detail = "", bool dim = false, bool warn = false)
+    { Name = name; Value = value; Detail = detail ?? ""; Dim = dim; Warn = warn; }
   }
 
   class Hit
@@ -211,14 +222,15 @@ namespace SimControllerBridge
         }
         y += 32 + 14;
 
-        // --- Driver (opens a menu)
-        Text(g, "Driver", label, Theme.Muted, Pad, y);
+        // --- Joysticks (opens the Joysticks window)
+        Text(g, "Joysticks", label, Theme.Muted, Pad, y);
         y += 18;
         var dr = new RectangleF(Pad, y, Inner, 34);
-        FillRound(g, dr, 9, hot("driver") ? Theme.CardHover : Theme.Card, Theme.Border);
-        Text(g, Slots.Label(m.Inputs), body, Theme.Text, dr.X + 12, dr.Y + 8, Inner - 40);
-        Chevron(g, dr.Right - 20, dr.Y + 15);
-        hit(dr, "driver");
+        FillRound(g, dr, 9, hot("joysticks") ? Theme.CardHover : Theme.Card, Theme.Border);
+        float ew = g.MeasureString("Joysticks…", small).Width;
+        Text(g, m.JoysticksSummary, body, Theme.Text, dr.X + 12, dr.Y + 8, Inner - ew - 36);
+        Text(g, "Joysticks…", small, hot("joysticks") ? Theme.AccentHover : Theme.Accent, dr.Right - ew - 12, dr.Y + 9);
+        hit(dr, "joysticks");
         y += 34 + 18;
 
         // --- Inputs card
@@ -231,8 +243,9 @@ namespace SimControllerBridge
         if (m.Devices.Count == 0) Row(g, small, Theme.Faint, "Inputs", "none", ir.X + 14, iy, Inner - 28);
         foreach (var d in m.Devices)
         {
-          bool off = d.Value.StartsWith("off") || d.Value.StartsWith("none");
-          Row(g, small, off ? Theme.Faint : Theme.Accent, d.Key, d.Value, ir.X + 14, iy, Inner - 28);
+          float dw = d.Detail.Length == 0 ? 0 : g.MeasureString(d.Detail, small).Width + 6;
+          Row(g, small, d.Dim ? Theme.Faint : Theme.Accent, d.Name, d.Value, ir.X + 14, iy, Inner - 28 - dw);
+          if (dw > 0) Text(g, d.Detail, small, d.Warn ? Theme.Amber : Theme.Muted, ir.Right - 14 - dw, iy, dw, StringAlignment.Far);
           iy += 22;
         }
         y = ir.Bottom + 18;

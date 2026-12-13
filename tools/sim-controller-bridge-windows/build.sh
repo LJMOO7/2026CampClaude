@@ -21,10 +21,35 @@ if [ ! -f "$BUILD/sdl/SDL2.dll" ]; then
 fi
 echo "$SDL_SHA256  $BUILD/sdl/SDL2.dll" | shasum -a 256 -c --quiet
 
+# ViGEm client (talks to the ViGEmBus driver; it carries its native part inside).
+VIGEM_VERSION="1.17.178"
+VIGEM_SHA256="10bdcbf908f30094cafd1af541a31488e711e057dd713ef01933a0095087bba3"
+if [ ! -f "$BUILD/vigem/Nefarius.ViGEm.Client.dll" ]; then
+  echo "Downloading the ViGEm client..."
+  mkdir -p "$BUILD/vigem/pkg"
+  curl -sSfL -o "$BUILD/vigem/vigem.nupkg" \
+    "https://api.nuget.org/v3-flatcontainer/nefarius.vigem.client/$VIGEM_VERSION/nefarius.vigem.client.$VIGEM_VERSION.nupkg"
+  (cd "$BUILD/vigem/pkg" && unzip -o -q ../vigem.nupkg)
+  cp "$BUILD/vigem/pkg/lib/net452/Nefarius.ViGEm.Client.dll" "$BUILD/vigem/"
+fi
+echo "$VIGEM_SHA256  $BUILD/vigem/Nefarius.ViGEm.Client.dll" | shasum -a 256 -c --quiet
+
+# The ViGEmBus driver installer (BSD-3-Clause), bundled so it's one download.
+BUS_VERSION="1.22.0"
+BUS_FILE="ViGEmBus_${BUS_VERSION}_x64_x86_arm64.exe"
+BUS_SHA256="89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a"
+mkdir -p "$BUILD/vigembus"
+if [ ! -f "$BUILD/vigembus/$BUS_FILE" ]; then
+  echo "Downloading the ViGEmBus installer..."
+  curl -sSfL -o "$BUILD/vigembus/$BUS_FILE" "https://github.com/nefarius/ViGEmBus/releases/download/v$BUS_VERSION/$BUS_FILE"
+  curl -sSfL -o "$BUILD/vigembus/LICENSE-ViGEmBus.txt" "https://raw.githubusercontent.com/nefarius/ViGEmBus/master/LICENSE"
+fi
+echo "$BUS_SHA256  $BUILD/vigembus/$BUS_FILE" | shasum -a 256 -c --quiet
+
 REFS="-r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Web.Extensions.dll -r:System.Net.Http.dll"
 
 echo "Drawing the icon..."
-csc -nologo -langversion:7.3 -out:"$BUILD/MakeIcon.exe" $REFS \
+csc -nologo -langversion:7.3 -out:"$BUILD/MakeIcon.exe" $REFS -r:"$BUILD/vigem/Nefarius.ViGEm.Client.dll" \
   "$HERE/tools/MakeIconMain.cs" "$HERE/src/"*.cs -main:MakeIconMain
 mono "$BUILD/MakeIcon.exe" "$BUILD/AppIcon.ico"
 
@@ -50,7 +75,7 @@ WINREFS=()
 for a in mscorlib System System.Core System.Drawing System.Windows.Forms System.Web.Extensions System.Net.Http; do
   WINREFS+=("-r:$REF/$a.dll")
 done
-csc -nologo -noconfig -nostdlib "${WINREFS[@]}" \
+csc -nologo -noconfig -nostdlib "${WINREFS[@]}" -r:"$BUILD/vigem/Nefarius.ViGEm.Client.dll" \
   -langversion:7.3 -optimize+ -target:winexe -platform:x64 \
   -out:"$BUILD/app/SimControllerBridge.exe" -win32icon:"$BUILD/AppIcon.ico" -win32manifest:"$HERE/src/app.manifest" \
   "$HERE/src/"*.cs
@@ -59,6 +84,9 @@ if command -v monodis >/dev/null && monodis --memberref "$BUILD/app/SimControlle
   echo "error: the exe uses a String.Split overload that Windows doesn't have" >&2; exit 1
 fi
 cp "$BUILD/sdl/SDL2.dll" "$BUILD/app/"
+cp "$BUILD/vigem/Nefarius.ViGEm.Client.dll" "$BUILD/app/"
+mkdir -p "$BUILD/app/ViGEmBus driver (run once)"
+cp "$BUILD/vigembus/$BUS_FILE" "$BUILD/vigembus/LICENSE-ViGEmBus.txt" "$BUILD/app/ViGEmBus driver (run once)/"
 cp "$BUILD/sdl/README-SDL.txt" "$BUILD/app/"
 cat > "$BUILD/app/README.txt" <<'TXT'
 Sim Controller Bridge for Windows
@@ -73,6 +101,8 @@ robot simulator, and acts as its Driver Station.
    Drag the icon out of the ^ panel onto the taskbar to keep it in view.
 
 If Windows SmartScreen warns about an unknown app, click "More info", then "Run anyway".
+Real Driver Station: run "ViGEmBus driver (run once)\ViGEmBus_*.exe" once (admin, may need a
+reboot), then turn on Settings > Virtual Xbox controller in the pop-up. Details are in the README.
 Settings and window layouts: %APPDATA%\Sim Controller Bridge
 TXT
 rm -f "$BUILD/$NAME (Windows).zip"
