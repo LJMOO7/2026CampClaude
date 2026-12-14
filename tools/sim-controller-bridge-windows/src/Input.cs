@@ -27,6 +27,41 @@ namespace SimControllerBridge
 
     // Sticks closer to center than this read 0 (set from settings; fixes stick drift).
     public static double StickDeadzone = 0.10;
+    public Action<string> Log;
+
+    // A stick that rests off-center (drift) is learned when the controller connects: for
+    // the first half second its sticks are sampled, and if they sit still within 0.25 of
+    // center, that resting spot becomes zero. Until then the sticks read 0.
+    const int CalibrationReads = 25;
+    static readonly int[] StickAxes = { 0, 1, 4, 5 };
+    readonly double[] center = new double[6];
+    readonly double[] low = { 9, 9, 9, 9, 9, 9 };
+    readonly double[] high = { -9, -9, -9, -9, -9, -9 };
+    readonly double[] sum = new double[6];
+    int reads;
+    bool calibrated;
+
+    void Calibrate(double[] raw)
+    {
+      foreach (int a in StickAxes) { sum[a] += raw[a]; if (raw[a] < low[a]) low[a] = raw[a]; if (raw[a] > high[a]) high[a] = raw[a]; }
+      if (++reads < CalibrationReads) return;
+      calibrated = true;
+      var note = new List<string>();
+      foreach (int a in StickAxes)
+      {
+        double mean = sum[a] / reads;
+        if (high[a] - low[a] < 0.06 && Math.Abs(mean) <= 0.25) center[a] = mean;   // otherwise it was moving: leave it
+        note.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:+0.00;-0.00;0.00}", center[a]));
+      }
+      if (Log != null) Log(Name + " stick rest offsets (LX, LY, RX, RY): " + string.Join(", ", note) + ".");
+    }
+
+    // Starts the resting-center measurement again (the controller must be untouched).
+    public void Recalibrate()
+    {
+      reads = 0; calibrated = false;
+      for (int i = 0; i < 6; i++) { sum[i] = 0; low[i] = 9; high[i] = -9; center[i] = 0; }
+    }
 
     // Xbox layout. SDL's controller API already maps Xbox, PlayStation and
     // Nintendo controllers onto it; with SDL_GAMECONTROLLER_USE_BUTTON_LABELS
@@ -42,6 +77,8 @@ namespace SimControllerBridge
         axis(Sdl.AXIS_LEFTX), axis(Sdl.AXIS_LEFTY), axis(Sdl.AXIS_TRIGGERLEFT),
         axis(Sdl.AXIS_TRIGGERRIGHT), axis(Sdl.AXIS_RIGHTX), axis(Sdl.AXIS_RIGHTY),
       };
+      if (!calibrated) Calibrate(s.Axes);
+      foreach (int a in StickAxes) s.Axes[a] = calibrated ? Math.Max(-1.0, Math.Min(1.0, s.Axes[a] - center[a])) : 0.0;
       JoystickState.RadialDeadzone(ref s.Axes[0], ref s.Axes[1], StickDeadzone);
       JoystickState.RadialDeadzone(ref s.Axes[4], ref s.Axes[5], StickDeadzone);
       s.Buttons = new[]
@@ -66,7 +103,8 @@ namespace SimControllerBridge
     bool byPosition = true;
     public string Error = "";
     // Set while the bridge's own virtual Xbox 360 pad is appearing, so it isn't read back.
-    public Func<bool> IgnoreNewXbox360;
+    // Says whether a controller with these USB ids is one of the bridge's own virtual pads.
+    public Func<ushort, ushort, bool> IsVirtualPad;
 
     public Controllers(Action<string> log) { this.log = log; }
 
@@ -136,7 +174,10 @@ namespace SimControllerBridge
       if (list.Any(c => c.InstanceId == id)) return;   // already open
       int type = Sdl.SDL_GameControllerGetType(h);
       var name = Sdl.Utf8(Sdl.SDL_GameControllerName(h));
-      if (IgnoreNewXbox360 != null && IgnoreNewXbox360() && name != null && name.IndexOf("Xbox 360", StringComparison.OrdinalIgnoreCase) >= 0)
+      ushort vid = 0, pid = 0;
+      try { vid = Sdl.SDL_GameControllerGetVendor(h); pid = Sdl.SDL_GameControllerGetProduct(h); }
+      catch (EntryPointNotFoundException) { }
+      if (IsVirtualPad != null && IsVirtualPad(vid, pid))
       {
         Sdl.SDL_GameControllerClose(h);
         return;
@@ -146,6 +187,7 @@ namespace SimControllerBridge
         Handle = h, InstanceId = id, Name = string.IsNullOrEmpty(name) ? "game controller" : name,
         Nintendo = type == Sdl.TYPE_SWITCH_PRO || type == Sdl.TYPE_JOYCON_LEFT || type == Sdl.TYPE_JOYCON_RIGHT || type == Sdl.TYPE_JOYCON_PAIR,
       };
+      c2.Log = log;
       list.Add(c2);
       log("Controller connected: " + c2.Name + (c2.Nintendo && byPosition ? " (face buttons by position)" : ""));
     }

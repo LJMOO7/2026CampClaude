@@ -39,6 +39,8 @@ namespace SimControllerBridge
     volatile bool realDriverStation;
     readonly object dsLock = new object();
     bool? dsEnabled; Mode? dsMode; string dsStation;
+    readonly HashSet<string> seenDs = new HashSet<string>();      // distinct messages logged so far
+    readonly Queue<string> dsDebug = new Queue<string>();
     public string LastMessage = "";
     public bool KeysCaught;              // the keyboard hook is installed
     public event Action Changed;         // icon or status may need updating
@@ -58,7 +60,8 @@ namespace SimControllerBridge
       Controller.StickDeadzone = S.StickDeadzone;
       Pads = new Controllers(Log);
       // The virtual pad shows up in SDL as another Xbox controller; ignore it.
-      Pads.IgnoreNewXbox360 = () => virtualPads.Any(v => v != null && (DateTime.UtcNow - v.CreatedAt).TotalSeconds < 3);
+      // The virtual pads show up in SDL as controllers (under their own names); never read them back.
+      Pads.IsVirtualPad = (vid, pid) => VirtualPad.IsOurs(vid, pid);
       Sim = new SimConnection(() => S.SimulatorURL);
       Sim.OnConnected += () =>
       {
@@ -70,6 +73,8 @@ namespace SimControllerBridge
       Sim.OnLost += () => Log("Lost connection to the simulator. Retrying...");
       Sim.OnReceived += text =>
       {
+        if (text.IndexOf("DriverStation", StringComparison.Ordinal) >= 0 && seenDs.Count < 25 && seenDs.Add(text))
+          lock (dsLock) dsDebug.Enqueue(text.Length > 220 ? text.Substring(0, 220) : text);
         if (!realDriverStation || text.IndexOf("DriverStation", StringComparison.Ordinal) < 0) return;
         bool? en; Mode? mode; string st;
         if (!DriverStation.TryParseState(text, out en, out mode, out st)) return;
@@ -126,7 +131,18 @@ namespace SimControllerBridge
       return i < 0 ? null : Pads.Connected[i];
     }
 
-    public static string InputName(string id) { return id == JoystickAssignment.KeyboardId ? "Keyboard" : id; }
+    public static string InputName(string id) { return id == JoystickAssignment.KeyboardId ? "Keyboard" : ShortName(id); }
+
+    // "Nintendo Switch Pro Controller" -> "Switch Pro", "Xbox Wireless Controller" -> "Xbox".
+    // Display only; settings keep the full name.
+    public static string ShortName(string name)
+    {
+      string n = name;
+      foreach (var word in new[] { "Nintendo ", "Microsoft ", "Sony ", " Wireless", " Controller", " Gamepad" })
+        n = n.Replace(word, "");
+      n = n.Replace("(", "").Replace(")", "").Trim();
+      return n.Length == 0 ? name : n;
+    }
 
     public void DropInput(string id, int slot)
     {
@@ -180,7 +196,13 @@ namespace SimControllerBridge
       if (virtualPadFailed) return false;
       try
       {
-        for (int i = 0; i < virtualPads.Length; i++) if (virtualPads[i] == null) virtualPads[i] = new VirtualPad();
+        // One at a time, with a pause, so Windows (and the Driver Station) list Driver before Operator.
+        for (int i = 0; i < virtualPads.Length; i++)
+          if (virtualPads[i] == null)
+          {
+            if (i > 0) System.Threading.Thread.Sleep(1500);
+            virtualPads[i] = new VirtualPad(i, i == 0 ? "Driver" : "Operator");
+          }
         Log("Two virtual Xbox controllers created (driver, operator). In the Driver Station's USB tab, drag them to slots 0 and 1 (driver first), then press Rescan.");
         return true;
       }
@@ -235,8 +257,12 @@ namespace SimControllerBridge
       Log("Joysticks: " + string.Join(", ", Joysticks.Resolve(ids).Select((x, i) => i + " " + (x.Length == 0 ? "empty" : InputName(x)))) + ".");
     }
 
+    string lastConnectError = "";
+
     void Tick()
     {
+      var ce = Sim.LastError;
+      if (!Sim.Connected && ce.Length > 0 && ce != lastConnectError) { lastConnectError = ce; Log("Can't connect to the simulator: " + ce); }
       Front.Update();
       bool paused = TypingElsewhere && KeyboardAppInFront();
       if (paused != wasPaused) Log(paused ? "Keyboard paused: a menu is open." : "Keyboard driving again.");
@@ -298,7 +324,11 @@ namespace SimControllerBridge
     void ApplyRealDriverStation()
     {
       bool? en; Mode? mode; string st;
-      lock (dsLock) { en = dsEnabled; mode = dsMode; st = dsStation; dsEnabled = null; dsMode = null; dsStation = null; }
+      lock (dsLock)
+      {
+        en = dsEnabled; mode = dsMode; st = dsStation; dsEnabled = null; dsMode = null; dsStation = null;
+        while (dsDebug.Count > 0) Log("Simulator sent: " + dsDebug.Dequeue());
+      }
       if (en != null && en.Value != RobotEnabled) { RobotEnabled = en.Value; Log("Driver Station: robot " + (RobotEnabled ? "ENABLED." : "DISABLED.")); }
       if (mode != null && mode.Value != State.Mode) { State.Mode = mode.Value; State.Save(statePath); Log("Driver Station: mode " + State.Mode + "."); }
       if (st != null && st != State.Station) { State.Station = st; State.Save(statePath); Log("Driver Station: alliance station " + DriverStation.StationLabel(st) + "."); }

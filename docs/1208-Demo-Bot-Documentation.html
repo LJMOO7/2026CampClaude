@@ -146,7 +146,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="brand">Team 1208<span>Demo bot software guide</span></div>
   <ol>
     <li><a href="#start">1. Quick start</a>
-      <ol><li><a href="#start-sim">Run the simulator</a></li><li><a href="#start-robot">Run the real robot</a></li><li><a href="#modes">Robot modes</a></li></ol></li>
+      <ol><li><a href="#start-sim">Run the simulator</a></li><li><a href="#start-realds">Use the real Driver Station in the simulator (Windows)</a></li><li><a href="#start-robot">Run the real robot</a></li><li><a href="#modes">Robot modes</a></li></ol></li>
     <li><a href="#controls">2. Controls</a>
       <ol><li><a href="#driver">Controller</a></li><li><a href="#keyboard">Keyboard</a></li></ol></li>
     <li><a href="#features">3. How features behave</a>
@@ -181,6 +181,20 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>Press <kbd>Return</kbd> while the sim, AdvantageScope or Elastic is in front to enable or disable.</li>
   </ol>
   <div class="note">The bridge enables the robot in Teleop as soon as it connects to a newly started sim. Disable it right away if you don’t want it moving.</div>
+
+  <h3 id="start-realds">Use the real Driver Station in the simulator (Windows)</h3>
+  <p>The real Driver Station sees a plain gamepad as only 4 axes (no trigger axes, right stick on axes 2 and 3), which the robot code reads wrongly. The Windows bridge can instead play your controller and keyboard through two virtual Xbox controllers, so the Driver Station sees proper 6-axis Xbox controllers.</p>
+  <ol class="steps">
+    <li>Run the <b>ViGEmBus</b> installer from the bridge zip once (as administrator; it may ask for a reboot). It has x64 and ARM64 builds.</li>
+    <li>Keep <code>SimControllerBridge.exe</code>, <code>SDL2.dll</code> and <code>Nefarius.ViGEm.Client.dll</code> together, start the bridge, and turn on <b>Settings → Virtual Xbox controller (real Driver Station)</b>.</li>
+    <li>In the Driver Station’s <b>USB</b> tab press <b>Rescan</b> and put <b>Driver</b> in slot 0 and <b>Operator</b> in slot 1, above any real gamepad. (If you restart the bridge and they come back switched, drag them once.)</li>
+    <li>The Driver Station now drives the robot. The bridge stops sending joysticks and enable to the sim, and instead shows what the Driver Station is doing (enabled, mode, alliance station). Change those in the Driver Station; the bridge’s own Enable, mode and station buttons say so and do nothing.</li>
+  </ol>
+  <ul>
+    <li><b>Driver</b> and <b>Operator</b> carry whatever is assigned to joystick 0 and 1 in the bridge’s <b>Joysticks</b> window, the keyboard included. The keyboard works while the Driver Station is in front (or set <code>keyboardApps</code> to include <code>"*"</code> for any window).</li>
+    <li>Stick drift: when a controller connects, the bridge measures where its sticks rest and subtracts it, then ignores anything inside <code>stickDeadzone</code> (default 0.10). Keep the sticks untouched for the first half second after connecting.</li>
+    <li>The robot code ignores trigger values from any controller that doesn’t report the full 6-axis Xbox layout, so a plain gamepad left in slot 0 or 1 can’t press a trigger with its right stick.</li>
+  </ul>
 
   <h3 id="start-robot">Run the real robot</h3>
   <ol class="steps">
@@ -277,7 +291,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </details>
 
   <h3 id="keyboard">Keyboard (simulator only)</h3>
-  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front.</p>
+  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front (or the Driver Station, when the bridge is using the real Driver Station).</p>
   <div class="fig" id="kb-fig">
     <div class="fig-bar">
       <div class="seg" role="group" aria-label="Keyboard role">
@@ -480,6 +494,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is Swerve Lock on (<b>Drive → Swerve Mode Status</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
     <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>Accessibility</b> and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
     <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
+    <tr><td>Driver Station sees no controller input (Windows)</td><td class="wrap">Is the <b>Virtual Xbox controller</b> setting on and are <b>Driver</b> and <b>Operator</b> in USB slots 0 and 1? Is the controller connected to the VM or PC (the bridge log, <code>%APPDATA%\Sim Controller Bridge\bridge.log</code>, says <i>Controller connected</i>)? For the keyboard, click the Driver Station first.</td></tr>
+    <tr><td>Bridge doesn’t follow the Driver Station</td><td class="wrap">The bridge log should say <i>Connected to the simulator</i>. If it says <i>Can’t connect to the simulator</i>, start the sim first (only one WebSocket client can connect at a time). The bridge follows the Driver Station’s enable, mode and alliance station.</td></tr>
     <tr><td>Bridge icon is slashed</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
     <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A. (The real robot zeroes its heading by itself when the Driver Station first says the alliance, assuming it faces that way then.)</td></tr>
     <tr><td>Robot is slow</td><td class="wrap">Slow mode is on (<b>Drive → Speed</b> red; press Y), or <b>Max Speed</b> was lowered (D-pad right).</td></tr>
@@ -499,7 +515,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="cards">
     <div class="card"><h3>Sim Controller Bridge</h3>
       <p>Feeds Xbox, PlayStation and Switch controllers and the keyboard into the sim, and replaces the Driver Station. A Mac menu bar app (<code>tools/sim-controller-bridge/</code>) and a Windows tray app (<code>tools/sim-controller-bridge-windows/</code>) with the same features and settings file.</p>
-      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Pick who drives by dragging: each input (the keyboard and every connected controller) is a row you drag onto <b>Joystick 0 (driver)</b>, <b>Joystick 1 (operator)</b> or <b>Unassigned</b>. Dropping onto a taken joystick swaps the two. On a Mac it’s the <b>Inputs</b> submenu (hover it in the menu bar menu); on Windows, the <b>Joysticks</b> window.</li><li>Empty joysticks fill by themselves whenever inputs change (and at startup): joystick 0 (driver) first, with a connected input that’s turned on, controllers before the keyboard. If nothing is spare, the operator’s input moves to the driver. A controller that comes back after being replaced waits in <b>Unassigned</b> unless a joystick is free.</li><li><b>Controller Priority</b> (in the menu, on by default; <code>controllerPriority</code> in the settings): when a controller that’s turned on connects while the keyboard is driving, the controller takes joystick 0 once no driving key has been pressed for 2 seconds. The keyboard moves to joystick 1 if it’s free, or else to <b>Unassigned</b>. Dragging anything, or turning that controller off, cancels the wait. With it off, the controller becomes the operator.</li><li>Each input can be turned off (its checkbox, or a click on its row on a Mac). An input that’s off sends nothing and is never moved by itself, so turn a controller off before dragging it to <b>Unassigned</b> if you want it to stay there.</li><li>Controllers show their battery (like <i>85%</i> or <i>charging</i>) when the system reports it.</li><li>Saved in the settings file as <code>joystickSlots</code> and <code>disabledInputs</code>. By default the first controller drives and the keyboard is the operator.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code> and <code>SDL2.dll</code> together.</li></ul></div>
+      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Pick who drives by dragging: each input (the keyboard and every connected controller) is a row you drag onto <b>Joystick 0 (driver)</b>, <b>Joystick 1 (operator)</b> or <b>Unassigned</b>. Dropping onto a taken joystick swaps the two. On a Mac it’s the <b>Inputs</b> submenu (hover it in the menu bar menu); on Windows, the <b>Joysticks</b> window.</li><li>Empty joysticks fill by themselves whenever inputs change (and at startup): joystick 0 (driver) first, with a connected input that’s turned on, controllers before the keyboard. If nothing is spare, the operator’s input moves to the driver. A controller that comes back after being replaced waits in <b>Unassigned</b> unless a joystick is free.</li><li><b>Controller Priority</b> (in the menu, on by default; <code>controllerPriority</code> in the settings): when a controller that’s turned on connects while the keyboard is driving, the controller takes joystick 0 once no driving key has been pressed for 2 seconds. The keyboard moves to joystick 1 if it’s free, or else to <b>Unassigned</b>. Dragging anything, or turning that controller off, cancels the wait. With it off, the controller becomes the operator.</li><li>Each input can be turned off (its checkbox, or a click on its row on a Mac). An input that’s off sends nothing and is never moved by itself, so turn a controller off before dragging it to <b>Unassigned</b> if you want it to stay there.</li><li>Controllers show their battery (like <i>85%</i> or <i>charging</i>) when the system reports it.</li><li>Saved in the settings file as <code>joystickSlots</code> and <code>disabledInputs</code>. By default the first controller drives and the keyboard is the operator.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code>, <code>SDL2.dll</code> and <code>Nefarius.ViGEm.Client.dll</code> together. The zip also holds the ViGEmBus driver installer.</li><li>Windows only: <b>Virtual Xbox controller</b> (<code>virtualXboxPad</code>) feeds the real Driver Station through two virtual pads named Driver and Operator, and the bridge follows the Driver Station’s state. <code>stickDeadzone</code> (default 0.10) and automatic stick centering cure drift. See <a href="#start-realds">Use the real Driver Station in the simulator</a>.</li></ul></div>
     <div class="card"><h3>Window layouts</h3>
       <p>In the bridge menu under <b>Window Layout</b>.</p>
       <ul><li><b>Choose Windows…</b> picks which windows to save; the check order is the order they come to the front.</li><li><b>Snap Windows to Layout</b> puts them back.</li><li><b>New</b>, <b>Rename</b> and <b>Delete Layout</b> manage named layouts.</li></ul></div>

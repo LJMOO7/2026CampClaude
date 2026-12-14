@@ -1007,6 +1007,8 @@ namespace SimControllerBridge
     bool sending;
 
     public bool Connected { get { return connected; } }
+    // Why the last attempt to connect failed ("" when none has).
+    public volatile string LastError = "";
     public event Action OnConnected;           // on the UI thread when there is one
     public event Action OnLost;
     public event Action<string> OnReceived;    // on a background thread (tests use it)
@@ -1045,7 +1047,7 @@ namespace SimControllerBridge
         {
           using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(current.Token))
           {
-            timeout.CancelAfter(2000);
+            timeout.CancelAfter(10000);   // a busy machine can take several seconds to answer
             await ws.ConnectAsync(new Uri(url()), timeout.Token).ConfigureAwait(false);
           }
           socket = ws;
@@ -1056,7 +1058,7 @@ namespace SimControllerBridge
           var send = SendAsync(ws, current.Token);
           await Task.WhenAny(receive, send).ConfigureAwait(false);
         }
-        catch (Exception) { }
+        catch (Exception ex) { if (!connected) LastError = ex.GetBaseException().GetType().Name + ": " + ex.GetBaseException().Message; }
         // Stop this connection's loops, so the old sender can't take messages
         // meant for the next connection.
         current.Cancel();

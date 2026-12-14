@@ -21,11 +21,35 @@ namespace SimControllerBridge
     IXbox360Controller pad;
     public DateTime CreatedAt;
 
-    // Throws if the ViGEmBus driver isn't installed.
-    public VirtualPad()
+    // Each slot gets its own USB ids so the Driver Station can show a different, short name
+    // for each (Windows keeps the name per VID/PID, in the registry's joystick OEM list).
+    static readonly ushort[] ProductIds = { 0x028F, 0x02A1 };
+    const ushort VendorId = 0x045E;
+
+    // True for the USB ids the bridge gives its virtual pads.
+    public static bool IsOurs(ushort vendor, ushort product)
+    {
+      return vendor == VendorId && Array.IndexOf(ProductIds, product) >= 0;
+    }
+
+    static void SetDisplayName(ushort product, string name)
+    {
+      try
+      {
+        using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+          @"System\CurrentControlSet\Control\MediaProperties\PrivateProperties\Joystick\OEM\VID_" + VendorId.ToString("X4") + "&PID_" + product.ToString("X4")))
+          k.SetValue("OEMName", name);
+      }
+      catch (Exception) { }   // the default name is fine if this isn't allowed
+    }
+
+    // Throws if the ViGEmBus driver isn't installed. slot 0 = driver, 1 = operator.
+    public VirtualPad(int slot, string name)
     {
       client = new ViGEmClient();
-      pad = client.CreateXbox360Controller();
+      ushort product = ProductIds[Math.Min(slot, ProductIds.Length - 1)];
+      SetDisplayName(product, name);
+      pad = client.CreateXbox360Controller(VendorId, product);
       pad.AutoSubmitReport = false;
       pad.Connect();
       CreatedAt = DateTime.UtcNow;

@@ -139,6 +139,8 @@ namespace SimControllerBridge
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int SDL_GameControllerGetAttached(IntPtr gc);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDL_GameControllerName(IntPtr gc);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int SDL_GameControllerGetType(IntPtr gc);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern ushort SDL_GameControllerGetVendor(IntPtr gc);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern ushort SDL_GameControllerGetProduct(IntPtr gc);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern short SDL_GameControllerGetAxis(IntPtr gc, int axis);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern byte SDL_GameControllerGetButton(IntPtr gc, int button);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDL_GameControllerGetJoystick(IntPtr gc);
