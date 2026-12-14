@@ -23,7 +23,9 @@ namespace SimControllerBridge
     public readonly AppState State;
     public readonly SimConnection Sim;
     public readonly Controllers Pads;
-    VirtualPad virtualPad;
+    // One virtual Xbox controller per joystick slot (0 = driver, 1 = operator), so the
+    // Driver Station sees both and the physical controller can be left out of its list.
+    readonly VirtualPad[] virtualPads = new VirtualPad[2];
     bool virtualPadFailed;
     public readonly KeyboardInput Keyboard = new KeyboardInput();
     public readonly ForegroundApp Front = new ForegroundApp();
@@ -32,6 +34,11 @@ namespace SimControllerBridge
     readonly Timer timer = new Timer { Interval = 20 };
 
     public bool RobotEnabled = true;
+    // With the real Driver Station in charge, its state comes back from the simulator
+    // (on a background thread) and is applied on the next tick.
+    volatile bool realDriverStation;
+    readonly object dsLock = new object();
+    bool? dsEnabled; Mode? dsMode; string dsStation;
     public string LastMessage = "";
     public bool KeysCaught;              // the keyboard hook is installed
     public event Action Changed;         // icon or status may need updating
@@ -48,9 +55,10 @@ namespace SimControllerBridge
       LoadJoysticks();
       // Alliance station from the command line if given (like the macOS app).
       if (args.Length > 0 && DriverStation.Stations.Contains(args[0].ToLowerInvariant())) State.Station = args[0].ToLowerInvariant();
+      Controller.StickDeadzone = S.StickDeadzone;
       Pads = new Controllers(Log);
       // The virtual pad shows up in SDL as another Xbox controller; ignore it.
-      Pads.IgnoreNewXbox360 = () => virtualPad != null && (DateTime.UtcNow - virtualPad.CreatedAt).TotalSeconds < 3;
+      Pads.IgnoreNewXbox360 = () => virtualPads.Any(v => v != null && (DateTime.UtcNow - v.CreatedAt).TotalSeconds < 3);
       Sim = new SimConnection(() => S.SimulatorURL);
       Sim.OnConnected += () =>
       {
@@ -60,6 +68,13 @@ namespace SimControllerBridge
         Log("Connected to the simulator. Robot enabled (" + State.Mode + ", " + DriverStation.StationLabel(State.Station) + ").");
       };
       Sim.OnLost += () => Log("Lost connection to the simulator. Retrying...");
+      Sim.OnReceived += text =>
+      {
+        if (!realDriverStation || text.IndexOf("DriverStation", StringComparison.Ordinal) < 0) return;
+        bool? en; Mode? mode; string st;
+        if (!DriverStation.TryParseState(text, out en, out mode, out st)) return;
+        lock (dsLock) { if (en != null) dsEnabled = en; if (mode != null) dsMode = mode; if (st != null) dsStation = st; }
+      };
     }
 
     public void Start()
@@ -150,20 +165,23 @@ namespace SimControllerBridge
 
     void StopVirtualPad()
     {
-      if (virtualPad == null) return;
-      virtualPad.Dispose();
-      virtualPad = null;
+      for (int i = 0; i < virtualPads.Length; i++)
+      {
+        if (virtualPads[i] == null) continue;
+        virtualPads[i].Dispose();
+        virtualPads[i] = null;
+      }
     }
 
     // Creates the virtual pad when needed. Returns false (and says why, once) if it can't.
     bool EnsureVirtualPad()
     {
-      if (virtualPad != null) return true;
+      if (virtualPads[0] != null && virtualPads[1] != null) return true;
       if (virtualPadFailed) return false;
       try
       {
-        virtualPad = new VirtualPad();
-        Log("Virtual Xbox controller created. In the Driver Station's USB tab, drag it to the top (slot 0), then press Rescan.");
+        for (int i = 0; i < virtualPads.Length; i++) if (virtualPads[i] == null) virtualPads[i] = new VirtualPad();
+        Log("Two virtual Xbox controllers created (driver, operator). In the Driver Station's USB tab, drag them to slots 0 and 1 (driver first), then press Rescan.");
         return true;
       }
       catch (Exception e)
@@ -194,7 +212,15 @@ namespace SimControllerBridge
 
     public bool TypingElsewhere { get { return Front.MenuOpen; } }
 
-    public bool KeyboardAppInFront() { return Front.Is(S.KeyboardApps); }
+    // The real Driver Station, which has to be in front for the keyboard to work in
+    // virtual-controller mode (its window is where you enable and watch the robot).
+    static readonly string[] DriverStationApps = { "DriverStation", "FRC Driver Station" };
+
+    public bool KeyboardAppInFront()
+    {
+      if (S.KeyboardApps.Contains("*")) return true;   // "*" = the keyboard drives whatever is in front
+      return Front.Is(S.KeyboardApps) || (S.VirtualXboxPad && Front.Is(DriverStationApps));
+    }
 
     // The keyboard drives only while a keyboard app is in front and no menu is open.
     public bool KeyboardDriving() { return !TypingElsewhere && KeyboardAppInFront(); }
@@ -239,6 +265,8 @@ namespace SimControllerBridge
       if (Joysticks.TryPromote(ids, keyboardIdle.IsIdle(now))) moved = true;
       if (moved) { SaveJoysticks(); LogJoysticks(ids); }
       bool useVirtual = S.VirtualXboxPad && EnsureVirtualPad();
+      realDriverStation = useVirtual;
+      if (useVirtual) ApplyRealDriverStation();
       if (!S.VirtualXboxPad) StopVirtualPad();
       var shown = Joysticks.Resolve(ids);
       for (int slot = 0; slot < shown.Length; slot++)
@@ -250,7 +278,7 @@ namespace SimControllerBridge
           if (id == JoystickAssignment.KeyboardId) state = keyboardState;
           else state = Pads.Connected[ids.IndexOf(id)].Read();
         }
-        if (useVirtual) { if (slot == 0) virtualPad.Send(state); }
+        if (useVirtual) { if (slot < virtualPads.Length) virtualPads[slot].Send(state); }
         else Sim.Send(state.Message(slot));
         slotsNow.Add(slot);
       }
@@ -266,16 +294,36 @@ namespace SimControllerBridge
       if (h != null) h();
     }
 
+    // Shows what the real Driver Station is doing (enabled, mode, alliance station).
+    void ApplyRealDriverStation()
+    {
+      bool? en; Mode? mode; string st;
+      lock (dsLock) { en = dsEnabled; mode = dsMode; st = dsStation; dsEnabled = null; dsMode = null; dsStation = null; }
+      if (en != null && en.Value != RobotEnabled) { RobotEnabled = en.Value; Log("Driver Station: robot " + (RobotEnabled ? "ENABLED." : "DISABLED.")); }
+      if (mode != null && mode.Value != State.Mode) { State.Mode = mode.Value; State.Save(statePath); Log("Driver Station: mode " + State.Mode + "."); }
+      if (st != null && st != State.Station) { State.Station = st; State.Save(statePath); Log("Driver Station: alliance station " + DriverStation.StationLabel(st) + "."); }
+    }
+
+    // With the real Driver Station in charge, the bridge can't change these; say so.
+    bool DriverStationOwns()
+    {
+      if (!realDriverStation) return false;
+      Log("The real Driver Station is in charge: change this there (the bridge shows what it does).");
+      return true;
+    }
+
     // --- Driver Station
 
     public void ToggleEnabled()
     {
+      if (DriverStationOwns()) return;
       RobotEnabled = !RobotEnabled;
       Log(RobotEnabled ? "Robot ENABLED." : "Robot DISABLED.");
     }
 
     public void SetMode(Mode m)
     {
+      if (DriverStationOwns()) return;
       // Switching modes disables the robot, like the real Driver Station.
       State.Mode = m;
       RobotEnabled = false;
@@ -285,6 +333,7 @@ namespace SimControllerBridge
 
     public void SetStation(string s)
     {
+      if (DriverStationOwns()) return;
       State.Station = s;
       State.Save(statePath);
       Log("Alliance station: " + DriverStation.StationLabel(s) + ".");
@@ -298,6 +347,7 @@ namespace SimControllerBridge
       bool oldByPosition = S.NintendoButtonsByPosition;
       Settings.Load();
       LoadJoysticks();
+      Controller.StickDeadzone = S.StickDeadzone;
       if (S.SimulatorURL != oldUrl) Sim.Reconnect();
       virtualPadFailed = false;
       if (S.NintendoButtonsByPosition != oldByPosition) Pads.Reload(S.NintendoButtonsByPosition);

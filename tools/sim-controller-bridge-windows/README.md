@@ -36,7 +36,11 @@ The real Driver Station reads controllers itself, and a generic gamepad shows up
 3. Turn the setting on. The log says "Virtual Xbox controller created".
 4. In the Driver Station's USB tab, drag the virtual controller to slot 0 and press **Rescan**. The physical pad is still listed there; leave it below.
 
-In this mode the bridge no longer sends joysticks or enable/disable to the simulator, so the Driver Station is the only source. Only joystick 0 goes through the virtual controller. If the driver isn't installed the bridge logs it and keeps using the simulator link.
+Controller stick drift is ignored: sticks within `"stickDeadzone"` (default 0.10) of center read 0, and the rest of the travel is stretched so full deflection still reaches 1. Set it to 0 to turn this off, or raise it for a worse stick.
+
+The keyboard works while the Driver Station is in front (add `"*"` to `keyboardApps` to make it drive whatever is in front). The bridge makes two virtual controllers, one per joystick slot (driver, operator), so the keyboard on joystick 1 works too. In the Driver Station put them in slots 0 and 1 and keep the physical pad below them: the robot reads slot 1 as an Xbox controller, and a raw gamepad there would read its right stick as the right trigger.
+
+In this mode the bridge no longer sends joysticks or enable/disable to the simulator, so the Driver Station is the only source. The pop-up shows what the Driver Station is doing (enabled, mode, alliance station), read back from the simulator; its own Enable, mode and station controls say "change this in the Driver Station" instead of acting, since the Driver Station would override them within 20 ms. Only joystick 0 goes through the virtual controller. If the driver isn't installed the bridge logs it and keeps using the simulator link.
 
 ## Joysticks
 

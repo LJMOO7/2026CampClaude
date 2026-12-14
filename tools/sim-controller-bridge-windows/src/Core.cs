@@ -187,6 +187,9 @@ namespace SimControllerBridge
     // to the simulator and instead plays joystick 0 through a virtual Xbox 360
     // controller (needs the ViGEmBus driver). See VirtualPad.cs.
     public bool VirtualXboxPad = false;
+    // Controller sticks within this distance of center read 0 (cures stick drift);
+    // the rest of the travel is stretched to still reach 1. 0 turns it off.
+    public double StickDeadzone = 0.10;
     // False when the file predates these keys, so older choices can be carried over.
     public bool HasJoystickKeys = true;
 
@@ -211,6 +214,7 @@ namespace SimControllerBridge
         { "disabledInputs", DisabledInputs },
         { "controllerPriority", ControllerPriority },
         { "virtualXboxPad", VirtualXboxPad },
+        { "stickDeadzone", StickDeadzone },
       };
     }
 
@@ -265,6 +269,12 @@ namespace SimControllerBridge
       if (root.TryGetValue("joystickSlots", out v)) s.JoystickSlots = Json.Strings(v);
       if (root.TryGetValue("disabledInputs", out v)) s.DisabledInputs = Json.Strings(v);
       if (root.TryGetValue("controllerPriority", out v)) s.ControllerPriority = v is bool cp ? cp : throw new FormatException("controllerPriority must be true or false");
+      if (root.TryGetValue("stickDeadzone", out v))
+      {
+        double dz = (v is IConvertible && !(v is string) && !(v is bool)) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : double.NaN;
+        if (double.IsNaN(dz) || dz < 0 || dz >= 1) throw new FormatException("stickDeadzone must be a number from 0 up to (not including) 1");
+        s.StickDeadzone = dz;
+      }
       if (root.TryGetValue("virtualXboxPad", out v)) s.VirtualXboxPad = v is bool vp ? vp : throw new FormatException("virtualXboxPad must be true or false");
       return s;
     }
@@ -410,6 +420,17 @@ namespace SimControllerBridge
         { "data", new Dictionary<string, object>
           { { ">axes", Axes }, { ">buttons", Buttons }, { ">povs", new[] { Pov } } } },
       });
+    }
+
+    // Ignores stick drift: inside a circle of radius dz around the center the stick reads
+    // 0, and outside it the rest of the travel is stretched so full deflection is still 1.
+    public static void RadialDeadzone(ref double x, ref double y, double dz)
+    {
+      if (dz <= 0) return;
+      double m = Math.Sqrt(x * x + y * y);
+      if (m <= dz) { x = 0; y = 0; return; }
+      double scale = Math.Min(1.0, (m - dz) / (1.0 - dz)) / m;
+      x *= scale; y *= scale;
     }
 
     // WPILib POV angle: 0 = up, clockwise in degrees, -1 = not pressed.
@@ -660,6 +681,32 @@ namespace SimControllerBridge
     public static string StationLabel(string s)
     {
       return (s.StartsWith("red") ? "Red " : "Blue ") + s.Substring(s.Length - 1);
+    }
+
+    // Reads a "DriverStation" message from the simulator (the real Driver Station's
+    // state, which the simulator reports). Keys may start with ">" or "<". A field that
+    // isn't there stays null. False if it isn't a DriverStation message.
+    public static bool TryParseState(string json, out bool? enabled, out Mode? mode, out string station)
+    {
+      enabled = null; mode = null; station = null;
+      try
+      {
+        var root = Json.Obj(Json.Parse(json));
+        object v;
+        if (root == null || !root.TryGetValue("type", out v) || (v as string) != "DriverStation") return false;
+        if (!root.TryGetValue("data", out v)) return false;
+        var data = Json.Obj(v);
+        if (data == null) return false;
+        var flat = new Dictionary<string, object>();
+        foreach (var kv in data) flat[kv.Key.TrimStart('<', '>')] = kv.Value;
+        if (flat.TryGetValue("enabled", out v) && v is bool) enabled = (bool)v;
+        bool auto = flat.TryGetValue("autonomous", out v) && v is bool && (bool)v;
+        bool test = flat.TryGetValue("test", out v) && v is bool && (bool)v;
+        if (flat.ContainsKey("autonomous") || flat.ContainsKey("test")) mode = test ? Mode.Test : auto ? Mode.Autonomous : Mode.Teleop;
+        if (flat.TryGetValue("station", out v) && Stations.Contains(v as string)) station = (string)v;
+        return enabled != null || mode != null || station != null;
+      }
+      catch (Exception) { return false; }
     }
 
     public static string Message(bool enabled, Mode mode, string station)

@@ -562,6 +562,43 @@ static class CoreTests
     Check.Equal("0,1,2", string.Join(",", o.Order), "all in row order");
   }
 
+  public static void StickDriftIsIgnoredAndFullDeflectionStillReachesOne()
+  {
+    double x = 0.07, y = -0.05;
+    JoystickState.RadialDeadzone(ref x, ref y, 0.10);
+    Check.True(x == 0 && y == 0, "drift inside the deadzone reads 0");
+    x = 1; y = 0;
+    JoystickState.RadialDeadzone(ref x, ref y, 0.10);
+    Check.True(Math.Abs(x - 1) < 1e-9 && y == 0, "full right is still 1");
+    x = 0.55; y = 0;
+    JoystickState.RadialDeadzone(ref x, ref y, 0.10);
+    Check.True(Math.Abs(x - 0.5) < 1e-9, "outside the deadzone is rescaled: " + x);
+    x = 0.3; y = 0.4;
+    JoystickState.RadialDeadzone(ref x, ref y, 0);
+    Check.True(x == 0.3 && y == 0.4, "0 turns it off");
+    var s = Settings.FromJson("{\"stickDeadzone\": 0.15}");
+    Check.Equal(0.15, s.StickDeadzone, "setting read");
+    Check.Equal(0.10, new Settings().StickDeadzone, "default");
+  }
+
+  // --- Driver Station state read back from the simulator
+
+  public static void ReadsTheRealDriverStationState()
+  {
+    bool? en; Mode? mode; string st;
+    Check.True(DriverStation.TryParseState(
+      "{\"type\":\"DriverStation\",\"device\":\"\",\"data\":{\">enabled\":true,\">autonomous\":true,\">test\":false,\">station\":\"blue2\"}}",
+      out en, out mode, out st), "parsed");
+    Check.Equal(true, en.Value, "enabled");
+    Check.Equal(Mode.Autonomous, mode.Value, "mode");
+    Check.Equal("blue2", st, "station");
+    Check.True(DriverStation.TryParseState("{\"type\":\"DriverStation\",\"data\":{\"<enabled\":false}}", out en, out mode, out st), "output prefix");
+    Check.Equal(false, en.Value, "disabled");
+    Check.True(mode == null && st == null, "other fields untouched");
+    Check.True(!DriverStation.TryParseState("{\"type\":\"Joystick\",\"data\":{\">enabled\":true}}", out en, out mode, out st), "other types ignored");
+    Check.True(!DriverStation.TryParseState("not json", out en, out mode, out st), "garbage ignored");
+  }
+
   // --- Simulator connection, against a fake server
 
   public static void ConnectionSendsReconnectsAndCoalesces()

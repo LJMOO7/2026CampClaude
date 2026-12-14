@@ -25,6 +25,9 @@ namespace SimControllerBridge
       catch (EntryPointNotFoundException) { return -1; }
     }
 
+    // Sticks closer to center than this read 0 (set from settings; fixes stick drift).
+    public static double StickDeadzone = 0.10;
+
     // Xbox layout. SDL's controller API already maps Xbox, PlayStation and
     // Nintendo controllers onto it; with SDL_GAMECONTROLLER_USE_BUTTON_LABELS
     // off, A/B/X/Y mean bottom/right/left/top on every controller.
@@ -39,6 +42,8 @@ namespace SimControllerBridge
         axis(Sdl.AXIS_LEFTX), axis(Sdl.AXIS_LEFTY), axis(Sdl.AXIS_TRIGGERLEFT),
         axis(Sdl.AXIS_TRIGGERRIGHT), axis(Sdl.AXIS_RIGHTX), axis(Sdl.AXIS_RIGHTY),
       };
+      JoystickState.RadialDeadzone(ref s.Axes[0], ref s.Axes[1], StickDeadzone);
+      JoystickState.RadialDeadzone(ref s.Axes[4], ref s.Axes[5], StickDeadzone);
       s.Buttons = new[]
       {
         button(Sdl.BUTTON_A), button(Sdl.BUTTON_B), button(Sdl.BUTTON_X), button(Sdl.BUTTON_Y),
