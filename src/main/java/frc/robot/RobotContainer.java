@@ -69,6 +69,43 @@ public class RobotContainer {
     return (operatorEnabled && !driverIsDriving()) ? opXbox : driverXbox;
   }
 
+  /**
+   * True while the driver's own turning is in charge, so the operator can't turn the robot:
+   * the driver is auto aiming, or the driver's quick turn is waiting to start or still
+   * turning. The operator keeps driving (translation) and gets turning back as soon as the
+   * auto aim ends (trigger released, or the robot left the aiming zone) or the quick turn
+   * has reached its heading.
+   */
+  private boolean operatorTurnLocked() {
+    return aimingLatched || quickTurnInProgress();
+  }
+
+  /** The driver's quick turn is waiting to start or still turning (not yet at its heading). */
+  private boolean quickTurnInProgress() {
+    return !Double.isNaN(quickTurnPendingPress) || (quickTurnActive && !quickTurnSettled);
+  }
+
+  /**
+   * True while an operator who is driving can't move the robot at all: the driver's quick
+   * turn is under way, so the robot stops, turns, and then the operator gets control back.
+   * (During auto aim the operator can still drive; only the turning is locked.)
+   */
+  private boolean operatorDriveLocked() {
+    return activeDriveController() == opXbox && quickTurnInProgress();
+  }
+
+  /**
+   * The turn stick (-1..1) of whoever is driving. While the driver's auto aim or quick turn
+   * is turning the robot, an operator's turn stick counts as centered.
+   */
+  private double driveRotationAxis() {
+    CommandXboxController c = activeDriveController();
+    if (c == opXbox && operatorTurnLocked()) {
+      return 0.0;
+    }
+    return c.getRightX();
+  }
+
   private boolean isRedAlliance() {
     return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
   }
@@ -150,13 +187,25 @@ public class RobotContainer {
   }
 
   /**
-   * Dashboard: Operator/Overridden is true while the operator is enabled but the
-   * driver is using their sticks, so the operator's sticks are being ignored.
+   * Dashboard: Operator/Overridden is true while the operator is enabled but their sticks are
+   * being ignored: the driver is using theirs, the driver's auto aim has the turning and the
+   * operator is pushing their turn stick, or the driver's quick turn has the robot and the
+   * operator is pushing any stick.
    */
   private void updateOperatorStatus() {
-    // While disabled the sticks do nothing, so nothing is overridden.
+    // Overridden: the operator's sticks are being ignored, either because the driver is using
+    // theirs, or because the driver's auto aim or quick turn is turning the robot and the
+    // operator is trying to turn it. While disabled the sticks do nothing, so nothing is
+    // overridden.
+    boolean turnOverridden = operatorTurnLocked()
+        && Math.abs(opXbox.getRightX()) >= OperatorConstants.DEADBAND;
+    if (quickTurnInProgress()) {
+      // The quick turn stops the operator from driving too.
+      turnOverridden |= Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
+          || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND;
+    }
     SmartDashboard.putBoolean("Operator/Overridden",
-        DriverStation.isEnabled() && operatorEnabled && driverIsDriving());
+        DriverStation.isEnabled() && operatorEnabled && (driverIsDriving() || turnOverridden));
   }
 
   /**
@@ -164,9 +213,9 @@ public class RobotContainer {
    * by angular velocity.
    */
   SwerveInputStream driveAngularVelocity = SwerveInputStream.of(drivebase.getSwerveDrive(),
-      () -> activeDriveController().getLeftY() * -1,
-      () -> activeDriveController().getLeftX() * -1)
-      .withControllerRotationAxis(() -> activeDriveController().getRightX() * -1)
+      () -> operatorDriveLocked() ? 0.0 : activeDriveController().getLeftY() * -1,
+      () -> operatorDriveLocked() ? 0.0 : activeDriveController().getLeftX() * -1)
+      .withControllerRotationAxis(() -> driveRotationAxis() * -1)
       .deadband(OperatorConstants.DEADBAND)
       .scaleTranslation(1.0)
       .allianceRelativeControl(true);
@@ -320,7 +369,7 @@ public class RobotContainer {
       }
       return new ChassisSpeeds(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond, turn);
     }
-    if (Math.abs(activeDriveController().getRightX()) >= OperatorConstants.DEADBAND) {
+    if (Math.abs(driveRotationAxis()) >= OperatorConstants.DEADBAND) {
       // Driver is turning by hand: cancel any quick turn, including one waiting to start.
       quickTurnActive = false;
       quickTurnPendingPress = Double.NaN;
