@@ -121,7 +121,7 @@ public class RobotContainer {
    * small movements right at the line can't flip it either.
    */
   private boolean aimingAtHub() {
-    boolean held = driverXbox.getRightTriggerAxis() > 0.5;
+    boolean held = leftOrRightTrigger(driverXbox, false) > 0.5;
     if (!held) {
       aimingLatched = false;
       aimBlocked = false; // releasing the trigger lets auto aim try again
@@ -676,7 +676,7 @@ public class RobotContainer {
     // While disabled the trigger does nothing, so it isn't shown as held or aiming,
     // and aiming starts fresh once enabled.
     boolean enabled = DriverStation.isEnabled();
-    boolean held = enabled && driverXbox.getRightTriggerAxis() > 0.5;
+    boolean held = enabled && leftOrRightTrigger(driverXbox, false) > 0.5;
     boolean aiming;
     if (enabled) {
       aiming = aimingAtHub() || tuningAimTrial;
@@ -1145,10 +1145,23 @@ public class RobotContainer {
    * enabled operator's, whichever is pressed further. Just past the deadband is 0 (barely
    * open), fully pressed is 1.
    */
+  /**
+   * A trigger's value, 0 if the controller on that port can't have triggers. Only a pad that
+   * reports the full Xbox layout (6 axes: triggers on 2 and 3) has them. A plain gamepad
+   * reports 4 axes with its right stick on axis 3, which an Xbox controller reads as the
+   * right trigger, so without this check moving that stick would press the trigger.
+   */
+  private static double leftOrRightTrigger(CommandXboxController c, boolean left) {
+    if (DriverStation.getStickAxisCount(c.getHID().getPort()) < 6) {
+      return 0.0;
+    }
+    return left ? c.getLeftTriggerAxis() : c.getRightTriggerAxis();
+  }
+
   double trapdoorTriggerFraction() {
-    double axis = driverXbox.getLeftTriggerAxis();
+    double axis = leftOrRightTrigger(driverXbox, true);
     if (operatorEnabled) {
-      axis = Math.max(axis, opXbox.getLeftTriggerAxis());
+      axis = Math.max(axis, leftOrRightTrigger(opXbox, true));
     }
     double deadband = Constants.TrapDoor.kTriggerDeadband;
     return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
@@ -1291,8 +1304,10 @@ public class RobotContainer {
       //  - Press while agitating (driver or operator): stop. The trapdoor stays open while
       //    that press is held and closes on release.
       // Turning the operator off while they hold it counts as a release.
-      Trigger driverTrapdoor = driverXbox.leftTrigger(Constants.TrapDoor.kTriggerDeadband);
-      Trigger operatorTrapdoor = opXbox.leftTrigger(Constants.TrapDoor.kTriggerDeadband)
+      Trigger driverTrapdoor = new Trigger(
+          () -> leftOrRightTrigger(driverXbox, true) > Constants.TrapDoor.kTriggerDeadband);
+      Trigger operatorTrapdoor = new Trigger(
+          () -> leftOrRightTrigger(opXbox, true) > Constants.TrapDoor.kTriggerDeadband)
           .and(() -> operatorEnabled);
       Trigger trapdoorHeld = driverTrapdoor.or(operatorTrapdoor);
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
@@ -1317,7 +1332,7 @@ public class RobotContainer {
       // Operator right trigger (when enabled) agitates while held, like left trigger
       // opens while held. On release it stops, and the trapdoor closes unless a left
       // trigger is held.
-      opXbox.rightTrigger().and(() -> operatorEnabled)
+      new Trigger(() -> leftOrRightTrigger(opXbox, false) > 0.5).and(() -> operatorEnabled)
           .onTrue(Commands.runOnce(() -> {
             if (!agitate.isScheduled()) {
               CommandScheduler.getInstance().schedule(agitate);
