@@ -30,11 +30,11 @@ public class Robot extends TimedRobot
 
   // Alerts (Elastic "Alerts" tile, /SmartDashboard/Alerts).
   private final Alert lowBatteryAlert =
-      new Alert("Battery Low: Under 11.5 V. Swap in a charged battery.", AlertType.kWarning);
+      new Alert("Battery Low: Under 11.5 V.", AlertType.kWarning);
   private final Alert brownoutAlert =
-      new Alert("Brownout: Voltage dropped so low that motors were cut. Swap the battery.", AlertType.kError);
+      new Alert("Brownout: Voltage dropped and motors were cut.", AlertType.kError);
   private final Alert canBusAlert =
-      new Alert("CAN Bus Problem: Errors or overload. Check the CAN wiring and connectors.", AlertType.kWarning);
+      new Alert("CAN Bus Problem: Errors or overload.", AlertType.kWarning);
   // Voltage sags while driving hard, so only warn when it stays low for 3 s.
   private final Debouncer lowBatteryDebounce = new Debouncer(3.0);
   // Brownout and CAN alerts stay up 5 s after the last problem, so they can be seen.

@@ -9,6 +9,7 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import frc.robot.subsystems.leds.LEDState;
 import frc.robot.subsystems.leds.LEDSubsystem;
+import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.math.MathUtil;
@@ -48,8 +49,11 @@ public class RobotContainer {
       "swerve/neo"));
 
   private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
-  // REV Blinkin LED driver (Constants.LEDs). Package-private for tests.
+  // Addressable LED strip on a roboRIO PWM port (Constants.LEDs). Package-private for tests.
   final LEDSubsystem leds = new LEDSubsystem();
+  // Meta Quest headset that tracks the robot's field position (QuestNav). Its readings go
+  // into the drivebase's pose estimate once QuestNav/Use For Pose is on.
+  final QuestNavSubsystem questNav = new QuestNavSubsystem(drivebase::addVisionMeasurement);
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0); // same 11.5 V / 3 s as the alert
   // The Pigeon reads disconnected for a moment at boot: only a gyro that was connected and
   // then dropped out for 0.5 s counts as a fault.
@@ -67,6 +71,43 @@ public class RobotContainer {
    */
   private CommandXboxController activeDriveController() {
     return (operatorEnabled && !driverIsDriving()) ? opXbox : driverXbox;
+  }
+
+  /**
+   * True while the driver's own turning is in charge, so the operator can't turn the robot:
+   * the driver is auto aiming, or the driver's quick turn is waiting to start or still
+   * turning. The operator keeps driving (translation) and gets turning back as soon as the
+   * auto aim ends (trigger released, or the robot left the aiming zone) or the quick turn
+   * has reached its heading.
+   */
+  private boolean operatorTurnLocked() {
+    return aimingLatched || quickTurnInProgress();
+  }
+
+  /** The driver's quick turn is waiting to start or still turning (not yet at its heading). */
+  private boolean quickTurnInProgress() {
+    return !Double.isNaN(quickTurnPendingPress) || (quickTurnActive && !quickTurnSettled);
+  }
+
+  /**
+   * True while an operator who is driving can't move the robot at all: the driver's quick
+   * turn is under way, so the robot stops, turns, and then the operator gets control back.
+   * (During auto aim the operator can still drive; only the turning is locked.)
+   */
+  private boolean operatorDriveLocked() {
+    return activeDriveController() == opXbox && quickTurnInProgress();
+  }
+
+  /**
+   * The turn stick (-1..1) of whoever is driving. While the driver's auto aim or quick turn
+   * is turning the robot, an operator's turn stick counts as centered.
+   */
+  private double driveRotationAxis() {
+    CommandXboxController c = activeDriveController();
+    if (c == opXbox && operatorTurnLocked()) {
+      return 0.0;
+    }
+    return c.getRightX();
   }
 
   private boolean isRedAlliance() {
@@ -121,7 +162,7 @@ public class RobotContainer {
    * small movements right at the line can't flip it either.
    */
   private boolean aimingAtHub() {
-    boolean held = driverXbox.getRightTriggerAxis() > 0.5;
+    boolean held = leftOrRightTrigger(driverXbox, false) > 0.5;
     if (!held) {
       aimingLatched = false;
       aimBlocked = false; // releasing the trigger lets auto aim try again
@@ -150,13 +191,25 @@ public class RobotContainer {
   }
 
   /**
-   * Dashboard: Operator/Overridden is true while the operator is enabled but the
-   * driver is using their sticks, so the operator's sticks are being ignored.
+   * Dashboard: Operator/Overridden is true while the operator is enabled but their sticks are
+   * being ignored: the driver is using theirs, the driver's auto aim has the turning and the
+   * operator is pushing their turn stick, or the driver's quick turn has the robot and the
+   * operator is pushing any stick.
    */
   private void updateOperatorStatus() {
-    // While disabled the sticks do nothing, so nothing is overridden.
+    // Overridden: the operator's sticks are being ignored, either because the driver is using
+    // theirs, or because the driver's auto aim or quick turn is turning the robot and the
+    // operator is trying to turn it. While disabled the sticks do nothing, so nothing is
+    // overridden.
+    boolean turnOverridden = operatorTurnLocked()
+        && Math.abs(opXbox.getRightX()) >= OperatorConstants.DEADBAND;
+    if (quickTurnInProgress()) {
+      // The quick turn stops the operator from driving too.
+      turnOverridden |= Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
+          || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND;
+    }
     SmartDashboard.putBoolean("Operator/Overridden",
-        DriverStation.isEnabled() && operatorEnabled && driverIsDriving());
+        DriverStation.isEnabled() && operatorEnabled && (driverIsDriving() || turnOverridden));
   }
 
   /**
@@ -164,9 +217,9 @@ public class RobotContainer {
    * by angular velocity.
    */
   SwerveInputStream driveAngularVelocity = SwerveInputStream.of(drivebase.getSwerveDrive(),
-      () -> activeDriveController().getLeftY() * -1,
-      () -> activeDriveController().getLeftX() * -1)
-      .withControllerRotationAxis(() -> activeDriveController().getRightX() * -1)
+      () -> operatorDriveLocked() ? 0.0 : activeDriveController().getLeftY() * -1,
+      () -> operatorDriveLocked() ? 0.0 : activeDriveController().getLeftX() * -1)
+      .withControllerRotationAxis(() -> driveRotationAxis() * -1)
       .deadband(OperatorConstants.DEADBAND)
       .scaleTranslation(1.0)
       .allianceRelativeControl(true);
@@ -263,6 +316,11 @@ public class RobotContainer {
     gyroTurnRate = sim.isPresent()
         ? sim.get().getGyroSimulation().getMeasuredAngularVelocity().in(RadiansPerSecond)
         : swerve.getGyro().getYawAngularVelocity().in(RadiansPerSecond);
+    if (drivebase.poseOnlyStopsWheels()) {
+      // Pose-only driving on the real robot: the robot (and its gyro) stays still while the
+      // position turns, so measure the position's turn, or every turn would look blocked.
+      gyroTurnRate = drivebase.getPoseOnlyTurnRate();
+    }
   }
 
   // Quick turn (D-pad down): turning toward quickTurnTarget, in radians counted
@@ -315,7 +373,7 @@ public class RobotContainer {
       }
       return new ChassisSpeeds(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond, turn);
     }
-    if (Math.abs(activeDriveController().getRightX()) >= OperatorConstants.DEADBAND) {
+    if (Math.abs(driveRotationAxis()) >= OperatorConstants.DEADBAND) {
       // Driver is turning by hand: cancel any quick turn, including one waiting to start.
       quickTurnActive = false;
       quickTurnPendingPress = Double.NaN;
@@ -425,7 +483,7 @@ public class RobotContainer {
   // alert stays up 5 s, so it can be read.
   private int blockedCount = 0;
   private final Alert turnBlockedAlert =
-      new Alert("Turn Stopped: Something blocked the robot from turning.", AlertType.kWarning);
+      new Alert("Turn Stopped: Something blocked the turn.", AlertType.kWarning);
   private double lastBlockedTime = Double.NEGATIVE_INFINITY;
 
   // When D-pad down was pressed with no turn decided yet (NaN = none). One press turns
@@ -502,8 +560,11 @@ public class RobotContainer {
   }
 
   // Sim only: shown while fake vision readings (driver X) are in.
+  private final Alert poseOnlyAlert = new Alert(
+      "Pose-Only Driving: Sticks move only the position.",
+      AlertType.kWarning);
   private final Alert fakeVisionAlert = new Alert(
-      "Fake Vision (Sim): Fake readings are moving the robot's position. Hold X to remove them.",
+      "Fake Vision (Sim): Fake readings are active.",
       AlertType.kWarning);
 
   /** Runs {@code reset} (something that redefines the heading), then headingWasReset. */
@@ -668,7 +729,7 @@ public class RobotContainer {
     // While disabled the trigger does nothing, so it isn't shown as held or aiming,
     // and aiming starts fresh once enabled.
     boolean enabled = DriverStation.isEnabled();
-    boolean held = enabled && driverXbox.getRightTriggerAxis() > 0.5;
+    boolean held = enabled && leftOrRightTrigger(driverXbox, false) > 0.5;
     boolean aiming;
     if (enabled) {
       aiming = aimingAtHub() || tuningAimTrial;
@@ -1112,7 +1173,7 @@ public class RobotContainer {
       CommandScheduler.getInstance().schedule(agitate);
       lastTrapdoorPress = Double.NEGATIVE_INFINITY;
     } else {
-      OpenTrapDoor.reachSetpoint(Constants.TrapDoor.kOpenPosition);
+      OpenTrapDoor.openFraction(trapdoorTriggerFraction());
       // Only a driver press can be the first half of a double-tap.
       lastTrapdoorPress = allowDoubleTap ? now : Double.NEGATIVE_INFINITY;
     }
@@ -1132,11 +1193,41 @@ public class RobotContainer {
             Commands.waitSeconds(Constants.TOP_SPEED_REPEAT_SECONDS)).repeatedly());
   }
 
+  /**
+   * How far open the left trigger asks the trapdoor to be, 0 to 1: the driver's or the
+   * enabled operator's, whichever is pressed further. Just past the deadband is 0 (barely
+   * open), fully pressed is 1.
+   */
+  /**
+   * A trigger's value, 0 if the controller on that port can't have triggers. Only a pad that
+   * reports the full Xbox layout (6 axes: triggers on 2 and 3) has them. A plain gamepad
+   * reports 4 axes with its right stick on axis 3, which an Xbox controller reads as the
+   * right trigger, so without this check moving that stick would press the trigger.
+   */
+  private static double leftOrRightTrigger(CommandXboxController c, boolean left) {
+    if (DriverStation.getStickAxisCount(c.getHID().getPort()) < 6) {
+      return 0.0;
+    }
+    return left ? c.getLeftTriggerAxis() : c.getRightTriggerAxis();
+  }
+
+  double trapdoorTriggerFraction() {
+    double axis = leftOrRightTrigger(driverXbox, true);
+    if (operatorEnabled) {
+      axis = Math.max(axis, leftOrRightTrigger(opXbox, true));
+    }
+    double deadband = Constants.TrapDoor.kTriggerDeadband;
+    return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
+  }
+
   // When left trigger was last pressed, for spotting a double-tap (agitate).
   private double lastTrapdoorPress = Double.NEGATIVE_INFINITY;
 
   public RobotContainer() {
     configureBindings();
+    // Every pose or gyro reset also tells the headset where the robot is, so its readings
+    // don't pull the pose back to where it was before the reset.
+    drivebase.onPoseReset(questNav::setRobotPose);
     drivebase.setXLocked(false); // also publishes the Locked tile
     SmartDashboard.putBoolean("Drive/Speed", true);
     SmartDashboard.putBoolean("Operator/Enabled", operatorEnabled);
@@ -1260,19 +1351,32 @@ public class RobotContainer {
           () -> drivebase.adjustTopSpeed(Constants.TOP_SPEED_STEP_FEET)));
 
       // Left trigger (driver, or operator when enabled) runs the trapdoor:
-      //  - Press and hold: open while held, close on release.
+      //  - Press and hold: open as far as the trigger is pressed (half pressed = half
+      //    open, fully pressed = fully open), following the trigger; close on release.
+      //    If both are held, the one pressed further wins.
       //  - Driver only: double-tap (two presses within kDoubleTapSeconds) agitates,
       //    shaking the trapdoor a little toward closed and back to knock a stuck item out.
       //    It keeps going after the trigger is released.
       //  - Press while agitating (driver or operator): stop. The trapdoor stays open while
       //    that press is held and closes on release.
       // Turning the operator off while they hold it counts as a release.
-      Trigger driverTrapdoor = driverXbox.leftTrigger();
-      Trigger operatorTrapdoor = opXbox.leftTrigger().and(() -> operatorEnabled);
+      Trigger driverTrapdoor = new Trigger(
+          () -> leftOrRightTrigger(driverXbox, true) > Constants.TrapDoor.kTriggerDeadband);
+      Trigger operatorTrapdoor = new Trigger(
+          () -> leftOrRightTrigger(opXbox, true) > Constants.TrapDoor.kTriggerDeadband)
+          .and(() -> operatorEnabled);
       Trigger trapdoorHeld = driverTrapdoor.or(operatorTrapdoor);
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
       driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, true)));
       operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, false)));
+      // While held (and not agitating), follow the trigger. Every loop, after the
+      // press/release bindings above. Not while disabled: the door can't move then, and
+      // a setpoint changed while disabled would make it jump on enable.
+      CommandScheduler.getInstance().getDefaultButtonLoop().bind(() -> {
+        if (trapdoorHeld.getAsBoolean() && !agitate.isScheduled() && DriverStation.isEnabled()) {
+          OpenTrapDoor.openFraction(trapdoorTriggerFraction());
+        }
+      });
       // Runs while disabled too: a release while disabled must still close it, or the
       // trapdoor would stay told to be open and swing open when the robot is enabled.
       trapdoorHeld.onFalse(Commands.runOnce(() -> {
@@ -1284,7 +1388,7 @@ public class RobotContainer {
       // Operator right trigger (when enabled) agitates while held, like left trigger
       // opens while held. On release it stops, and the trapdoor closes unless a left
       // trigger is held.
-      opXbox.rightTrigger().and(() -> operatorEnabled)
+      new Trigger(() -> leftOrRightTrigger(opXbox, false) > 0.5).and(() -> operatorEnabled)
           .onTrue(Commands.runOnce(() -> {
             if (!agitate.isScheduled()) {
               CommandScheduler.getInstance().schedule(agitate);
@@ -1303,7 +1407,16 @@ public class RobotContainer {
       driverXbox.a().debounce(Constants.RESET_POSE_HOLD_SECONDS).onTrue(resettingHeading(
           () -> drivebase.resetOdometry(originCornerPose())));
       driverXbox.start().whileTrue(Commands.none());
-      driverXbox.back().whileTrue(Commands.none());
+      // Back (- on a Switch controller): toggle pose-only driving, to fix the robot's
+      // position by hand when it's lost (no AprilTags to correct it). The wheels stay
+      // stopped and the sticks slide and turn only the position on the field: line the
+      // robot on the Field tile up with where it really is, then press Back again to drive
+      // normally from there. In the sim it drives normally (there's no real robot to line
+      // up with). No keyboard key.
+      driverXbox.back().onTrue(Commands.runOnce(() -> {
+        drivebase.setPoseOnly(!drivebase.isPoseOnly());
+        poseOnlyAlert.set(drivebase.isPoseOnly());
+      }));
       // Toggle the whole operator controller on/off (driving and trapdoor).
       driverXbox.povUp().onTrue(Commands.runOnce(() -> {
         operatorEnabled = !operatorEnabled;

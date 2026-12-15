@@ -69,6 +69,7 @@ class AimTuningTest {
     driver.setLeftTriggerAxis(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
     driver.setAButton(false); driver.setBButton(false); driver.setXButton(false); driver.setYButton(false);
     driver.setStartButton(false); driver.setBackButton(false);
+    drive.setPoseOnly(false);
     container.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
     container.aimKp = Constants.Aim.KP;
     container.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
@@ -88,7 +89,7 @@ class AimTuningTest {
     container.blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
     drive.simFollowsRealPose = true;
     drive.simRampSeconds = 0;
-    quickTol = Constants.QUICK_TURN_HOLD_DEGREES;
+    quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
     secondPressLoop = 5;
     secondPressPov = 180;
     DriverStationSim.setTest(false); // back to teleop (the tuning tests use Test mode)
@@ -405,10 +406,15 @@ class AimTuningTest {
     for (int i = 0; i < 40; i++) step();
   }
 
-  static double quickTol = Constants.QUICK_TURN_HOLD_DEGREES;
+  // "Settled" = within the quick turn's tuned settle band.
+  static double quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
   // A quick turn must end this close to the field heading (it used to stop up to 0.5 deg short).
-  // Usually within 0.17-0.24 deg; the sim gyro's random drift rarely pushes it to ~0.38.
-  static final double QUICK_LAND_DEGREES = 0.4;
+  // The quick turn stops once within Constants.QUICK_TURN_SETTLE_DEGREES (tuned to 1; it was
+  // 0.05, with 0.4 here), so it can end up to that far off.
+  static final double QUICK_LAND_DEGREES = Constants.QUICK_TURN_SETTLE_DEGREES;
+  // The tuned, gentler quick-turn gains (QUICK_TURN_KP 5.56) take about 2.1 s for a 100 deg turn
+  // (it was 1.3 s with KP 20).
+  static final double QUICK_SETTLE_SECONDS = 2.3;
   static int secondPressLoop = 5;
   static int secondPressPov = 180;
 
@@ -453,7 +459,7 @@ class AimTuningTest {
       org.junit.jupiter.api.Assertions.assertEquals(0,
           Rotation2d.fromDegrees(r[0]).minus(Rotation2d.fromDegrees(c[1])).getDegrees(), QUICK_LAND_DEGREES,
           "lands on the field heading");
-      org.junit.jupiter.api.Assertions.assertTrue(r[3] > 0 && r[3] < 1.3 + Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS, "settles within 1.3 s after the double-press wait");
+      org.junit.jupiter.api.Assertions.assertTrue(r[3] > 0 && r[3] < QUICK_SETTLE_SECONDS + Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS, "settles within " + QUICK_SETTLE_SECONDS + " s after the double-press wait");
       org.junit.jupiter.api.Assertions.assertTrue(r[4] > -0.5, "never turns clockwise");
       org.junit.jupiter.api.Assertions.assertTrue(r[3] > 0, "settles there");
     }
@@ -491,7 +497,7 @@ class AimTuningTest {
     double held = drive.getPose().getRotation().getDegrees();
     System.out.printf("QUICK holding 180, knocked to 170 -> back to %.3f%n", held);
     org.junit.jupiter.api.Assertions.assertEquals(0,
-        Rotation2d.fromDegrees(held).minus(Rotation2d.fromDegrees(180)).getDegrees(), Constants.QUICK_TURN_HOLD_DEGREES,
+        Rotation2d.fromDegrees(held).minus(Rotation2d.fromDegrees(180)).getDegrees(), QUICK_LAND_DEGREES,
         "holds the heading");
 
     // Moving the right stick cancels it: while waiting to start (0.1 s after the press),
@@ -1564,4 +1570,75 @@ class AimTuningTest {
       drive.setFastSpeed();
     }
   }
+
+  /** The whole robot program drives the LED strip on its PWM port, with the right color per state. */
+  @Test
+  void robotProgramDrivesTheLedStrip() throws Exception {
+    setUp();
+    var strip = edu.wpi.first.wpilibj.simulation.AddressableLEDSim.createForChannel(Constants.LEDs.PWM_PORT);
+    assertTrue(strip.getInitialized(), "LED strip on PWM " + Constants.LEDs.PWM_PORT + " opened by the robot program");
+    assertTrue(strip.getRunning());
+    assertEquals(Constants.LEDs.LENGTH, strip.getLength());
+    for (int port = 0; port < 20; port++) {
+      if (port == Constants.LEDs.PWM_PORT) continue;
+      assertTrue(!new edu.wpi.first.wpilibj.simulation.PWMSim(port).getInitialized(),
+          "only the LED strip uses PWM (port " + port + ")");
+    }
+    double b = Constants.LEDs.BRIGHTNESS;
+    for (int i = 0; i < 5; i++) step();
+    var shown = container.leds.activeState();
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.leds.sentPattern(), "teleop enabled (state " + shown + ")");
+    assertEquals(b, container.leds.ledColor(0).green, 0.01, "teleop enabled: green on the strip");
+    assertEquals(0, container.leds.ledColor(0).red, 0.01);
+    DriverStationSim.setEnabled(false);
+    for (int i = 0; i < 5; i++) step();
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.RED, container.leds.sentPattern(),
+        "disabled: red (the roboRIO keeps sending LED data while disabled)");
+    assertEquals(b, container.leds.ledColor(0).red, 0.01);
+    DriverStationSim.setEnabled(true);
+    for (int i = 0; i < 5; i++) step();
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.leds.sentPattern());
+  }
+
+  static void pressBack() {
+    driver.setBackButton(true); step(); driver.setBackButton(false); step();
+  }
+
+  /**
+   * Back toggles pose-only driving. In the sim it drives with the same physics as normal
+   * driving (wheels turn, the sim robot drives); only the real robot keeps its wheels stopped.
+   */
+  @Test
+  void backTogglesPoseOnlyDriving() throws Exception {
+    setUp();
+    // Start in front of the blue hub and drive straight through it.
+    drive.resetOdometry(new Pose2d(3.0, Constants.Field.BLUE_HUB.getY(), Rotation2d.kZero));
+    for (int i = 0; i < 25; i++) step();
+    pressBack();
+    assertTrue(drive.isPoseOnly(), "Back turns pose-only driving on");
+    assertFalse(drive.poseOnlyStopsWheels(), "the sim drives the wheels (real physics)");
+    driver.setLeftY(-1); // forward (field +x on blue), toward the hub
+    double maxWheel = 0, maxGap = 0;
+    for (int i = 0; i < 60; i++) {
+      step();
+      for (var state : swerve.getStates()) maxWheel = Math.max(maxWheel, Math.abs(state.speedMetersPerSecond));
+      maxGap = Math.max(maxGap, swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation()
+          .getDistance(drive.getPose().getTranslation()));
+    }
+    driver.setLeftY(0);
+    for (int i = 0; i < 10; i++) step();
+    Pose2d end = drive.getPose();
+    System.out.printf("POSE ONLY through the hub: ended at x=%.2f, wheels %.2f m/s, sim gap %.3f m%n", end.getX(), maxWheel, maxGap);
+    assertTrue(maxWheel > 2, "wheels drove it (physics, not a teleport): " + maxWheel);
+    assertTrue(end.getX() > Constants.Field.BLUE_HUB.getX() + 1.0, "drove through the hub: x=" + end.getX());
+    assertTrue(maxGap < 0.1, "position follows the sim robot: " + maxGap);
+    pressBack();
+    assertFalse(drive.isPoseOnly(), "Back again turns it off");
+    driver.setLeftY(-0.5);
+    for (int i = 0; i < 25; i++) step();
+    driver.setLeftY(0);
+    for (int i = 0; i < 30; i++) step();
+    assertTrue(drive.getPose().getX() > end.getX() + 0.3, "drives normally again afterwards");
+  }
+
 }

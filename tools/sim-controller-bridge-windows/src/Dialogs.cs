@@ -15,14 +15,28 @@ namespace SimControllerBridge
   {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
+    // Pixels at 96 dpi -> real pixels. The dialogs size everything by hand (no
+    // WinForms auto-scaling, which mis-sizes AutoSize forms in a per-monitor
+    // DPI-aware process), so fonts scale on their own and these must match.
+    static float scale;
+    public static int S(int px)
+    {
+      if (scale == 0)
+      {
+        try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f; } catch (Exception) { scale = 1f; }
+        if (scale < 1f) scale = 1f;
+      }
+      return (int)Math.Round(px * scale);
+    }
+
     public static Form Dialog(string title)
     {
       var f = new Form
       {
         Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
         StartPosition = FormStartPosition.CenterScreen, TopMost = true, ShowInTaskbar = true, AutoSize = true,
-        AutoSizeMode = AutoSizeMode.GrowAndShrink, AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96f, 96f),
-        Font = new Font("Segoe UI", 9.75f), Padding = new Padding(22, 18, 22, 18), Icon = Icons.Make(IconState.Enabled),
+        AutoSizeMode = AutoSizeMode.GrowAndShrink, AutoScaleMode = AutoScaleMode.None,
+        Font = new Font("Segoe UI", 9.75f), Padding = new Padding(S(22), S(18), S(22), S(18)), Icon = Icons.Make(IconState.Enabled),
         BackColor = Theme.Bg, ForeColor = Theme.Text,
       };
       // A dark title bar (Windows 10 20H1+ and 11) and rounded corners (11).
@@ -36,12 +50,12 @@ namespace SimControllerBridge
 
     public static Label Title(string text)
     {
-      return new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 12.5f), ForeColor = Theme.Text, Margin = new Padding(0, 0, 0, 4) };
+      return new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 12.5f), ForeColor = Theme.Text, Margin = new Padding(0, 0, 0, S(4)) };
     }
 
     public static Label Note(string text, int width)
     {
-      return new Label { Text = text, AutoSize = true, MaximumSize = new Size(width, 0), ForeColor = Theme.Muted, Margin = new Padding(0, 2, 0, 12) };
+      return new Label { Text = text, AutoSize = true, MaximumSize = new Size(S(width), 0), ForeColor = Theme.Muted, Margin = new Padding(0, S(2), 0, S(12)) };
     }
 
     public static Button Button(string text, bool primary = false, bool danger = false)
@@ -50,7 +64,7 @@ namespace SimControllerBridge
       var b = new Button
       {
         Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = fill, ForeColor = primary || danger ? Color.White : Theme.Text,
-        Padding = new Padding(10, 3, 10, 3), Margin = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand,
+        Padding = new Padding(S(10), S(3), S(10), S(3)), Margin = new Padding(S(8), 0, 0, 0), Cursor = Cursors.Hand,
         Font = primary || danger ? new Font("Segoe UI Semibold", 9.75f) : new Font("Segoe UI", 9.75f), UseVisualStyleBackColor = false,
       };
       b.FlatAppearance.BorderColor = primary || danger ? fill : Theme.Border;
@@ -62,11 +76,11 @@ namespace SimControllerBridge
     // A row of buttons pushed to the right edge, with optional ones on the left.
     public static Control ButtonRow(int width, Button[] left, Button[] right)
     {
-      var t = new TableLayoutPanel { ColumnCount = left.Length + 1 + right.Length, AutoSize = true, Width = width, Margin = new Padding(0, 14, 0, 0), BackColor = Theme.Bg };
+      var t = new TableLayoutPanel { ColumnCount = left.Length + 1 + right.Length, AutoSize = true, Width = S(width), Margin = new Padding(0, S(14), 0, 0), BackColor = Theme.Bg };
       for (int i = 0; i < left.Length; i++) t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
       t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
       for (int i = 0; i < right.Length; i++) t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-      for (int i = 0; i < left.Length; i++) { left[i].Margin = new Padding(0, 0, 8, 0); t.Controls.Add(left[i], i, 0); }
+      for (int i = 0; i < left.Length; i++) { left[i].Margin = new Padding(0, 0, S(8), 0); t.Controls.Add(left[i], i, 0); }
       for (int i = 0; i < right.Length; i++) t.Controls.Add(right[i], left.Length + 1 + i, 0);
       return t;
     }
@@ -81,6 +95,7 @@ namespace SimControllerBridge
     Form form;
 
     public WindowChooser(Bridge bridge) { this.bridge = bridge; }
+    static int S(int px) { return Dark.S(px); }
 
     public void ShowChooser()
     {
@@ -106,7 +121,7 @@ namespace SimControllerBridge
       var list = new FlowLayoutPanel
       {
         FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.Card,
-        Width = width, Height = Math.Min(Math.Max(rows.Count * 30 + 16, 64), 400), Padding = new Padding(8, 6, 8, 6), Margin = new Padding(0),
+        Width = S(width), Height = Math.Min(Math.Max(rows.Count * S(30) + S(16), S(64)), S(400)), Padding = new Padding(S(8), S(6), S(8), S(6)), Margin = new Padding(0),
       };
       var boxes = new List<CheckBox>();
       var texts = new List<string>();
@@ -119,7 +134,7 @@ namespace SimControllerBridge
         texts.Add(text);
         var box = new CheckBox
         {
-          AutoSize = false, Width = width - 44, Height = 28, AutoEllipsis = true, Checked = order.IsChecked(i),
+          AutoSize = false, Width = S(width - 44), Height = S(28), AutoEllipsis = true, Checked = order.IsChecked(i),
           FlatStyle = FlatStyle.Flat, ForeColor = open[i] ? Theme.Text : Theme.Faint, BackColor = Theme.Card, Cursor = Cursors.Hand,
         };
         box.FlatAppearance.BorderColor = Theme.Muted;
@@ -129,7 +144,7 @@ namespace SimControllerBridge
         boxes.Add(box);
         list.Controls.Add(box);
       }
-      if (rows.Count == 0) list.Controls.Add(new Label { Text = "No open windows found.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 8, 0, 0) });
+      if (rows.Count == 0) list.Controls.Add(new Label { Text = "No open windows found.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(S(4), S(8), 0, 0) });
       renumber();
       stack.Controls.Add(list);
 
@@ -186,7 +201,7 @@ namespace SimControllerBridge
         stack.Controls.Add(Dark.Note(message, width));
         var box = new TextBox
         {
-          Text = initial, Width = width, Margin = new Padding(0), BorderStyle = BorderStyle.FixedSingle,
+          Text = initial, Width = Dark.S(width), Margin = new Padding(0), BorderStyle = BorderStyle.FixedSingle,
           BackColor = Theme.Card, ForeColor = Theme.Text, Font = new Font("Segoe UI", 11f),
         };
         stack.Controls.Add(box);

@@ -1,9 +1,14 @@
 package frc.robot.subsystems.leds;
 
-import edu.wpi.first.wpilibj.PWM;
+import static edu.wpi.first.units.Units.Percent;
+
+import edu.wpi.first.wpilibj.AddressableLED;
+import edu.wpi.first.wpilibj.AddressableLEDBuffer;
+import edu.wpi.first.wpilibj.LEDPattern;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import edu.wpi.first.wpilibj.util.Color;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
@@ -11,55 +16,60 @@ import frc.robot.Constants.LEDs;
 import java.util.EnumMap;
 
 /**
- * Tells the REV Blinkin LED driver what to show. The LED strip plugs into the Blinkin, not
- * the roboRIO: the roboRIO only sends the Blinkin a servo-style PWM pulse, and the pulse's
- * width picks one of the Blinkin's built-in patterns ({@link BlinkinPattern}).
+ * Owns the addressable LED strip and decides what it shows. Any code can ask for an
+ * indication ({@link LEDState}) with request/set/clear; each loop the active state with the
+ * highest {@link LEDPriority} is drawn on the strip, so a lower one can never cover a higher
+ * one, and when a state is cleared or expires the next one (finally the default effect) comes
+ * back. Requests don't need commands or subsystem requirements, so nothing fights over the
+ * LEDs.
  *
- * <p>Any code can ask for an indication ({@link LEDState}) with request/set/clear; each loop
- * the active state with the highest {@link LEDPriority} is sent, so a lower one can never
- * cover a higher one, and when a state is cleared or expires the next one (finally the
- * default) comes back. Requests don't need commands or subsystem requirements, so nothing
- * fights over the LEDs.
+ * <p>Wiring: the strip's 12V and ground go to a fused channel on the REV PDH, and its data
+ * wire goes to the signal pin of a roboRIO PWM port ({@link LEDs#PWM_PORT}). There is no
+ * controller in between: the roboRIO sends each LED's color itself with WPILib's
+ * {@link AddressableLED}. The roboRIO keeps sending while the robot is disabled, so DISABLED
+ * (red) really shows. Only one addressable strip can be used per roboRIO.
  *
- * <p>The roboRIO only sends PWM while the robot is enabled. While it's disabled the Blinkin
- * gets no signal: its status light blinks and it shows its own "no signal" pattern, which is
- * set on the Blinkin itself. That's normal, not a fault.
- *
- * <p>Dashboard: LEDs/Test Effect (dropdown) shows a test pattern at TEST priority. "Normal
- * (robot state)" ends the test; "Off" keeps the strip dark (even during faults) until another
- * choice is picked. LEDs/State, LEDs/Priority and LEDs/Pattern show what's being sent (sent
- * only on change).
+ * <p>Dashboard: LEDs/Test Effect (dropdown) shows any {@link LEDEffect} at TEST priority.
+ * "Normal (robot state)" ends the test; "Off" shows black (even over faults) until another
+ * choice is picked. LEDs/State, LEDs/Priority and LEDs/Pattern show what's on the strip.
  */
 public class LEDSubsystem extends SubsystemBase {
   private static final LEDState[] STATES = LEDState.values();
-  // Dropdown choices that aren't patterns (compared by identity).
-  private static final Object NORMAL = new Object();
-  private static final Object OFF = new Object();
+  private static final String NORMAL = "Normal (robot state)";
+  private static final String OFF = "Off";
 
-  private final PWM blinkin;
+  private final AddressableLED strip;
+  private final AddressableLEDBuffer buffer;
+  private final int pwmPort;
   // State -> time (FPGA seconds) it stops; +infinity until cleared. IDLE is implied.
   private final EnumMap<LEDState, Double> activeUntil = new EnumMap<>(LEDState.class);
-  private final SendableChooser<Object> testEffect = new SendableChooser<>();
-  private BlinkinPattern customPattern = BlinkinPattern.BLACK;
-  private BlinkinPattern testPattern = null;
+  private final SendableChooser<String> testEffect = new SendableChooser<>();
+  private final EnumMap<LEDEffect, LEDPattern> dimmed = new EnumMap<>(LEDEffect.class);
+  private LEDEffect customEffect = LEDEffect.OFF;
+  private LEDEffect testPattern = null;
   private boolean off = false;
-  private String shownState = null;
-  private BlinkinPattern sentPattern = null;
+  private LEDEffect sent = null;
+  private String shown = null;
 
   public LEDSubsystem() {
-    this(LEDs.PWM_PORT);
+    this(LEDs.PWM_PORT, LEDs.LENGTH);
   }
 
-  LEDSubsystem(int pwmPort) {
-    // A plain PWM output sent as exact pulse widths: the middle of each pattern's band.
-    blinkin = new PWM(pwmPort, false);
-    blinkin.setPeriodMultiplier(PWM.PeriodMultiplier.k1X);
-    testEffect.setDefaultOption("Normal (robot state)", NORMAL);
-    testEffect.addOption("Off", OFF);
-    for (BlinkinPattern pattern : BlinkinPattern.values()) {
-      if (pattern != BlinkinPattern.BLACK) { // "Off" covers it
-        testEffect.addOption(pattern.label, pattern);
-      }
+  LEDSubsystem(int pwmPort, int length) {
+    this.pwmPort = pwmPort;
+    strip = new AddressableLED(pwmPort);
+    strip.setColorOrder(LEDs.COLOR_ORDER);
+    buffer = new AddressableLEDBuffer(length);
+    strip.setLength(length);
+    strip.setData(buffer);
+    strip.start();
+    for (LEDEffect effect : LEDEffect.values()) {
+      dimmed.put(effect, effect.pattern().atBrightness(Percent.of(LEDs.BRIGHTNESS * 100)));
+    }
+    testEffect.setDefaultOption(NORMAL, NORMAL);
+    testEffect.addOption(OFF, OFF);
+    for (LEDEffect effect : LEDEffect.values()) {
+      testEffect.addOption(effect.label(), effect.name());
     }
     SmartDashboard.putData("LEDs/Test Effect", testEffect);
   }
@@ -102,9 +112,9 @@ public class LEDSubsystem extends SubsystemBase {
     return until != null && until > Timer.getFPGATimestamp();
   }
 
-  /** Shows any Blinkin pattern (MECHANISM priority) until {@link #clearCustomPattern}. */
-  public void setCustomPattern(BlinkinPattern pattern) {
-    customPattern = pattern;
+  /** Shows an effect (MECHANISM priority) until {@link #clearCustomPattern}. */
+  public void setCustomPattern(LEDEffect effect) {
+    customEffect = effect;
     request(LEDState.CUSTOM_PATTERN);
   }
 
@@ -123,7 +133,7 @@ public class LEDSubsystem extends SubsystemBase {
     return Commands.runOnce(() -> request(state, seconds)).ignoringDisable(true).withName("LEDs flash " + state);
   }
 
-  /** The state being shown now (highest priority active request, else IDLE). */
+  /** The state on the strip now (highest priority active request, else IDLE). */
   public LEDState activeState() {
     double now = Timer.getFPGATimestamp();
     LEDState best = LEDState.IDLE;
@@ -134,6 +144,20 @@ public class LEDSubsystem extends SubsystemBase {
       }
     }
     return best;
+  }
+
+  /** The effect last drawn on the strip. */
+  public LEDEffect sentPattern() {
+    return sent;
+  }
+
+  /** The color last written to one LED, after brightness (for tests). */
+  public Color ledColor(int index) {
+    return buffer.getLED(index);
+  }
+
+  int length() {
+    return buffer.getLength();
   }
 
   @Override
@@ -147,25 +171,24 @@ public class LEDSubsystem extends SubsystemBase {
       }
     }
     LEDState best = activeState();
-    BlinkinPattern pattern = off ? BlinkinPattern.BLACK : patternFor(best);
-    // Sent every loop. The roboRIO itself holds the output back while the robot is disabled.
-    blinkin.setPulseTimeMicroseconds(pattern.pulseMicroseconds());
-    String stateName = off ? "OFF" : best.name();
-    if (!stateName.equals(shownState)) {
-      shownState = stateName;
-      SmartDashboard.putString("LEDs/State", stateName);
+    LEDEffect effect = off ? LEDEffect.OFF : effectFor(best);
+    // Drawn every loop so animations move; the roboRIO keeps sending the last data.
+    dimmed.get(effect).applyTo(buffer);
+    strip.setData(buffer);
+    sent = effect;
+    String name = off ? "OFF" : best.name();
+    if (!name.equals(shown)) {
+      shown = name;
+      SmartDashboard.putString("LEDs/State", name);
       SmartDashboard.putString("LEDs/Priority", off ? "NONE" : best.priority.name());
     }
-    if (pattern != sentPattern) {
-      sentPattern = pattern;
-      SmartDashboard.putString("LEDs/Pattern",
-          String.format("%s (%.2f, %d us)", pattern.label, pattern.value(), pattern.pulseMicroseconds()));
-    }
+    SmartDashboard.putNumber("LEDs/PWM Port", pwmPort);
+    SmartDashboard.putString("LEDs/Pattern", effect.label());
   }
 
-  private BlinkinPattern patternFor(LEDState state) {
+  private LEDEffect effectFor(LEDState state) {
     if (state == LEDState.CUSTOM_PATTERN) {
-      return customPattern;
+      return customEffect;
     }
     if (state == LEDState.DASHBOARD_TEST) {
       return testPattern != null ? testPattern : LEDState.IDLE.pattern;
@@ -173,16 +196,18 @@ public class LEDSubsystem extends SubsystemBase {
     return state.pattern;
   }
 
-  /** The dropdown's choice: normal, off, or a pattern. */
+  /** The dropdown's choice: normal, off, or an effect. */
   private void updateDashboardTest() {
-    Object chosen = testEffect.getSelected();
-    off = chosen == OFF;
-    testPattern = chosen instanceof BlinkinPattern pattern ? pattern : null;
+    String chosen = testEffect.getSelected();
+    off = OFF.equals(chosen);
+    testPattern = null;
+    if (chosen != null && !chosen.equals(NORMAL) && !off) {
+      try {
+        testPattern = LEDEffect.valueOf(chosen);
+      } catch (IllegalArgumentException e) {
+        testPattern = null;
+      }
+    }
     set(LEDState.DASHBOARD_TEST, testPattern != null);
-  }
-
-  /** The pattern last sent to the Blinkin (for tests). */
-  BlinkinPattern sentPattern() {
-    return sentPattern;
   }
 }

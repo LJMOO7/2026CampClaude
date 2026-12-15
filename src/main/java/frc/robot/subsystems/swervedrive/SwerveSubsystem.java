@@ -14,6 +14,9 @@ import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.math.Matrix;
+import edu.wpi.first.math.numbers.N1;
+import edu.wpi.first.math.numbers.N3;
 
 import static edu.wpi.first.units.Units.Meter;
 
@@ -53,7 +56,10 @@ import frc.robot.Constants;
 import frc.robot.subsystems.swervedrive.Vision.Cameras;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.DoubleSupplier;
@@ -253,7 +259,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   // Alert (Elastic "Alerts" tile) when the Pigeon 2 gyro stops talking.
   private final Alert gyroAlert = new Alert(
-      "Gyro Disconnected: Check the Pigeon 2. Field driving, quick turns and auto aim won't work right.",
+      "Gyro Disconnected: The Pigeon 2 isn't responding.",
       AlertType.kError);
 
   private static final String MAX_SPEED_KEY = "swerve/Max Speed (ft per s)";
@@ -584,8 +590,70 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
     return run(() -> {
+      if (poseOnlyStopsWheels()) {
+        drivePoseOnly(velocity.get());
+        return;
+      }
       swerveDrive.driveFieldOriented(simRamp(velocity.get()));
     });
+  }
+
+  // Pose-only driving (Back toggles it): the wheels stay stopped and the sticks move only
+  // the code's position, to put it back on the real robot's position by hand when it's
+  // lost (no AprilTags to correct it). Nothing can block it: on the real robot only the
+  // estimate moves. In the sim the sim robot drives normally (same wheels, acceleration and
+  // momentum as regular driving) but its bumpers stop colliding, so it drives through the
+  // hub, walls and other elements.
+  private boolean poseOnly = false;
+  private double poseOnlyTurnRate = 0; // rad/s the estimate was last turned at
+
+  /** Turns pose-only driving on or off. */
+  public void setPoseOnly(boolean on) {
+    poseOnly = on;
+    poseOnlyTurnRate = 0;
+    swerveDrive.getMapleSimDrive().ifPresent(sim -> {
+      // Sensor fixtures still move with the physics but get no collision response, so
+      // field elements don't block the robot. Back to solid when pose-only ends (the
+      // physics pushes it out if it stopped inside something).
+      for (var fixture : sim.getFixtures()) {
+        fixture.setSensor(on);
+      }
+    });
+  }
+
+  public boolean isPoseOnly() {
+    return poseOnly;
+  }
+
+  /** Pose-only driving is on and this is the real robot: the wheels stay stopped. */
+  public boolean poseOnlyStopsWheels() {
+    return poseOnly && RobotBase.isReal();
+  }
+
+  /** Pose-only driving: the turn rate (rad/s) the estimate is turning at, in place of the gyro's. */
+  public double getPoseOnlyTurnRate() {
+    return poseOnlyTurnRate;
+  }
+
+  /**
+   * Real robot only: moves the position by one loop (20 ms) of the field-relative speeds,
+   * with the wheels stopped so the robot doesn't drive. Sets the pose (resetOdometry); only
+   * the code's position moves, and odometry carries on from there.
+   */
+  private void drivePoseOnly(ChassisSpeeds fieldSpeeds) {
+    double dt = 0.02;
+    swerveDrive.drive(new ChassisSpeeds()); // wheels stopped: the robot doesn't move
+    simRamped = new ChassisSpeeds();
+    poseOnlyTurnRate = fieldSpeeds.omegaRadiansPerSecond;
+    if (fieldSpeeds.vxMetersPerSecond == 0 && fieldSpeeds.vyMetersPerSecond == 0
+        && fieldSpeeds.omegaRadiansPerSecond == 0) {
+      return; // sticks centered: leave the pose alone
+    }
+    Pose2d p = getPose();
+    resetOdometry(new Pose2d(
+        p.getX() + fieldSpeeds.vxMetersPerSecond * dt,
+        p.getY() + fieldSpeeds.vyMetersPerSecond * dt,
+        p.getRotation().plus(Rotation2d.fromRadians(fieldSpeeds.omegaRadiansPerSecond * dt))));
   }
 
   /**
@@ -638,6 +706,33 @@ public class SwerveSubsystem extends SubsystemBase {
     // or offsets left in it.
     fakeVisionShift = Pose2d.kZero;
     simPoseOffset = Pose2d.kZero;
+    poseWasReset();
+  }
+
+  private final List<Consumer<Pose2d>> poseResetListeners = new ArrayList<>();
+
+  /**
+   * Calls {@code listener} with the new pose every time the pose is set outright (a pose or
+   * gyro reset, including PathPlanner's at the start of an auto). QuestNav uses it to keep
+   * the headset in agreement.
+   */
+  public void onPoseReset(Consumer<Pose2d> listener) {
+    poseResetListeners.add(listener);
+  }
+
+  private void poseWasReset() {
+    Pose2d pose = getPose();
+    for (Consumer<Pose2d> listener : poseResetListeners) {
+      listener.accept(pose);
+    }
+  }
+
+  /**
+   * Adds a field position reading from a sensor other than the wheels (QuestNav) to the
+   * pose estimate. {@code timestampSeconds} is when it was measured (FPGA time).
+   */
+  public void addVisionMeasurement(Pose2d pose, double timestampSeconds, Matrix<N3, N1> stdDevs) {
+    swerveDrive.addVisionMeasurement(pose, timestampSeconds, stdDevs);
   }
 
   /**
@@ -655,6 +750,7 @@ public class SwerveSubsystem extends SubsystemBase {
     fakeVisionShift = Pose2d.kZero;
     simPoseOffset = compose(pose, inverse(real.get()));
     resetEstimator(pose);
+    poseWasReset();
   }
 
   /** Sets only the code's pose estimate (not the sim robot). */
@@ -694,6 +790,7 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void zeroGyro() {
     swerveDrive.zeroGyro();
+    poseWasReset();
   }
 
   /**

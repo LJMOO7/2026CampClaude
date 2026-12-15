@@ -23,6 +23,7 @@ namespace SimControllerBridge
     bool menuOpen;
     readonly Timer refresh = new Timer { Interval = 200 };
     readonly WindowChooser chooser;
+    readonly JoysticksWindow joysticks;
     readonly List<Hit> hits = new List<Hit>();
     string hover;
     PopupModel model = new PopupModel();
@@ -42,6 +43,7 @@ namespace SimControllerBridge
     {
       this.bridge = bridge;
       chooser = new WindowChooser(bridge);
+      joysticks = new JoysticksWindow(bridge);
       foreach (IconState s in Enum.GetValues(typeof(IconState))) icons[s] = Icons.Make(s);
 
       Text = Bridge.AppName;
@@ -268,8 +270,7 @@ namespace SimControllerBridge
         var s = id.Substring(8);
         if (s != bridge.State.Station) bridge.SetStation(s);
       }
-      else if (id == "driver")
-        ShowMenu(at, Slots.All.Select(i => Item(Slots.Label(i), i == bridge.State.Inputs, () => bridge.SetInputs(i))));
+      else if (id == "joysticks") HideThen(joysticks.ShowWindow);
       else if (id == "layout")
       {
         var all = bridge.Layouts.Load();
@@ -294,6 +295,8 @@ namespace SimControllerBridge
         {
           Item("Open settings file", false, () => Bridge.OpenFile(bridge.Settings.Path)),
           Item("Reload settings", false, bridge.ReloadSettings),
+          Item("Controller Priority", bridge.S.ControllerPriority, () => bridge.SetControllerPriority(!bridge.S.ControllerPriority)),
+          Item("Virtual Xbox controller (real Driver Station)", bridge.S.VirtualXboxPad, () => bridge.SetVirtualXboxPad(!bridge.S.VirtualXboxPad)),
         });
       else if (id == "quit") Close();
     }
@@ -395,17 +398,34 @@ namespace SimControllerBridge
       var m = new PopupModel
       {
         Connected = b.Sim.Connected, Enabled = b.RobotEnabled, EnableKey = b.S.ToggleEnableKey ?? "",
-        Mode = b.State.Mode, Station = b.State.Station, Inputs = b.State.Inputs, Last = b.LastMessage,
+        Mode = b.State.Mode, Station = b.State.Station, Last = b.LastMessage,
       };
-      var pads = b.ActiveControllers();
-      if (b.Pads.Connected.Count == 0) m.Devices.Add(new KeyValuePair<string, string>("Controllers", "none"));
-      else if (pads.Count == 0) m.Devices.Add(new KeyValuePair<string, string>("Controllers", "off"));
-      var slots = b.ControllerSlots(pads.Count);
-      for (int i = 0; i < Math.Min(pads.Count, slots.Count); i++)
-        m.Devices.Add(new KeyValuePair<string, string>("Joystick " + slots[i], pads[i].Name));
-      int kb = b.KeyboardSlot();
-      if (kb >= 0) m.Devices.Add(new KeyValuePair<string, string>("Joystick " + kb, "keyboard" + (b.TypingElsewhere && b.KeyboardAppInFront() ? " (paused: menu open)" : "")));
-      else m.Devices.Add(new KeyValuePair<string, string>("Keyboard", "off"));
+      // One line per joystick, then controllers that aren't in one, with batteries.
+      var ids = b.ControllerIds();
+      var shown = b.Joysticks.Resolve(ids);
+      var summary = new List<string>();
+      for (int slot = 0; slot < shown.Length; slot++)
+      {
+        var id = shown[slot];
+        var name = "Joystick " + slot;
+        if (id.Length == 0) { m.Devices.Add(new DeviceRow(name, "empty", dim: true)); summary.Add("empty"); continue; }
+        bool on = b.Joysticks.IsEnabled(id);
+        summary.Add(Bridge.InputName(id) + (on ? "" : " (off)"));
+        string value = Bridge.InputName(id);
+        if (!on) value += " (disabled)";
+        else if (id == JoystickAssignment.KeyboardId && b.TypingElsewhere && b.KeyboardAppInFront()) value += " (paused: menu open)";
+        var pad = b.PadFor(id);
+        int level = pad == null ? -1 : pad.PowerLevel();
+        m.Devices.Add(new DeviceRow(name, value, Battery.Label(level), dim: !on, warn: Battery.IsLow(level)));
+      }
+      foreach (var id in b.Joysticks.Unassigned(ids).Where(x => x != JoystickAssignment.KeyboardId))
+      {
+        var pad = b.PadFor(id);
+        int level = pad == null ? -1 : pad.PowerLevel();
+        m.Devices.Add(new DeviceRow("Not used", id, Battery.Label(level), dim: true, warn: Battery.IsLow(level)));
+      }
+      if (b.Pads.Connected.Count == 0) m.Devices.Add(new DeviceRow("Controllers", "none connected", dim: true));
+      m.JoysticksSummary = string.Join(", ", summary);
       if (b.Settings.Error.Length > 0) m.Warnings.Add(b.Settings.Error);
       if (b.Pads.Error.Length > 0) m.Warnings.Add(b.Pads.Error);
 

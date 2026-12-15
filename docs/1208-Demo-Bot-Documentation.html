@@ -146,7 +146,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="brand">Team 1208<span>Demo bot software guide</span></div>
   <ol>
     <li><a href="#start">1. Quick start</a>
-      <ol><li><a href="#start-sim">Run the simulator</a></li><li><a href="#start-robot">Run the real robot</a></li><li><a href="#modes">Robot modes</a></li></ol></li>
+      <ol><li><a href="#start-sim">Run the simulator</a></li><li><a href="#start-realds">Use the real Driver Station in the simulator (Windows)</a></li><li><a href="#start-robot">Run the real robot</a></li><li><a href="#modes">Robot modes</a></li></ol></li>
     <li><a href="#controls">2. Controls</a>
       <ol><li><a href="#driver">Controller</a></li><li><a href="#keyboard">Keyboard</a></li></ol></li>
     <li><a href="#features">3. How features behave</a>
@@ -182,6 +182,20 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </ol>
   <div class="note">The bridge enables the robot in Teleop as soon as it connects to a newly started sim. Disable it right away if you don’t want it moving.</div>
 
+  <h3 id="start-realds">Use the real Driver Station in the simulator (Windows)</h3>
+  <p>The real Driver Station sees a plain gamepad as only 4 axes (no trigger axes, right stick on axes 2 and 3), which the robot code reads wrongly. The Windows bridge can instead play your controller and keyboard through two virtual Xbox controllers, so the Driver Station sees proper 6-axis Xbox controllers.</p>
+  <ol class="steps">
+    <li>Run the <b>ViGEmBus</b> installer from the bridge zip once (as administrator; it may ask for a reboot). It has x64 and ARM64 builds.</li>
+    <li>Keep <code>SimControllerBridge.exe</code>, <code>SDL2.dll</code> and <code>Nefarius.ViGEm.Client.dll</code> together, start the bridge, and turn on <b>Settings → Virtual Xbox controller (real Driver Station)</b>.</li>
+    <li>In the Driver Station’s <b>USB</b> tab press <b>Rescan</b> and put <b>Driver</b> in slot 0 and <b>Operator</b> in slot 1, above any real gamepad. (If you restart the bridge and they come back switched, drag them once.)</li>
+    <li>The Driver Station now drives the robot. The bridge stops sending joysticks and enable to the sim, and instead shows what the Driver Station is doing (enabled, mode, alliance station). Change those in the Driver Station; the bridge’s own Enable, mode and station buttons say so and do nothing.</li>
+  </ol>
+  <ul>
+    <li><b>Driver</b> and <b>Operator</b> carry whatever is assigned to joystick 0 and 1 in the bridge’s <b>Joysticks</b> window, the keyboard included. The keyboard works while the Driver Station is in front (or set <code>keyboardApps</code> to include <code>"*"</code> for any window).</li>
+    <li>Stick drift: when a controller connects, the bridge measures where its sticks rest and subtracts it, then ignores anything inside <code>stickDeadzone</code> (default 0.10). Keep the sticks untouched for the first half second after connecting.</li>
+    <li>The robot code ignores trigger values from any controller that doesn’t report the full 6-axis Xbox layout, so a plain gamepad left in slot 0 or 1 can’t press a trigger with its right stick.</li>
+  </ul>
+
   <h3 id="start-robot">Run the real robot</h3>
   <ol class="steps">
     <li>Deploy with <b>WPILib: Deploy Robot Code</b>.</li>
@@ -212,7 +226,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
         <button type="button" data-role="driver" aria-pressed="true">Driver <span>port 0</span></button>
         <button type="button" data-role="operator" aria-pressed="false" id="operator">Operator <span>port 1</span></button>
       </div>
-      <p class="fig-note" data-for="driver">LB, RB and Back aren’t used.</p>
+      <p class="fig-note" data-for="driver">LB and RB aren’t used.</p>
       <p class="fig-note" data-for="operator" hidden>Works only while the driver has it on (D-pad up), and the sticks only while the driver’s sticks are centered.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1000 462" role="img" aria-label="Game controller with each control labeled">
@@ -252,7 +266,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Field-relative.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Turn speed scales with top speed. Cancels a quick turn. Ignored while auto aim is turning.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Auto aim</td><td class="wrap">Faces your hub while any part of the robot is in your alliance zone. See <a href="#f-aim">Auto aim</a>.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Closes on release, even a release while disabled.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as you press it: half pressed is half open, fully pressed is fully open, and it follows the trigger. Closes on release, even a release while disabled.</td></tr>
       <tr><td>Left trigger (double-tap)</td><td>Agitate</td><td class="wrap">Two presses within 0.25 s. Keeps going after release; press LT again to stop. See <a href="#f-door">Trap door</a>.</td></tr>
       <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. Disabling cancels it. See <a href="#f-quick">Quick turn</a>.</td></tr>
       <tr><td>D-pad left / right</td><td>Top speed down / up</td><td class="wrap">Steps 1 ft/s. Hold to repeat (after 0.4 s, every 0.1 s).</td></tr>
@@ -262,21 +276,22 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>A</td><td>Reset gyro</td><td class="wrap">Face away from your alliance wall first. In the sim the robot turns in place to face away from your wall by itself. Cancels a held quick turn. On the real robot this also happens by itself while disabled when the Driver Station first says the alliance or it changes; A zeroes it again any time. Hold 0.6 s to also move to your alliance’s origin corner: (0, 0) on blue, the diagonally opposite corner on red. In the sim the robot teleports there. On the real robot, put it in that corner first. (A is the bottom button, labelled B on a Switch controller.)</td></tr>
       <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub (+ on a Switch controller). The robot moves to your alliance’s origin corner (not this spot) by itself when the sim starts and when you change alliance (Alliance Station in the Sim Controller Bridge).</td></tr>
       <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading. A warning alert shows while fake readings are in.</td></tr>
-      <tr><td>LB, RB, Back</td><td>Not used</td><td class="wrap"></td></tr>
+      <tr><td>Back</td><td>Fix position by hand</td><td class="wrap">Press to turn on or off (− on a Switch controller). For when the robot’s position is lost and there are no AprilTags to correct it. While on, the wheels stay stopped and the sticks slide and turn only the robot’s position on the field. Line the robot on the <b>Field</b> tile up with where it really is (Y slow mode helps for small moves), then press Back again to drive normally from there. A <b>Pose-Only Driving</b> alert shows while it’s on. The robot must be enabled. Nothing blocks it: it goes through the hub, walls and other field elements. In the sim the robot drives with the normal physics (wheels, acceleration, momentum) and only stops colliding, until you press Back again.</td></tr>
+      <tr><td>LB, RB</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
     <h4>Operator (port 1)</h4>
     <table>
       <tr><th>Input</th><th>Action</th><th>Details</th></tr>
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Same as the driver’s.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Same as the driver’s.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as pressed, like the driver’s. If both press, the one pressed further wins. No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Agitate</td><td class="wrap">Stops on release. The door closes unless a left trigger is held.</td></tr>
       <tr><td>Everything else</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
   </details>
 
   <h3 id="keyboard">Keyboard (simulator only)</h3>
-  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front.</p>
+  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front (or the Driver Station, when the bridge is using the real Driver Station).</p>
   <div class="fig" id="kb-fig">
     <div class="fig-bar">
       <div class="seg" role="group" aria-label="Keyboard role">
@@ -378,6 +393,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <h3 id="f-door">Trap door</h3>
   <ul>
     <li>Open is about −60°; closed is 0°.</li>
+    <li>The left trigger opens the door as far as it’s pressed: just past 10% (<code>kTriggerDeadband</code>) is barely open, fully pressed is fully open, and the door follows the trigger while held. Under 10% counts as released, so a resting trigger never opens it. A new position is sent only when it moves more than about 0.7° (<code>kTriggerSetpointStep</code>). The trigger does nothing while the robot is disabled. On the keyboard (F) it’s all or nothing.</li>
     <li>Agitate swings between open (−0.167 rotations, about −60°) and −0.04 rotations (about −14°), a 46° swing, spending 0.25 s at each end, to knock a stuck piece out.</li>
     <li>Driver double-tap starts agitating and it keeps going until a left trigger is pressed again. The door then stays open while that trigger is held.</li>
     <li>The operator agitates only while holding the right trigger.</li>
@@ -392,25 +408,24 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </ul>
 
   <h3 id="f-leds">LEDs</h3>
-  <p>A REV Blinkin LED driver shows the robot's state. The LED strip plugs into the Blinkin; the roboRIO only tells the Blinkin which of its built-in patterns to show, over a PWM cable in roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1). The Blinkin can only show its own patterns (<code>BlinkinPattern</code>), not any color or effect. Code: <code>subsystems/leds/</code>.</p>
-  <p><b>The LEDs only follow the robot while it's enabled.</b> The roboRIO sends no PWM while the robot is disabled, so the Blinkin's status light blinks blue and the strip shows the Blinkin's own "no signal" pattern. That's normal. Once enabled, the status light turns solid blue.</p>
+  <p>An addressable <b>12 V LED strip</b> shows the robot's state. There is no Blinkin or other controller: the strip's 12 V and ground come from a fused channel on the REV PDH, and its data wire goes to the signal pin of roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1). The roboRIO sends every LED's color itself with WPILib's <code>AddressableLED</code>, and the effects are WPILib <code>LEDPattern</code>s (<code>LEDEffect</code>). Code: <code>subsystems/leds/</code>.</p>
   <p>The highest-priority active state is shown; when it ends, the next one comes back.</p>
   <table>
-    <tr><th>Priority</th><th>State</th><th>Looks like</th></tr>
-    <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Red strobe</td></tr>
+    <tr><th>Priority</th><th>State</th><th>Effect</th></tr>
+    <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Strobe red</td></tr>
     <tr><td>Test</td><td>LEDs tab test effect</td><td class="wrap">Whatever is picked</td></tr>
-    <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Gold strobe; red heartbeat</td></tr>
-    <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Green pulses; solid yellow</td></tr>
-    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Solid violet; red light chase; fire; solid orange</td></tr>
-    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Disabled: the Blinkin's "no signal" pattern (not set by the code); solid green while enabled (autonomous, teleop or test)</td></tr>
+    <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Strobe blue; strobe gold</td></tr>
+    <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Strobe white; solid yellow</td></tr>
+    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Solid violet; red scanner; fire; solid gold</td></tr>
+    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Solid red while disabled; solid green while enabled</td></tr>
     <tr><td>Default</td><td>Nothing else</td><td class="wrap">Solid orange</td></tr>
   </table>
   <ul>
-    <li><b>Status light still blinking while enabled:</b> the Blinkin isn't getting the signal. Check that the PWM cable is in the roboRIO PWM port set in <code>Constants.LEDs.PWM_PORT</code>, with the black (ground) wire toward the outside edge of the roboRIO and the plug the right way round in the Blinkin, and that the Blinkin is powered from the robot's battery like the roboRIO. <b>LED Pattern</b> (LEDs tab) shows what the code is sending.</li>
-    <li><b>While disabled:</b> to choose what shows (for example solid red), set the Blinkin's "no signal" pattern on the Blinkin itself with its buttons (setup mode in REV's Blinkin manual). Strip length, brightness and 5 V / 12 V strip type are also set on the Blinkin.</li>
-    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) picks any pattern in <code>BlinkinPattern</code> (solids, rainbow, fire, strobes, heartbeats and more). It only shows while enabled. Tests beat everything except faults. <b>Normal (robot state)</b> ends the test. <b>Off</b> keeps the strip dark, even during faults, until you pick something else. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's being sent.</li>
-    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(pattern)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
-    <li>New pattern: a constant in <code>BlinkinPattern</code>, from REV's LED pattern table. New indication: a constant in <code>LEDState</code> (priority + pattern), then request it where the condition is known.</li>
+    <li><b>While disabled</b> the roboRIO keeps sending LED data, so disabled really shows red.</li>
+    <li><b>Strip setup (in <code>Constants.LEDs</code>):</b> <code>LENGTH</code> is the number of pixels (on many 12 V WS2811 strips one chip lights a group of 3 LEDs, so count chips, not LEDs). <code>COLOR_ORDER</code> is <code>kGRB</code> for most strips; if red shows as green, try <code>kRGB</code>. <code>BRIGHTNESS</code> (0&ndash;1, now 0.5) dims everything to keep current down. Only one addressable strip can be driven per roboRIO; for more, chain them into one longer strip.</li>
+    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) shows any effect: solid colors, strobes, breathing blue, the red scanner, fire and rainbow. Tests beat everything except faults, and work while disabled too. <b>Normal (robot state)</b> ends the test. <b>Off</b> shows black, even over faults, until you pick something else, so leave it on Normal. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's on the strip.</li>
+    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(LEDEffect.X)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
+    <li>New indication: a constant in <code>LEDState</code> (priority + <code>LEDEffect</code>), then request it where the condition is known. New effect: a constant in <code>LEDEffect</code>.</li>
   </ul>
 </section>
 
@@ -479,6 +494,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is Swerve Lock on (<b>Drive → Swerve Mode Status</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
     <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>Accessibility</b> and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
     <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
+    <tr><td>Driver Station sees no controller input (Windows)</td><td class="wrap">Is the <b>Virtual Xbox controller</b> setting on and are <b>Driver</b> and <b>Operator</b> in USB slots 0 and 1? Is the controller connected to the VM or PC (the bridge log, <code>%APPDATA%\Sim Controller Bridge\bridge.log</code>, says <i>Controller connected</i>)? For the keyboard, click the Driver Station first.</td></tr>
+    <tr><td>Bridge doesn’t follow the Driver Station</td><td class="wrap">The bridge log should say <i>Connected to the simulator</i>. If it says <i>Can’t connect to the simulator</i>, start the sim first (only one WebSocket client can connect at a time). The bridge follows the Driver Station’s enable, mode and alliance station.</td></tr>
     <tr><td>Bridge icon is slashed</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
     <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A. (The real robot zeroes its heading by itself when the Driver Station first says the alliance, assuming it faces that way then.)</td></tr>
     <tr><td>Robot is slow</td><td class="wrap">Slow mode is on (<b>Drive → Speed</b> red; press Y), or <b>Max Speed</b> was lowered (D-pad right).</td></tr>
@@ -498,7 +515,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <div class="cards">
     <div class="card"><h3>Sim Controller Bridge</h3>
       <p>Feeds Xbox, PlayStation and Switch controllers and the keyboard into the sim, and replaces the Driver Station. A Mac menu bar app (<code>tools/sim-controller-bridge/</code>) and a Windows tray app (<code>tools/sim-controller-bridge-windows/</code>) with the same features and settings file.</p>
-      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Choose who drives: controller, keyboard, or one only.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code> and <code>SDL2.dll</code> together.</li></ul></div>
+      <ul><li>Enable, disable, mode and alliance from the menu.</li><li>Pick who drives by dragging: each input (the keyboard and every connected controller) is a row you drag onto <b>Joystick 0 (driver)</b>, <b>Joystick 1 (operator)</b> or <b>Unassigned</b>. Dropping onto a taken joystick swaps the two. On a Mac it’s the <b>Inputs</b> submenu (hover it in the menu bar menu); on Windows, the <b>Joysticks</b> window.</li><li>Empty joysticks fill by themselves whenever inputs change (and at startup): joystick 0 (driver) first, with a connected input that’s turned on, controllers before the keyboard. If nothing is spare, the operator’s input moves to the driver. A controller that comes back after being replaced waits in <b>Unassigned</b> unless a joystick is free.</li><li><b>Controller Priority</b> (in the menu, on by default; <code>controllerPriority</code> in the settings): when a controller that’s turned on connects while the keyboard is driving, the controller takes joystick 0 once no driving key has been pressed for 2 seconds. The keyboard moves to joystick 1 if it’s free, or else to <b>Unassigned</b>. Dragging anything, or turning that controller off, cancels the wait. With it off, the controller becomes the operator.</li><li>Each input can be turned off (its checkbox, or a click on its row on a Mac). An input that’s off sends nothing and is never moved by itself, so turn a controller off before dragging it to <b>Unassigned</b> if you want it to stay there.</li><li>Controllers show their battery (like <i>85%</i> or <i>charging</i>) when the system reports it.</li><li>Saved in the settings file as <code>joystickSlots</code> and <code>disabledInputs</code>. By default the first controller drives and the keyboard is the operator.</li><li>Mac: rebuild with <code>./build-app.sh</code>, then re-grant its permissions.</li><li>Windows: build with <code>build.sh</code> on a Mac; keep <code>SimControllerBridge.exe</code>, <code>SDL2.dll</code> and <code>Nefarius.ViGEm.Client.dll</code> together. The zip also holds the ViGEmBus driver installer.</li><li>Windows only: <b>Virtual Xbox controller</b> (<code>virtualXboxPad</code>) feeds the real Driver Station through two virtual pads named Driver and Operator, and the bridge follows the Driver Station’s state. <code>stickDeadzone</code> (default 0.10) and automatic stick centering cure drift. See <a href="#start-realds">Use the real Driver Station in the simulator</a>.</li></ul></div>
     <div class="card"><h3>Window layouts</h3>
       <p>In the bridge menu under <b>Window Layout</b>.</p>
       <ul><li><b>Choose Windows…</b> picks which windows to save; the check order is the order they come to the front.</li><li><b>Snap Windows to Layout</b> puts them back.</li><li><b>New</b>, <b>Rename</b> and <b>Delete Layout</b> manage named layouts.</li></ul></div>
@@ -603,8 +620,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   // the line's elbow (via) and end points (to), and what it does per role.
   var PAD = [
     { id: "lt", t: ["lt"], side: "left", y: 110, to: [[366, 116]], k: "Left trigger",
-      driver: { a: "Trap door", d: "Hold to open; it closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
-      operator: { a: "Open trap door", d: "Hold to open. No double-tap for the operator. Pressing it while agitating stops agitating." } },
+      driver: { a: "Trap door", d: "Hold to open, as far as you press it (half pressed = half open). It closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
+      operator: { a: "Open trap door", d: "Hold to open, as far as you press it. No double-tap for the operator. Pressing it while agitating stops agitating." } },
     { id: "ls", t: ["ls"], side: "left", y: 200, to: [[395, 231]], k: "Left stick",
       driver: { a: "Drive", d: "Field-relative: push away from you and the robot drives away from you, whichever way it faces. Flips on red alliance." },
       operator: { a: "Drive", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
@@ -614,7 +631,9 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       driver: { a: "Speed − / +", d: "Lowers or raises the top speed by 1 ft/s. Hold to repeat: after 0.4 s, then every 0.1 s." } },
     { id: "ddown", t: ["ddown"], side: "left", y: 384, to: [[445, 323]], k: "D-pad down",
       driver: { a: "Quick turn 90°", d: "One press turns counterclockwise, after a 0.3 s wait. Two quick presses turn clockwise. Moving the right stick or disabling cancels it." } },
-    { id: "start", t: ["start"], side: "top", x: 534, y: 46, to: [[534, 231]], k: "Start",
+    { id: "back", t: ["back"], side: "top", x: 410, y: 46, to: [[466, 231]], k: "Back",
+      driver: { a: "Fix position", d: "Press to turn on or off. When the robot’s position is lost: the wheels stay stopped and the sticks move only its position on the Field tile. Line it up with where the robot really is, then press Back again." } },
+    { id: "start", t: ["start"], side: "top", x: 590, y: 46, to: [[534, 231]], k: "Start",
       driver: { a: "Reset position", sim: true, d: "Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub." } },
     { id: "rt", t: ["rt"], side: "right", y: 100, to: [[634, 116]], k: "Right trigger",
       driver: { a: "Auto aim", d: "Hold to face your hub while any part of the robot is in your alliance zone. The right stick is ignored while it turns." },

@@ -14,17 +14,22 @@
 // rewrites every joystick on every frame, which would erase this app's input.
 //
 // What it sends:
-//   Controllers: every connected game controller, in Xbox layout, in the
-//     joystick slots starting at "firstControllerSlot" (skipping the keyboard's).
-//     Nintendo face buttons can be mapped by position like Xbox
-//     ("nintendoButtonsByPosition"): bottom = A, right = B, left = X, top = Y.
-//   Keyboard: the Mac keyboard as a joystick in "keyboardSlot", using the key
-//     mapping in the settings. Keys only count while one of "keyboardApps" is
-//     in front, and not while a menu or another app's pop-up (e.g. Spotlight)
-//     is open, so typing elsewhere never drives the robot.
-//   Driver (menu): which input is the driver (joystick 0) and which is the
-//     operator (joystick 1), or only one of them. With no controller
-//     connected, the keyboard always takes the driver's slot.
+//   Inputs (submenu): each input (the keyboard and every connected
+//     controller) is a row, dragged onto joystick 0 (driver), joystick 1
+//     (operator) or Unassigned. One input per joystick; dropping onto a taken
+//     joystick swaps the two. Clicking a row turns that input off (no
+//     checkmark), and its joystick then sends nothing pressed. Inputs also
+//     move by themselves to fill an empty or disconnected joystick, driver
+//     first (see autoAssign). Saved in the settings as "joystickSlots" and
+//     "disabledInputs", with the same IDs and rules as the Windows bridge.
+//   Controllers: sent in Xbox layout. Nintendo face buttons can be mapped by
+//     position like Xbox ("nintendoButtonsByPosition"): bottom = A, right = B,
+//     left = X, top = Y. Battery charge shows in the menu when macOS reports
+//     it.
+//   Keyboard: the Mac keyboard as a joystick, using the key mapping in the
+//     settings. Keys only count while one of "keyboardApps" is in front, and
+//     not while a menu or another app's pop-up (e.g. Spotlight) is open, so
+//     typing elsewhere never drives the robot.
 //   Driver Station: enabled/disabled, mode, and alliance station, set from the
 //     menu bar. "toggleEnableKey" (default Return) toggles enable, like the
 //     real Driver Station's Enter-to-disable.
@@ -71,8 +76,16 @@ struct PovKeys: Codable {
 
 struct Settings: Codable {
   var simulatorURL = "ws://localhost:3300/wpilibws"
-  var firstControllerSlot = 0
-  var keyboardSlot = 1      // -1 turns the keyboard joystick off
+  // Input IDs on joystick 0 and 1 (see "Joystick slots" below), or nil until
+  // the menu's Inputs submenu changes them (then ["controller", "keyboard"]).
+  // Old files may still have "firstControllerSlot" and "keyboardSlot"; those
+  // are no longer used, except "keyboardSlot": -1 still turns the keyboard off
+  // until "disabledInputs" is saved.
+  var joystickSlots: [String]? = nil
+  var disabledInputs: [String]? = nil  // input IDs turned off in the Inputs submenu
+  // A controller that connects while the keyboard drives takes over joystick 0
+  // once the keyboard has been idle for 2 seconds (see promoteController()).
+  var controllerPriority = true
   var nintendoButtonsByPosition = true
   var keyboardApps = ["java", "AdvantageScope"]
   var keyboardAxes: [AxisKeys] = [
@@ -94,9 +107,10 @@ struct Settings: Codable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let d = Settings()
     simulatorURL = try c.decodeIfPresent(String.self, forKey: .simulatorURL) ?? d.simulatorURL
-    firstControllerSlot = try c.decodeIfPresent(Int.self, forKey: .firstControllerSlot) ?? d.firstControllerSlot
-    keyboardSlot = try c.decodeIfPresent(Int.self, forKey: .keyboardSlot) ?? d.keyboardSlot
+    joystickSlots = try c.decodeIfPresent([String].self, forKey: .joystickSlots)
+    disabledInputs = try c.decodeIfPresent([String].self, forKey: .disabledInputs)
     nintendoButtonsByPosition = try c.decodeIfPresent(Bool.self, forKey: .nintendoButtonsByPosition) ?? d.nintendoButtonsByPosition
+    controllerPriority = try c.decodeIfPresent(Bool.self, forKey: .controllerPriority) ?? d.controllerPriority
     keyboardApps = try c.decodeIfPresent([String].self, forKey: .keyboardApps) ?? d.keyboardApps
     keyboardAxes = try c.decodeIfPresent([AxisKeys].self, forKey: .keyboardAxes) ?? d.keyboardAxes
     keyboardButtons = try c.decodeIfPresent([String: Int].self, forKey: .keyboardButtons) ?? d.keyboardButtons
@@ -131,6 +145,60 @@ func loadSettings() {
   }
   let unknown = allKeyNamesInSettings().filter { keyCode($0) == nil }
   if !unknown.isEmpty { settingsError = "Unknown key names in settings: " + unknown.sorted().joined(separator: ", ") }
+  let raw = (try? Data(contentsOf: settingsURL))
+    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+  oldKeyboardOff = (raw["keyboardSlot"] as? Int ?? 1) < 0
+  migrateOldDriverChoice()
+}
+
+// Before the Inputs submenu, the menu had a "Driver" choice (kept in
+// UserDefaults as "inputs"). Carries it over once, then forgets it.
+func migrateOldDriverChoice() {
+  guard let old = UserDefaults.standard.string(forKey: "inputs") else { return }
+  UserDefaults.standard.removeObject(forKey: "inputs")
+  guard settings.joystickSlots == nil && settings.disabledInputs == nil else { return }
+  var changed = false
+  if old.hasPrefix("Keyboard (") {  // "Keyboard (controller is operator)"
+    settings.joystickSlots = [keyboardInputID, anyControllerID]
+    changed = true
+  } else if old.hasPrefix("Keyboard only") {
+    settings.joystickSlots = [keyboardInputID, ""]
+    changed = true
+  }
+  if old.hasPrefix("Controller only") {
+    settings.disabledInputs = [keyboardInputID]
+    changed = true
+  }
+  if changed { saveJoystickSettings() }
+}
+
+// Writes only "joystickSlots" and "disabledInputs" into the settings file.
+func saveJoystickSettings() {
+  saveSettingsValues(["joystickSlots": settings.joystickSlots, "disabledInputs": settings.disabledInputs])
+}
+
+// Writes just these keys into the settings file (nil removes one), keeping
+// every other key in it as it is (including ones this app doesn't know).
+// Skipped while the file can't be read, so a typo isn't overwritten.
+func saveSettingsValues(_ values: [String: Any?]) {
+  var root: [String: Any] = [:]
+  if let data = try? Data(contentsOf: settingsURL) {
+    guard let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      log("Couldn't save to the settings file: it has an error.")
+      return
+    }
+    root = parsed
+  }
+  for (key, value) in values { root[key] = value ?? nil }
+  guard let data = try? JSONSerialization.data(withJSONObject: root,
+                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+        let text = String(data: data, encoding: .utf8)
+  else { return }
+  // Same look as a file written on first run: "key": value, not "key" : value.
+  let tidy = text.replacingOccurrences(of: #"(?<!\\)" : "#, with: "\": ", options: .regularExpression)
+    .replacingOccurrences(of: #"\[\s*\n\s*\]"#, with: "[]", options: .regularExpression)
+  do { try tidy.write(to: settingsURL, atomically: true, encoding: .utf8) }
+  catch { log("Couldn't save to the settings file: \(error.localizedDescription)") }
 }
 
 // MARK: - Keys
@@ -275,44 +343,219 @@ func connectedControllers() -> [GCController] {
   GCController.controllers().filter { $0.extendedGamepad != nil }
 }
 
-// Which input drives (the first slot, firstControllerSlot, normally joystick 0)
-// and which is the operator (keyboardSlot, normally joystick 1). Picked in the
-// menu's "Driver" submenu and remembered between launches.
-enum Inputs: String, CaseIterable {
-  case controllerDrives = "Controller (keyboard is operator)"
-  case keyboardDrives = "Keyboard (controller is operator)"
-  case controllerOnly = "Controller only (keyboard off)"
-  case keyboardOnly = "Keyboard only (controllers off)"
-}
-var inputs = Inputs(rawValue: UserDefaults.standard.string(forKey: "inputs") ?? "") ?? .controllerDrives
+// MARK: - Joystick slots
 
-// The keyboard's joystick slot right now, or -1 when it's off. The keyboard
-// takes the driver's slot when it's picked as driver, and also when no
-// controller is connected, so a keyboard alone always drives.
-func keyboardSlotNow() -> Int {
-  if settings.keyboardSlot < 0 || inputs == .controllerOnly { return -1 }
-  if inputs == .keyboardDrives || inputs == .keyboardOnly || connectedControllers().isEmpty {
-    return settings.firstControllerSlot
+// Input IDs, used in the settings (the same in the Windows bridge):
+//   "keyboard"    the keyboard
+//   "controller"  whichever controller is connected first
+//   a name        that controller, by name ("Pro Controller"); a second one
+//                 with the same name is "Pro Controller #2", and so on
+//   ""            nothing
+let keyboardInputID = "keyboard"
+let anyControllerID = "controller"
+let slotNames = ["Joystick 0 (driver)", "Joystick 1 (operator)"]
+
+// Connected controllers with their IDs, in connection order.
+func controllersByID() -> [(id: String, pad: GCController)] {
+  var seen: [String: Int] = [:]
+  return connectedControllers().map { pad in
+    let base = pad.vendorName ?? (pad.productCategory.isEmpty ? "Game controller" : pad.productCategory)
+    let n = (seen[base] ?? 0) + 1
+    seen[base] = n
+    return (n == 1 ? base : base + " #\(n)", pad)
   }
-  return settings.keyboardSlot
 }
 
-// The controllers that are sent to the sim (none in "Keyboard only").
-func activeControllers() -> [GCController] {
-  inputs == .keyboardOnly ? [] : connectedControllers()
+// Every input there is now: the keyboard first, then each connected controller.
+func allInputIDs() -> [String] { [keyboardInputID] + controllersByID().map { $0.id } }
+
+func inputName(_ id: String) -> String {
+  id == keyboardInputID ? "Keyboard" : id == anyControllerID ? "First controller" : id
 }
 
-// Joystick slots for the connected controllers: consecutive from
-// firstControllerSlot, skipping the keyboard's slot, up to slot 5.
-func controllerSlots(count: Int) -> [Int] {
-  var slots: [Int] = []
-  var slot = settings.firstControllerSlot
-  let keyboard = keyboardSlotNow()
-  while slots.count < count && slot <= 5 {
-    if slot != keyboard { slots.append(slot) }
-    slot += 1
+// Old settings files had "keyboardSlot": -1 for "keyboard off". Until
+// "disabledInputs" is saved, that still turns the keyboard off.
+var oldKeyboardOff = false
+
+func isDisabled(_ id: String) -> Bool {
+  guard let off = settings.disabledInputs else { return id == keyboardInputID && oldKeyboardOff }
+  return off.contains(id)
+}
+
+// What's saved for joystick 0 and 1. Until the menu changes it, the first
+// controller drives and the keyboard is the operator.
+func savedSlots() -> [String] {
+  var slots = settings.joystickSlots ?? [anyControllerID, keyboardInputID]
+  while slots.count < 2 { slots.append("") }
+  return Array(slots.prefix(2))
+}
+
+// Moves inputs onto the joysticks when needed (the same rules as the Windows
+// bridge). Runs whenever inputs change (a controller connects or disconnects,
+// an input is turned on or off, a drag) and at startup:
+//   1. Joystick 0 (driver) first: if it's empty or its input isn't connected,
+//      it takes a connected, turned-on input that isn't on joystick 1,
+//      controllers before the keyboard, in the order they're listed. If there's
+//      none to spare but joystick 1 has a connected, turned-on input, that one
+//      moves to joystick 0 (the driver comes first).
+//   2. Then joystick 1 (operator) fills the same way from what's left.
+// A turned-off input is never moved; it stays where it is and sends nothing.
+// "controller" (from the defaults or the Windows bridge) counts as empty.
+// The result is saved like a drag. A controller that comes back after being
+// replaced just waits in Unassigned, unless a joystick is free.
+var autoAssignReady = false  // set shortly after launch, once macOS has listed the controllers
+
+func autoAssign() {
+  guard autoAssignReady else { return }
+  let connected = Set(allInputIDs())
+  // Controllers first, then the keyboard.
+  let order = controllersByID().map { $0.id } + [keyboardInputID]
+  var slots = savedSlots()
+  func usable(_ id: String) -> Bool { connected.contains(id) && !isDisabled(id) }
+  for i in 0..<2 where slots[i].isEmpty || !connected.contains(slots[i]) {
+    let other = 1 - i
+    if let spare = order.first(where: { usable($0) && !slots.contains($0) }) {
+      slots[i] = spare
+    } else if i == 0 && usable(slots[other]) {
+      slots[0] = slots[other]
+      slots[other] = ""
+    }
   }
-  return slots
+  // A placeholder with nothing to fill it is just empty.
+  slots = slots.map { $0 == anyControllerID ? "" : $0 }
+  guard slots != settings.joystickSlots else { return }
+  let before = savedSlots()
+  settings.joystickSlots = slots
+  saveJoystickSettings()
+  for i in 0..<2 where slots[i] != before[i] && !slots[i].isEmpty {
+    log("\(inputName(slots[i])) moved to joystick \(i).")
+  }
+}
+
+// The input on each joystick ("" = none), or "" while it isn't connected.
+func resolvedSlots() -> [String] {
+  let connected = Set(allInputIDs())
+  return savedSlots().map { connected.contains($0) ? $0 : "" }
+}
+
+// What joystick 0 and 1 actually read from right now ("" = nothing pressed).
+// A turned-off input sends nothing.
+func liveSlots() -> [String] { resolvedSlots().map { isDisabled($0) ? "" : $0 } }
+
+// Puts an input on joystick 0 or 1 (or takes it off with slot -1). Dropping
+// onto a taken joystick swaps: the input that was there goes where the dragged
+// one came from. Then the automatic rules run (autoAssign), and it's saved.
+func assign(_ id: String, toSlot slot: Int) {
+  // Any drag cancels a waiting promotion, so it never undoes a manual choice.
+  pendingPromotion = nil
+  var saved = savedSlots()
+  let from = saved.firstIndex(of: id)
+  if slot < 0 {
+    guard let from else { return }
+    saved[from] = ""
+  } else {
+    guard from != slot else { return }
+    let occupant = saved[slot]
+    saved[slot] = id
+    if let from { saved[from] = occupant }
+  }
+  settings.joystickSlots = saved
+  saveJoystickSettings()
+  log(slot < 0 ? "\(inputName(id)): unassigned." : "\(inputName(id)) is now joystick \(slot).")
+  autoAssign()
+}
+
+func setInputEnabled(_ id: String, _ on: Bool) {
+  var off = settings.disabledInputs ?? []
+  off.removeAll { $0 == id }
+  if !on { off.append(id) }
+  settings.disabledInputs = off
+  if !on && id == pendingPromotion { pendingPromotion = nil }
+  saveJoystickSettings()
+  log("\(inputName(id)) turned \(on ? "on" : "off").")
+  autoAssign()
+}
+
+// Controller Priority (setting "controllerPriority", also in the menu): when
+// a turned-on controller connects while the keyboard is on joystick 0, the
+// controller takes joystick 0 once the keyboard has had no mapped key down for
+// 2 seconds (it keeps waiting while the keyboard is in use). The keyboard
+// moves to joystick 1 if that's free or holds this controller (a swap), else
+// to Unassigned, still turned on. A drag, or turning that controller off,
+// cancels the wait, so a manual choice isn't undone later. Off: the
+// controller just fills a free joystick (see autoAssign).
+var pendingPromotion: String?  // the controller waiting to take joystick 0
+var lastKeyboardUse = Date.distantPast
+
+// Called after a controller connects (and autoAssign has run).
+func controllerConnected(_ pad: GCController) {
+  guard settings.controllerPriority,
+        let id = controllersByID().first(where: { $0.pad === pad })?.id,
+        !isDisabled(id), savedSlots()[0] == keyboardInputID else { return }
+  pendingPromotion = id
+  log("\(id) will take joystick 0 once the keyboard is idle for 2 s.")
+}
+
+// The keys mapped to joystick inputs (axes, buttons and POV).
+func mappedKeyNames() -> [String] {
+  let p = settings.keyboardPov
+  return settings.keyboardAxes.flatMap { $0.negative + $0.positive } + Array(settings.keyboardButtons.keys)
+    + p.up + p.right + p.down + p.left
+}
+
+// Runs every tick: notes keyboard use, and promotes the waiting controller
+// once the keyboard has been idle long enough.
+func promoteController() {
+  if anyDown(mappedKeyNames()) { lastKeyboardUse = Date() }
+  guard let id = pendingPromotion else { return }
+  // Give up if the situation changed: priority turned off, controller gone or
+  // off, or the keyboard no longer on joystick 0.
+  var slots = savedSlots()
+  guard settings.controllerPriority, controllersByID().contains(where: { $0.id == id }), !isDisabled(id),
+        slots[0] == keyboardInputID else { pendingPromotion = nil; return }
+  guard Date().timeIntervalSince(lastKeyboardUse) >= 2 else { return }
+  pendingPromotion = nil
+  let keyboardTo = slots[1].isEmpty || slots[1] == id ? 1 : -1
+  slots[0] = id
+  if keyboardTo == 1 { slots[1] = keyboardInputID }
+  settings.joystickSlots = slots
+  saveJoystickSettings()
+  log("\(id) took joystick 0; keyboard moved to " + (keyboardTo == 1 ? "joystick 1." : "Unassigned."))
+  autoAssign()
+  openJoysticksView?.refresh()
+}
+
+// The menu's status line for a joystick, e.g. "Joystick 0: Pro Controller  85%".
+func slotStatus(_ slot: Int) -> String {
+  let saved = savedSlots()[slot]
+  let live = liveSlots()[slot]
+  let text = "Joystick \(slot): "
+  if live.isEmpty {
+    if saved.isEmpty || saved == anyControllerID { return text + "empty" }
+    return text + inputName(saved) + (allInputIDs().contains(saved) ? " (off)" : " (not connected)")
+  }
+  if live == keyboardInputID {
+    return text + "keyboard" + (typingElsewhere ? " (paused: \(typingElsewhereReason))" : "")
+  }
+  let battery = batteryText(id: live)
+  return text + live + (battery.isEmpty ? "" : "  " + battery)
+}
+
+// Battery charge as macOS reports it, e.g. "85%", "charging" or "full", or ""
+// when macOS gives nothing (many controllers, and all wired ones).
+func batteryText(_ pad: GCController) -> String {
+  guard let battery = pad.battery else { return "" }
+  let level = battery.batteryLevel
+  switch battery.batteryState {
+  case .charging: return level > 0 ? "\(Int((level * 100).rounded()))% charging" : "charging"
+  case .full: return "full"
+  case .discharging: return "\(Int((level * 100).rounded()))%"
+  default: return level > 0 ? "\(Int((level * 100).rounded()))%" : ""
+  }
+}
+
+func batteryText(id: String) -> String {
+  controllersByID().first { $0.id == id }.map { batteryText($0.pad) } ?? ""
 }
 
 // MARK: - Keyboard focus
@@ -493,7 +736,6 @@ func requestInputMonitoring() {
 }
 
 let sim = SimConnection()
-var usedSlots = Set<Int>()
 
 // Disable the robot and zero every joystick before quitting.
 func shutDown() {
@@ -915,18 +1157,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
 
     info(sim.connected ? "Simulator: connected" : "Simulator: waiting for it to start...")
-    let pads = activeControllers()
-    if connectedControllers().isEmpty { info("Controllers: none") }
-    else if pads.isEmpty { info("Controllers: off") }
-    for (pad, slot) in zip(pads, controllerSlots(count: pads.count)) {
-      info("Joystick \(slot): \(pad.vendorName ?? "game controller")")
-    }
-    let keyboard = keyboardSlotNow()
-    if keyboard >= 0 {
-      info("Joystick \(keyboard): keyboard" + (typingElsewhere ? " (paused: \(typingElsewhereReason))" : ""))
-    } else {
-      info("Keyboard: off")
-    }
+    for slot in 0..<slotNames.count { info(slotStatus(slot)) }
     if !lastMessage.isEmpty { info("Last: " + lastMessage) }
     if !settingsError.isEmpty { info("⚠️ " + settingsError) }
     menu.addItem(.separator())
@@ -939,10 +1170,16 @@ final class MenuBar: NSObject, NSMenuDelegate {
     let stationMenu = NSMenu()
     for s in stations { action(stationLabel(s), #selector(pickStation(_:)), checked: s == station, object: s, into: stationMenu) }
     submenu("Alliance Station: \(stationLabel(station))", stationMenu)
+    menu.addItem(.separator())
+    // Inputs: opens on hover like any submenu; its content is the joysticks view.
     let inputsMenu = NSMenu()
-    for i in Inputs.allCases { action(i.rawValue, #selector(pickInputs(_:)), checked: i == inputs, object: i.rawValue, into: inputsMenu) }
-    let driverName = inputs == .controllerDrives || inputs == .controllerOnly ? "Controller" : "Keyboard"
-    submenu("Driver: \(driverName)", inputsMenu)
+    let joysticks = JoysticksView()
+    let joysticksItem = NSMenuItem()
+    joysticksItem.view = joysticks
+    inputsMenu.addItem(joysticksItem)
+    openJoysticksView = joysticks
+    submenu("Inputs", inputsMenu)
+    action("Controller Priority", #selector(toggleControllerPriority), checked: settings.controllerPriority)
     menu.addItem(.separator())
 
     let layouts = loadWindowLayouts()
@@ -1000,20 +1237,18 @@ final class MenuBar: NSObject, NSMenuDelegate {
     UserDefaults.standard.set(s, forKey: "station")
     log("Alliance station: \(stationLabel(s)).")
   }
-  @objc func pickInputs(_ sender: NSMenuItem) {
-    guard let raw = sender.representedObject as? String, let i = Inputs(rawValue: raw) else { return }
-    setInputs(i)
-  }
-  private func setInputs(_ i: Inputs) {
-    inputs = i
-    UserDefaults.standard.set(i.rawValue, forKey: "inputs")
-    log("Driver: \(i.rawValue).")
-  }
   @objc func openSettings() { NSWorkspace.shared.open(settingsURL) }
+  @objc func toggleControllerPriority() {
+    settings.controllerPriority.toggle()
+    if !settings.controllerPriority { pendingPromotion = nil }
+    saveSettingsValues(["controllerPriority": settings.controllerPriority])
+    log("Controller Priority " + (settings.controllerPriority ? "on: a connecting controller takes joystick 0 once the keyboard is idle." : "off."))
+  }
   @objc func reloadSettings() {
     let oldURL = settings.simulatorURL
     loadSettings()
     if settings.simulatorURL != oldURL { sim.reconnect() }
+    autoAssign()
     log(settingsError.isEmpty ? "Settings reloaded." : settingsError)
   }
   @objc func showPermissions() { permissionsWindow.show() }
@@ -1298,6 +1533,328 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
 
 let permissionsWindow = PermissionsWindow()
 
+// MARK: - Inputs submenu
+
+// The menu's Inputs submenu has three areas: joystick 0 (driver),
+// joystick 1 (operator) and Unassigned. Each input is a row: drag it onto an
+// area to move it there (onto a taken joystick swaps the two), and click it
+// to turn it off. Controllers show their battery when macOS reports it.
+// It updates itself every second while the menu is open.
+
+// One input's row, drawn like a menu item: a checkmark when the input is on,
+// its name, and its battery or state on the right. It highlights under the
+// pointer like a menu item. Click it to turn the input on or off; drag it to
+// move it.
+final class InputRowView: NSView, NSDraggingSource {
+  let inputID: String
+  private let enabled: Bool
+  private let connected: Bool
+  private let check = NSImageView()
+  private let icon = NSImageView()
+  private let label: NSTextField
+  private let info: NSTextField
+  private var mouseDownEvent: NSEvent?
+  private var hovered = false { didSet { if hovered != oldValue { restyle() } } }
+  var onToggle: ((String, Bool) -> Void)?
+  var onDragStarted: (() -> Void)?
+  var onDragEnded: (() -> Void)?
+
+  init(id: String, name: String, detail: String, connected: Bool, enabled: Bool) {
+    inputID = id
+    self.enabled = enabled
+    self.connected = connected
+    label = NSTextField(labelWithString: name)
+    info = NSTextField(labelWithString: detail)
+    super.init(frame: .zero)
+    let font = NSFont.menuFont(ofSize: 0)
+    check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "On")
+    check.symbolConfiguration = .init(pointSize: font.pointSize - 1, weight: .semibold)
+    check.isHidden = !enabled
+    check.setAccessibilityElement(false)
+    icon.image = NSImage(systemSymbolName: id == keyboardInputID ? "keyboard" : "gamecontroller", accessibilityDescription: nil)
+    icon.symbolConfiguration = .init(pointSize: font.pointSize - 1, weight: .regular)
+    label.font = font
+    label.lineBreakMode = .byTruncatingTail
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    info.font = .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+    info.setContentHuggingPriority(.required, for: .horizontal)
+    let push = NSView()
+    push.setContentHuggingPriority(.init(1), for: .horizontal)
+
+    // A fixed-width checkmark column, like a menu's.
+    let checkColumn = NSView()
+    check.translatesAutoresizingMaskIntoConstraints = false
+    checkColumn.addSubview(check)
+    NSLayoutConstraint.activate([
+      checkColumn.widthAnchor.constraint(equalToConstant: 12),
+      check.centerXAnchor.constraint(equalTo: checkColumn.centerXAnchor),
+      check.centerYAnchor.constraint(equalTo: checkColumn.centerYAnchor),
+    ])
+    let row = NSStackView(views: [checkColumn, icon, label, push, info])
+    row.orientation = .horizontal
+    row.alignment = .centerY
+    row.spacing = 5
+    row.edgeInsets = NSEdgeInsets(top: 0, left: 9, bottom: 0, right: 14)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(row)
+    NSLayoutConstraint.activate([
+      heightAnchor.constraint(equalToConstant: 22),
+      row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
+      row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+    restyle()
+    setAccessibilityElement(true)
+    setAccessibilityRole(.checkBox)
+    setAccessibilityLabel(name + (detail.isEmpty ? "" : ", " + detail))
+    setAccessibilityValue(enabled ? 1 : 0)
+    toolTip = "Click to turn \(enabled ? "off" : "on"). Drag onto a joystick to use it there."
+  }
+
+  required init?(coder: NSCoder) { fatalError("not used") }
+
+  private func restyle() {
+    let dim = !enabled || !connected
+    let text: NSColor = hovered ? .selectedMenuItemTextColor : dim ? .disabledControlTextColor : .labelColor
+    label.textColor = text
+    check.contentTintColor = text
+    icon.contentTintColor = hovered ? .selectedMenuItemTextColor : .secondaryLabelColor
+    info.textColor = hovered ? .selectedMenuItemTextColor : .secondaryLabelColor
+    needsDisplay = true
+  }
+
+  // The menu's selection: a rounded accent bar, inset from the menu's edges.
+  override func draw(_ dirtyRect: NSRect) {
+    guard hovered else { return }
+    NSColor.selectedContentBackgroundColor.setFill()
+    NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 0), xRadius: 4, yRadius: 4).fill()
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                   owner: self, userInfo: nil))
+    // A row rebuilt under the pointer (after a click) gets no mouseEntered.
+    if let window { hovered = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
+  }
+  override func mouseEntered(with event: NSEvent) { hovered = true }
+  override func mouseExited(with event: NSEvent) { hovered = false }
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+  override func accessibilityPerformPress() -> Bool { onToggle?(inputID, !enabled); return true }
+
+  override func mouseDown(with event: NSEvent) { mouseDownEvent = event }
+  override func mouseUp(with event: NSEvent) {
+    // A click without a drag turns the input on or off; the menu stays open.
+    if mouseDownEvent != nil { onToggle?(inputID, !enabled) }
+    mouseDownEvent = nil
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let start = mouseDownEvent else { return }
+    mouseDownEvent = nil
+    hovered = false
+    let item = NSPasteboardItem()
+    item.setString(inputID, forType: .string)
+    let dragItem = NSDraggingItem(pasteboardWriter: item)
+    let image = NSImage(size: bounds.size)
+    if let rep = bitmapImageRepForCachingDisplay(in: bounds) {
+      cacheDisplay(in: bounds, to: rep)
+      image.addRepresentation(rep)
+    }
+    dragItem.setDraggingFrame(bounds, contents: image)
+    onDragStarted?()
+    beginDraggingSession(with: [dragItem], event: start, source: self)
+  }
+
+  func draggingSession(_ session: NSDraggingSession,
+                       sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+    context == .withinApplication ? .move : []
+  }
+  func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+    onDragEnded?()
+  }
+}
+
+// A drop area: joystick 0, joystick 1, or Unassigned (slot -1). It looks like
+// a menu section (a small header and its rows on the menu's own background)
+// and shows an accent outline only while something is dragged over it.
+final class DropZoneView: NSView {
+  let slot: Int
+  private let list = NSStackView()
+  private var highlighted = false { didSet { needsDisplay = true } }
+  var onDrop: ((String, Int) -> Void)?
+
+  init(slot: Int, title: String) {
+    self.slot = slot
+    super.init(frame: .zero)
+    registerForDraggedTypes([.string])
+    let header = NSTextField(labelWithString: title)
+    header.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+    header.textColor = .secondaryLabelColor
+    list.orientation = .vertical
+    list.alignment = .leading
+    list.spacing = 0
+    let headerRow = NSStackView(views: [header])
+    headerRow.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+    let stack = NSStackView(views: [headerRow, list])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 2
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(stack)
+    NSLayoutConstraint.activate([
+      list.widthAnchor.constraint(equalTo: stack.widthAnchor),
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) { fatalError("not used") }
+
+  func setRows(_ rows: [NSView], emptyText: String) {
+    list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    if rows.isEmpty {
+      let hint = NSTextField(labelWithString: emptyText)
+      hint.font = .menuFont(ofSize: 0)
+      hint.textColor = .disabledControlTextColor
+      let row = NSStackView(views: [hint])
+      row.edgeInsets = NSEdgeInsets(top: 0, left: 50, bottom: 0, right: 14)  // lines up with the names
+      row.heightAnchor.constraint(equalToConstant: 22).isActive = true
+      list.addArrangedSubview(row)
+    }
+    for row in rows {
+      list.addArrangedSubview(row)
+      row.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+    }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard highlighted else { return }
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 6, yRadius: 6)
+    NSColor.controlAccentColor.withAlphaComponent(0.12).setFill()
+    path.fill()
+    path.lineWidth = 1.5
+    NSColor.controlAccentColor.setStroke()
+    path.stroke()
+  }
+
+  private func draggedID(_ info: NSDraggingInfo) -> String? {
+    guard let id = info.draggingPasteboard.string(forType: .string),
+          info.draggingSource is InputRowView else { return nil }
+    return id
+  }
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard draggedID(sender) != nil else { return [] }
+    highlighted = true
+    return .move
+  }
+  override func draggingExited(_ sender: NSDraggingInfo?) { highlighted = false }
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    highlighted = false
+    guard let id = draggedID(sender) else { return false }
+    onDrop?(id, slot)
+    return true
+  }
+}
+
+// The content of the menu's Inputs submenu: the three drop areas and a hint.
+final class JoysticksView: NSView {
+  private var zones: [DropZoneView] = []
+  private var timer: Timer?
+  private var shown = ""          // what the rows show now, to skip rebuilding when nothing changed
+  private var dragging = false    // don't rebuild the row being dragged
+  private let contentWidth: CGFloat = 300
+
+  init() {
+    super.init(frame: .zero)
+    zones = [DropZoneView(slot: 0, title: slotNames[0]), DropZoneView(slot: 1, title: slotNames[1]),
+             DropZoneView(slot: -1, title: "Unassigned")]
+    // The rows are rebuilt once the drag has ended (onDragEnded), not here,
+    // so the dragged row stays alive until AppKit is done with it.
+    zones.forEach { $0.onDrop = { id, slot in assign(id, toSlot: slot) } }
+    let hint = NSTextField(wrappingLabelWithString: "Drag an input onto a joystick (onto a taken one swaps them). Empty joysticks fill by themselves, driver first. Click an input to turn it off: it sends nothing and stays put.")
+    hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    hint.textColor = .secondaryLabelColor
+    hint.preferredMaxLayoutWidth = contentWidth - 28
+    let hintRow = NSStackView(views: [hint])
+    hintRow.edgeInsets = NSEdgeInsets(top: 2, left: 14, bottom: 0, right: 14)
+
+    let stack = NSStackView(views: zones + [hintRow])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 2
+    zones.forEach { $0.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true }
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.topAnchor.constraint(equalTo: topAnchor),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+    refresh()
+  }
+
+  required init?(coder: NSCoder) { fatalError("not used") }
+
+  // Updates every second while the menu is open (battery, controllers coming
+  // and going). Common run loop modes, so it also runs while the menu tracks the mouse.
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    timer?.invalidate()
+    timer = nil
+    guard window != nil else { return }
+    let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+    RunLoop.main.add(t, forMode: .common)
+    timer = t
+  }
+
+  // Rebuilds the rows when an input, its place, its on/off state or its battery changed.
+  func refresh() {
+    guard !dragging else { return }
+    let saved = savedSlots()
+    let resolved = resolvedSlots()
+    let connected = allInputIDs()
+    func row(_ id: String) -> (key: String, make: () -> NSView) {
+      let isConnected = connected.contains(id)
+      var detail = ""
+      if !isConnected { detail = "not connected" }
+      else if id != keyboardInputID { detail = batteryText(id: id) }
+      let enabled = !isDisabled(id)
+      let key = [id, detail, String(isConnected), String(enabled)].joined(separator: "|")
+      return (key, { [weak self] in
+        let view = InputRowView(id: id, name: inputName(id), detail: detail, connected: isConnected, enabled: enabled)
+        view.onToggle = { id, on in setInputEnabled(id, on); self?.refresh() }
+        view.onDragStarted = { self?.dragging = true }
+        view.onDragEnded = {
+          self?.dragging = false
+          DispatchQueue.main.async { self?.refresh() }
+        }
+        return view
+      })
+    }
+    // A joystick shows the input it uses, or else its saved controller (dimmed,
+    // "not connected"), so it's clear what comes back when that reconnects.
+    var contents: [[(key: String, make: () -> NSView)]] = (0..<2).map { slot in
+      let id = resolved[slot].isEmpty && saved[slot] != anyControllerID ? saved[slot] : resolved[slot]
+      return id.isEmpty ? [] : [row(id)]
+    }
+    contents.append(connected.filter { !resolved.contains($0) }.map { row($0) })
+    let signature = contents.map { $0.map(\.key).joined(separator: ",") }.joined(separator: ";")
+    guard signature != shown else { return }
+    shown = signature
+    for (zone, rows) in zip(zones, contents) {
+      zone.setRows(rows.map { $0.make() }, emptyText: zone.slot < 0 ? "Nothing here" : "Drop an input here")
+    }
+    // A menu item's view sets its own size; the menu follows it.
+    setFrameSize(fittingSize)
+  }
+}
+
+// The Joysticks view in the open menu, so controllers connecting update it.
+weak var openJoysticksView: JoysticksView?
+
 // MARK: - Start
 
 loadSettings()
@@ -1319,9 +1876,16 @@ NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object:
     let layout = settings.nintendoButtonsByPosition && isNintendo(c) ? " (face buttons by position)" : ""
     log("Controller connected: \(c.vendorName ?? "game controller")\(layout)")
   }
+  // After this turn of the run loop, so the controller list is up to date.
+  DispatchQueue.main.async {
+    autoAssign()
+    if let c = note.object as? GCController, c.extendedGamepad != nil { controllerConnected(c) }
+    openJoysticksView?.refresh()
+  }
 }
 NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { note in
   if let c = note.object as? GCController { log("Controller disconnected: \(c.vendorName ?? "game controller").") }
+  DispatchQueue.main.async { autoAssign(); openJoysticksView?.refresh() }
 }
 
 // On launch, open the Permissions window, but only if something isn't granted.
@@ -1350,6 +1914,15 @@ Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
   if keyTap != nil { log("Accessibility allowed: catching keys.") }
 }
 
+// macOS lists the already-connected controllers a moment after launch; wait
+// for that before moving inputs, so the keyboard doesn't grab the driver's
+// joystick first. Then check once a second too, in case a change slipped by.
+DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+  autoAssignReady = true
+  autoAssign()
+  Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in autoAssign() }
+}
+
 sim.connect()
 print("Waiting for the simulator at \(settings.simulatorURL) ...")
 print("Settings: \(settingsURL.path)")
@@ -1364,19 +1937,15 @@ interrupt.resume()
 // away get zeros, so the robot never keeps driving on stale input.
 Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
   updateTypingElsewhere()
-  var slotsNow = Set<Int>()
-  let pads = activeControllers()
-  for (pad, slot) in zip(pads, controllerSlots(count: pads.count)) {
-    sim.send(gamepadState(pad).message(slot: slot))
-    slotsNow.insert(slot)
+  // Joystick 0 and 1 always send: their input's state, or nothing pressed when
+  // they're empty, turned off, or their controller isn't connected.
+  let pads = controllersByID()
+  for (slot, id) in liveSlots().enumerated() {
+    var state = JoystickState()
+    if id == keyboardInputID { state = keyboardState() }
+    else if let pad = pads.first(where: { $0.id == id })?.pad { state = gamepadState(pad) }
+    sim.send(state.message(slot: slot))
   }
-  let keyboard = keyboardSlotNow()
-  if (0...5).contains(keyboard) {
-    sim.send(keyboardState().message(slot: keyboard))
-    slotsNow.insert(keyboard)
-  }
-  for slot in usedSlots.subtracting(slotsNow) { sim.send(JoystickState().message(slot: slot)) }
-  usedSlots = slotsNow
 
   // The enable key toggles on each new press. It's tracked everywhere but only
   // acts in a keyboard app, so the Return that closes Spotlight never toggles.
@@ -1389,6 +1958,7 @@ Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
     enableKeyWasDown = down
   }
   sim.send(driverStationMessage(enabled: robotEnabled))
+  promoteController()
   menuBar.refreshIcon()
 }
 

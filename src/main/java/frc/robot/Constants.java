@@ -4,6 +4,8 @@
 
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
@@ -181,19 +183,67 @@ public final class Constants {
     public static final double kAgitateSeconds = 0.25;
     // Two left trigger presses this close together (seconds) count as a double-tap.
     public static final double kDoubleTapSeconds = 0.25;
+    // Left trigger opens the trapdoor as far as it's pressed: pressed past
+    // kTriggerDeadband counts as pressed (barely open), fully pressed = kOpenPosition.
+    // Below kTriggerDeadband counts as released (closed), so a resting trigger that
+    // reads a little above 0 doesn't open it.
+    public static final double kTriggerDeadband = 0.1;
+    // A new trigger position is sent to the motor only once the setpoint would move
+    // more than this (rotations, about 0.7 degrees), so trigger noise doesn't flood CAN.
+    public static final double kTriggerSetpointStep = 0.002;
     }
 
   /**
-   * REV Blinkin LED driver. The LED strip plugs into the Blinkin; the roboRIO only tells the
-   * Blinkin which of its built-in patterns to show, with a servo-style PWM signal. Strip
-   * length, brightness and 5 V / 12 V strip type are set on the Blinkin itself.
+   * 12V addressable LED strip (WS2815 / WS2811 style) driven straight from the roboRIO:
+   * 12V and ground from the REV PDH, data wire into a roboRIO PWM port. No Blinkin or other
+   * controller.
    */
   public static final class LEDs {
-    // The roboRIO PWM port the Blinkin's signal cable is plugged into (0-9). If this doesn't
-    // match the wiring, the Blinkin's status light keeps blinking (no PWM) while enabled.
+    // CHANGE ME if needed: the roboRIO PWM port the strip's data wire is plugged into (0-9).
     // Nothing else in this code uses PWM.
     public static final int PWM_PORT = 1;
+    // CHANGE ME: how many pixels are on the strip. On many 12V WS2811 strips one chip lights
+    // a group of 3 LEDs, so count the chips (or groups), not single LEDs.
+    public static final int LENGTH = 60;
+    // CHANGE ME if colors look wrong (red shows as green, etc.): most WS2811/WS2815 strips
+    // are GRB, some are RGB.
+    public static final edu.wpi.first.wpilibj.AddressableLED.ColorOrder COLOR_ORDER =
+        edu.wpi.first.wpilibj.AddressableLED.ColorOrder.kGRB;
+    // 0.0-1.0. Full brightness on a long 12V strip draws a lot of current and is blinding.
+    public static final double BRIGHTNESS = 0.5;
+    // Shown when nothing else asks for the LEDs.
+    public static final frc.robot.subsystems.leds.LEDEffect DEFAULT_EFFECT =
+        frc.robot.subsystems.leds.LEDEffect.ORANGE;
     // Temporary indications (seconds).
     public static final double TURN_BLOCKED_SECONDS = 2.0;
+  }
+
+  /**
+   * QuestNav: a Meta Quest headset on the robot that tracks the robot's position on the
+   * field. See https://questnav.gg/docs/getting-started/quick-start.
+   */
+  public static final class QuestNav {
+    // CHANGE ME: where the headset sits on the robot, measured from the robot's center at
+    // floor level. X forward, Y left, Z up, in meters. The rotation is which way the
+    // headset faces (yaw 0 = facing the robot's front). These numbers are the quick start
+    // guide's example, not this robot's: measure the real mount before turning on
+    // USE_FOR_POSE.
+    public static final Transform3d ROBOT_TO_QUEST =
+        new Transform3d(0.3, 0.0, 0.5, new Rotation3d(0, 0, Units.degreesToRadians(0)));
+    // How much the pose estimate trusts the headset: x and y in meters, heading in radians.
+    // The QuestNav docs' recommended values (2 cm, 5 degrees).
+    public static final double STD_DEV_XY = 0.02;
+    public static final double STD_DEV_HEADING = Units.degreesToRadians(5);
+    // Whether headset readings correct the robot's pose. Starts off so a wrong mount
+    // measurement can't throw off driving; it can also be turned on from the dashboard
+    // (QuestNav/Use For Pose) without redeploying.
+    public static final boolean USE_FOR_POSE = false;
+    // After the code tells the headset where it is, readings sent before the headset
+    // caught up are ignored for this long (seconds).
+    public static final double RESET_SETTLE_SECONDS = 0.25;
+    // A reading this far (meters) outside the field walls is ignored as bad.
+    public static final double FIELD_MARGIN = 0.25;
+    // A warning is shown below this headset battery level (percent).
+    public static final int LOW_BATTERY_PERCENT = 20;
   }
 }
