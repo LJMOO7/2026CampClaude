@@ -455,7 +455,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <div style="grid-area:1/7/7/10">Field</div>
     <div style="grid-area:1/10/3/15">QuestNav Camera</div>
     <div style="grid-area:3/10/4/12">Quest Connected</div>
-    <div style="grid-area:3/12/4/15">Quest Tracking</div>
+    <div style="grid-area:3/12/4/14">Quest Tracking</div>
+    <div style="grid-area:3/14/4/15">Tag Aligned</div>
     <div style="grid-area:4/10/5/13">Use For Pose</div>
     <div style="grid-area:4/13/5/15">Quest Battery %</div>
     <div style="grid-area:5/10/6/12">Quest Latency</div>
@@ -493,6 +494,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Into Zone</td><td class="wrap">Meters into your alliance zone (graph, Tuning tab).</td><td><code>Aim/Into Zone (m)</code></td></tr>
     <tr><td>Wheels Locked</td><td class="wrap">The wheels are locked in an X.</td><td><code>Drive/Locked</code></td></tr>
     <tr><td>Turn Blocked Count</td><td class="wrap">How many blocked turns have been stopped.</td><td><code>Drive/Turn Blocked Count</code></td></tr>
+    <tr><td>Tag Aligned</td><td class="wrap">Green when AprilTags have aligned the headset to the field. The headset reports this state only, not which tag ID it sees.</td><td><code>QuestNav/Tag Aligned</code>, <code>QuestNav/Alignment</code></td></tr>
     <tr><td>QuestNav Connected, Tracking</td><td class="wrap">The headset is sending data; it is tracking.</td><td><code>QuestNav/Connected</code>, <code>QuestNav/Tracking</code></td></tr>
     <tr><td>QuestNav Use For Pose</td><td class="wrap">Switch: headset readings correct the robot’s pose. Leave off until the headset mount is measured.</td><td><code>QuestNav/Use For Pose</code></td></tr>
     <tr><td>QuestNav Battery %, Latency</td><td class="wrap">Headset battery and data delay.</td><td><code>QuestNav/Battery %</code>, <code>QuestNav/Latency (ms)</code></td></tr>
@@ -523,11 +525,11 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <table>
     <tr><th>Problem</th><th>Check</th></tr>
     <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is Swerve Lock on (<b>Drive → Swerve Mode Status</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
-    <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>Accessibility</b> and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
+    <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>System & App Protection Override</b> (Accessibility) and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
     <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
     <tr><td>Driver Station sees no controller input (Windows)</td><td class="wrap">Is the <b>Virtual Xbox controller</b> setting on and are <b>Driver</b> and <b>Operator</b> in USB slots 0 and 1? Is the controller connected to the VM or PC (the bridge log, <code>%APPDATA%\Sim Controller Bridge\bridge.log</code>, says <i>Controller connected</i>)? For the keyboard, click the Driver Station first.</td></tr>
     <tr><td>Bridge doesn’t follow the Driver Station</td><td class="wrap">The bridge log should say <i>Connected to the simulator</i>. If it says <i>Can’t connect to the simulator</i>, start the sim first (only one WebSocket client can connect at a time). The bridge follows the Driver Station’s enable, mode and alliance station.</td></tr>
-    <tr><td>Bridge icon is slashed</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
+    <tr><td>Bridge icon is a bare controller outline</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
     <tr><td>Forward is rotated</td><td class="wrap">Face the robot away from your alliance wall and press A. (The real robot zeroes its heading by itself when the Driver Station first says the alliance, assuming it faces that way then.)</td></tr>
     <tr><td>Robot is slow</td><td class="wrap">Slow mode is on (<b>Drive → Speed</b> red; press Y), or <b>Max Speed</b> was lowered (D-pad right).</td></tr>
     <tr><td>Right stick won’t turn</td><td class="wrap">Auto aim is active (right trigger held and in zone), or Swerve Lock is on.</td></tr>

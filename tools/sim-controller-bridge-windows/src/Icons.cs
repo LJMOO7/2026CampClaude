@@ -17,7 +17,6 @@ namespace SimControllerBridge
   {
     static readonly Color Blue = Color.FromArgb(0x1f, 0x5b, 0xd6);
     static readonly Color Gray = Color.FromArgb(0x8a, 0x94, 0xa6);
-    static readonly Color Red = Color.FromArgb(0xd6, 0x3a, 0x2f);
 
     static GraphicsPath ControllerShape(float s)
     {
@@ -46,26 +45,23 @@ namespace SimControllerBridge
         float stroke = Math.Max(1.5f, 4.5f * k);
         using (var shape = ControllerShape(size))
         {
-          Color main = state == IconState.Enabled ? Blue : state == IconState.Disabled ? Blue : Gray;
-          using (var fill = new SolidBrush(state == IconState.Enabled ? Blue : Color.White))
-            g.FillPath(fill, shape);
+          // Filled = enabled; outline with buttons = disabled; bare outline = no simulator.
+          bool connected = state != IconState.NoSim;
+          Color main = connected ? Blue : Gray;
+          if (connected)
+            using (var fill = new SolidBrush(state == IconState.Enabled ? Blue : Color.White))
+              g.FillPath(fill, shape);
           using (var pen = new Pen(main, stroke) { LineJoin = LineJoin.Round })
             g.DrawPath(pen, shape);
           // D-pad and buttons.
           Color detail = state == IconState.Enabled ? Color.White : main;
+          if (connected)
           using (var b = new SolidBrush(detail))
           {
             g.FillRectangle(b, 14 * k, 27 * k, 12 * k, 4 * k);
             g.FillRectangle(b, 18 * k, 23 * k, 4 * k, 12 * k);
             g.FillEllipse(b, 41 * k, 22 * k, 6 * k, 6 * k);
             g.FillEllipse(b, 47 * k, 29 * k, 6 * k, 6 * k);
-          }
-          if (state == IconState.NoSim)
-          {
-            using (var white = new Pen(Color.White, stroke * 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-              g.DrawLine(white, 8 * k, 8 * k, 56 * k, 58 * k);
-            using (var slash = new Pen(Red, stroke * 1.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-              g.DrawLine(slash, 8 * k, 8 * k, 56 * k, 58 * k);
           }
         }
       }

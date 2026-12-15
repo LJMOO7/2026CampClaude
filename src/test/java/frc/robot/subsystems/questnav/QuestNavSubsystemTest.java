@@ -90,4 +90,17 @@ class QuestNavSubsystemTest {
       camera.close();
     }
   }
+
+  @Test
+  void alignmentStateIsReadFromTheRawFrame() {
+    // frame_count=7 (field 1), timestamp (field 2, 8 bytes), a 2-byte pose (field 3), alignment_state=3 (field 6)
+    byte[] frame = {0x08, 0x07, 0x11, 1, 2, 3, 4, 5, 6, 7, 8, 0x1a, 0x02, 0x55, 0x66, 0x30, 0x03};
+    assertEquals(QuestNavSubsystem.ALIGNMENT_TAG_ALIGNED, QuestNavSubsystem.alignmentState(frame));
+    assertEquals("Tag Aligned", QuestNavSubsystem.alignmentName(QuestNavSubsystem.ALIGNMENT_TAG_ALIGNED));
+    assertEquals(QuestNavSubsystem.ALIGNMENT_UNKNOWN, QuestNavSubsystem.alignmentState(new byte[0]));
+    assertEquals(QuestNavSubsystem.ALIGNMENT_UNKNOWN,
+        QuestNavSubsystem.alignmentState(new byte[] {0x08, 0x07}));
+    assertEquals(QuestNavSubsystem.ALIGNMENT_UNKNOWN,
+        QuestNavSubsystem.alignmentState(new byte[] {0x1a, 0x7f, 0x01}));
+  }
 }

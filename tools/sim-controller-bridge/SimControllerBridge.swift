@@ -1129,14 +1129,72 @@ final class MenuBar: NSObject, NSMenuDelegate {
     refreshIcon()
   }
 
-  // Filled = robot enabled; outline = disabled; slashed = no simulator.
+  // Filled = robot enabled; outline with buttons = disabled; bare outline (no buttons) = no simulator.
   func refreshIcon() {
-    let symbol = !sim.connected ? "gamecontroller.slash" : robotEnabled ? "gamecontroller.fill" : "gamecontroller"
+    let symbol = !sim.connected ? "outline" : robotEnabled ? "gamecontroller.fill" : "gamecontroller"
     guard symbol != shownSymbol else { return }
     shownSymbol = symbol
-    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: appName)
+    let image = symbol == "outline" ? MenuBar.bareOutline() : NSImage(systemSymbolName: symbol, accessibilityDescription: appName)
     image?.isTemplate = true
     item.button?.image = image
+  }
+
+  // The same controller outline as the "gamecontroller" symbol (disabled), with the D-pad and
+  // buttons erased: only the pixels within a few points of the outside edge are kept.
+  private static func bareOutline() -> NSImage? {
+    let scale = 4, reach = 7  // render at 4x; keep pixels within 7 px (1.75 pt) of the outside
+    guard let symbol = NSImage(systemSymbolName: "gamecontroller", accessibilityDescription: appName)?
+      .withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) else { return nil }
+    let w = Int(ceil(symbol.size.width)) * scale, h = Int(ceil(symbol.size.height)) * scale
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32),
+          let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    NSColor.black.set()
+    symbol.draw(in: NSRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
+    guard let data = rep.bitmapData else { return nil }
+    let stride = rep.bytesPerRow
+    func alpha(_ x: Int, _ y: Int) -> UInt8 { data[y * stride + x * 4 + 3] }
+    // Outside = transparent pixels reachable from the border (the controller's inside is not).
+    var outside = [Bool](repeating: false, count: w * h)
+    var stack: [Int] = []
+    func visit(_ x: Int, _ y: Int) {
+      let i = y * w + x
+      if !outside[i] && alpha(x, y) < 128 { outside[i] = true; stack.append(i) }
+    }
+    for x in 0..<w { visit(x, 0); visit(x, h - 1) }
+    for y in 0..<h { visit(0, y); visit(w - 1, y) }
+    while let i = stack.popLast() {
+      let x = i % w, y = i / w
+      if x > 0 { visit(x - 1, y) }
+      if x < w - 1 { visit(x + 1, y) }
+      if y > 0 { visit(x, y - 1) }
+      if y < h - 1 { visit(x, y + 1) }
+    }
+    var keep = [Bool](repeating: false, count: w * h)
+    for y in 0..<h {
+      for x in 0..<w where alpha(x, y) > 0 {
+        search: for dy in -reach...reach {
+          for dx in -reach...reach where dx * dx + dy * dy <= reach * reach {
+            let xx = x + dx, yy = y + dy
+            if xx < 0 || yy < 0 || xx >= w || yy >= h || outside[yy * w + xx] { keep[y * w + x] = true; break search }
+          }
+        }
+      }
+    }
+    for y in 0..<h {
+      for x in 0..<w where !keep[y * w + x] {
+        for c in 0..<4 { data[y * stride + x * 4 + c] = 0 }
+      }
+    }
+    let image = NSImage(size: symbol.size)
+    image.addRepresentation(rep)
+    rep.size = symbol.size
+    image.accessibilityDescription = appName
+    return image
   }
 
   // Rebuild the menu each time it opens, so it always shows the current state.
@@ -1361,11 +1419,11 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   let permissions = [
     Permission(name: "Input Monitoring",
                purpose: "Lets the app receive keystrokes from any app, so keys can drive the robot while the sim or AdvantageScope is in front.",
-               addHint: "Not in the list? Click + under the list and choose Sim Controller Bridge in Applications.",
-               isGranted: hasInputMonitoring, request: { requestInputMonitoring() }),
-    Permission(name: "Accessibility",
-               purpose: "Lets the app control your Mac\u{2019}s keyboard input, so it can hide driving keys from apps that also use them (like L pausing AdvantageScope), and move windows for Window Layout.",
                addHint: nil,
+               isGranted: hasInputMonitoring, request: { requestInputMonitoring() }),
+    Permission(name: "System & App Protection Override",
+               purpose: "Lets the app control your Mac\u{2019}s keyboard input, so it can hide driving keys from apps that also use them (like L pausing AdvantageScope), and move windows for Window Layout.",
+               addHint: "Not in the list? Click + under the list and choose Sim Controller Bridge in Applications.",
                isGranted: hasAccessibility, request: { requestAccessibility() }),
   ]
 
@@ -1374,6 +1432,7 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
   private let summary = NSTextField(wrappingLabelWithString: "")
   private var timer: Timer?
   private var clickedAllow = Set<Int>()  // rows whose Allow button was clicked
+  private var lastMissing: Int?  // missing permissions at the previous refresh
   private let contentWidth: CGFloat = 560
 
   func missingCount() -> Int { permissions.filter { !$0.isGranted() }.count }
@@ -1476,6 +1535,8 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
     w.title = "Sim Controller Bridge"
     w.isReleasedWhenClosed = false
     w.level = .floating
+    // Shows on whichever desktop (Space) is current, so it follows System Settings there.
+    w.collectionBehavior = [.moveToActiveSpace]
     w.delegate = self
     // Fixed margins around everything (a stack view's own insets get ignored
     // when the window sizes itself to fit).
@@ -1507,6 +1568,13 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
       row.button.isHidden = granted
     }
     let missing = missingCount()
+    // The last missing permission just got granted: bring this window back in front of System Settings.
+    if let before = lastMissing, before > 0, missing == 0, !preview, let w = window, w.isVisible {
+      w.level = .floating
+      if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+      w.makeKeyAndOrderFront(nil)
+    }
+    lastMissing = missing
     summary.stringValue = missing == 0
       ? "All set. Everything the app needs is granted."
       : "Click Allow, then switch Sim Controller Bridge on in System Settings. This window updates by itself. "
@@ -1525,6 +1593,14 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.375) { [weak self] in
       self?.clickedAllow.insert(row)
       self?.refresh()
+    }
+    // System Settings may open on another desktop and switch to it. Once that has happened,
+    // bring this window onto the desktop that is now showing, behind Settings (no activation).
+    for delay in [0.8, 1.6] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let w = self?.window, w.isVisible else { return }
+        w.orderFront(nil)
+      }
     }
   }
 

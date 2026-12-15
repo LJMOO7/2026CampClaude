@@ -9,6 +9,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
+import edu.wpi.first.networktables.GenericSubscriber;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.Alert;
@@ -58,6 +59,10 @@ public class QuestNavSubsystem extends SubsystemBase {
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
 
+  // The headset's raw frame data. The library ignores its alignment_state field (6), so read it here.
+  private final GenericSubscriber frameData = NetworkTableInstance.getDefault()
+      .getTopic("/QuestNav/frameData").genericSubscribe();
+
   // Real robot only: the sim has no headset.
   private final Alert disconnectedAlert = new Alert(
       "QuestNav Disconnected: The headset isn't sending data.", AlertType.kWarning);
@@ -75,6 +80,76 @@ public class QuestNavSubsystem extends SubsystemBase {
             DriverStation.reportWarning("QuestNav battery low: " + level + "%", false);
           }
         });
+  }
+
+  static final int ALIGNMENT_UNKNOWN = 0;
+  static final int ALIGNMENT_UNALIGNED = 1;
+  static final int ALIGNMENT_POSE_RESET = 2;
+  static final int ALIGNMENT_TAG_ALIGNED = 3;
+  static final int ALIGNMENT_REALIGNING = 4;
+
+  static String alignmentName(int state) {
+    return switch (state) {
+      case ALIGNMENT_UNALIGNED -> "Unaligned";
+      case ALIGNMENT_POSE_RESET -> "Pose Reset";
+      case ALIGNMENT_TAG_ALIGNED -> "Tag Aligned";
+      case ALIGNMENT_REALIGNING -> "Realigning";
+      default -> "Unknown";
+    };
+  }
+
+  /**
+   * Reads alignment_state (field 6, a varint) out of a serialized QuestNav frame. The headset
+   * reports whether AprilTags have aligned its pose to the field, not which tag it sees.
+   * Returns ALIGNMENT_UNKNOWN when the field is missing or the bytes are malformed.
+   */
+  static int alignmentState(byte[] frame) {
+    int i = 0;
+    while (i < frame.length) {
+      long[] tag = readVarint(frame, i);
+      if (tag == null) {
+        return ALIGNMENT_UNKNOWN;
+      }
+      i = (int) tag[1];
+      int field = (int) (tag[0] >>> 3);
+      switch ((int) (tag[0] & 7)) {
+        case 0 -> {
+          long[] v = readVarint(frame, i);
+          if (v == null) {
+            return ALIGNMENT_UNKNOWN;
+          }
+          i = (int) v[1];
+          if (field == 6) {
+            return v[0] >= 0 && v[0] <= ALIGNMENT_REALIGNING ? (int) v[0] : ALIGNMENT_UNKNOWN;
+          }
+        }
+        case 1 -> i += 8;
+        case 5 -> i += 4;
+        case 2 -> {
+          long[] len = readVarint(frame, i);
+          if (len == null) {
+            return ALIGNMENT_UNKNOWN;
+          }
+          i = (int) len[1] + (int) len[0];
+        }
+        default -> {
+          return ALIGNMENT_UNKNOWN;
+        }
+      }
+    }
+    return ALIGNMENT_UNKNOWN;
+  }
+
+  /** Returns {value, nextIndex}, or null if the varint runs off the end. */
+  private static long[] readVarint(byte[] b, int start) {
+    long value = 0;
+    for (int shift = 0, i = start; i < b.length && shift < 64; shift += 7, i++) {
+      value |= (long) (b[i] & 0x7f) << shift;
+      if ((b[i] & 0x80) == 0) {
+        return new long[] {value, i + 1};
+      }
+    }
+    return null;
   }
 
   /**
@@ -129,6 +204,9 @@ public class QuestNavSubsystem extends SubsystemBase {
     }
     SmartDashboard.putBoolean("QuestNav/Connected", connected);
     SmartDashboard.putBoolean("QuestNav/Tracking", tracking);
+    int alignment = connected ? alignmentState(frameData.getRaw(new byte[0])) : ALIGNMENT_UNKNOWN;
+    SmartDashboard.putBoolean("QuestNav/Tag Aligned", alignment == ALIGNMENT_TAG_ALIGNED);
+    SmartDashboard.putString("QuestNav/Alignment", alignmentName(alignment));
     SmartDashboard.putNumber("QuestNav/Battery %", battery);
     SmartDashboard.putNumber("QuestNav/Latency (ms)", Math.round(questNav.getLatency() * 10) / 10.0);
   }
