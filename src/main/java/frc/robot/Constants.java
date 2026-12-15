@@ -98,16 +98,15 @@ public final class Constants {
   public static final double QUICK_TURN_HOLD_DEGREES = 0.5;
   // After the quick turn stops asking to turn, the robot keeps turning for about this many
   // seconds' worth of its current rate (motor lag). It stops asking this early, so it ends
-  // on the target instead of coasting past it. Tuned in sim with QUICK_TURN_SETTLE_DEGREES:
-  // ends 0.05 deg from the target on average, 0.21 deg at worst.
+  // on the target instead of coasting past it.
   public static final double QUICK_TURN_COAST_SECONDS = 0.07;
   // Slowest the quick turn corrects near its target; slower than about 8 deg/s the swerve
   // modules don't move at all (YAGSL ignores module speeds under 1% of max).
   public static final double QUICK_TURN_MIN_DEGREES_PER_SECOND = 15;
   // Quick turn: turn rate (rad/s) = the smaller of sqrt(2 * DECEL * error) and
   // KP * error (error in rad), minus KD * measured turn rate. Tuned in sim
-  // (AimTuningTest.quickTurnSweep): within 2 deg about 0.56 s after the turn starts, no
-  // swinging past, then holds within 0.5 deg.
+  // (AimTuningTest.quickTurnSweep): no swinging past, and it ends within
+  // QUICK_TURN_SETTLE_DEGREES of the target.
   // DECEL is high enough that it doesn't limit anything; lower it if the real robot
   // swings past.
   public static final double QUICK_TURN_KP = 5.56;
@@ -191,12 +190,11 @@ public final class Constants {
     // A new trigger position is sent to the motor only once the setpoint would move
     // more than this (rotations, about 0.7 degrees), so trigger noise doesn't flood CAN.
     public static final double kTriggerSetpointStep = 0.002;
-    }
+  }
 
   /**
    * 12V addressable LED strip (WS2815 / WS2811 style) driven straight from the roboRIO:
-   * 12V and ground from the REV PDH, data wire into a roboRIO PWM port. No Blinkin or other
-   * controller.
+   * 12V and ground from the REV PDH, data wire into a roboRIO PWM port.
    */
   public static final class LEDs {
     // CHANGE ME if needed: the roboRIO PWM port the strip's data wire is plugged into (0-9).
@@ -214,7 +212,7 @@ public final class Constants {
     // Shown when nothing else asks for the LEDs.
     public static final frc.robot.subsystems.leds.LEDEffect DEFAULT_EFFECT =
         frc.robot.subsystems.leds.LEDEffect.ORANGE;
-    // Temporary indications (seconds).
+    // How long the blocked-turn strobe shows, in seconds (the dashboard flag and alert last 5 s).
     public static final double TURN_BLOCKED_SECONDS = 2.0;
   }
 
@@ -234,6 +232,12 @@ public final class Constants {
     // The QuestNav docs' recommended values (2 cm, 5 degrees).
     public static final double STD_DEV_XY = 0.02;
     public static final double STD_DEV_HEADING = Units.degreesToRadians(5);
+    // CHANGE ME once the headset serves video: the MJPEG stream URL of the Quest's camera
+    // view (for example "http://10.12.8.20:5800/stream.mjpg"; use the headset's IP). QuestNav
+    // itself only sends the pose, so something on the headset must serve the video (a
+    // screen-cast / MJPEG app). Empty = no camera: nothing is published and the dashboard's
+    // "QuestNav" camera stays blank.
+    public static final String CAMERA_STREAM_URL = "";
     // Whether headset readings correct the robot's pose. Starts off so a wrong mount
     // measurement can't throw off driving; it can also be turned on from the dashboard
     // (QuestNav/Use For Pose) without redeploying.
@@ -243,7 +247,7 @@ public final class Constants {
     public static final double RESET_SETTLE_SECONDS = 0.25;
     // A reading this far (meters) outside the field walls is ignored as bad.
     public static final double FIELD_MARGIN = 0.25;
-    // A warning is shown below this headset battery level (percent).
+    // A warning is shown at or below this headset battery level (percent).
     public static final int LOW_BATTERY_PERCENT = 20;
   }
 }

@@ -215,6 +215,7 @@ class LEDSubsystemTest {
   @Test
   void everyEffectCanBeDrawn() {
     for (LEDEffect effect : LEDEffect.values()) {
+      if (effect == LEDEffect.OFF) continue; // not in the dropdown; "Off" is tested in offShowsBlackEvenOverFaults
       pick(effect.label());
       update();
       assertSent(effect);

@@ -5,13 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import edu.wpi.first.cameraserver.CameraServer;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
+import java.util.Arrays;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -66,5 +69,25 @@ class QuestNavSubsystemTest {
     assertEquals(0, calls[0]);
     assertFalse(questNav.isConnected());
     assertNull(questNav.getLastRobotPose());
+  }
+
+  @Test
+  void cameraIsPublishedOnlyWhenAStreamUrlIsSet() {
+    var table = NetworkTableInstance.getDefault().getTable("CameraPublisher");
+    assertNull(QuestNavSubsystem.publishCamera("QuestNavTest", ""));
+    assertFalse(table.getSubTables().contains("QuestNavTest"));
+    var camera = QuestNavSubsystem.publishCamera("QuestNavTest", "http://10.12.8.20:5800/stream.mjpg");
+    try {
+      var entry = table.getSubTable("QuestNavTest").getEntry("streams");
+      String[] streams = entry.getStringArray(new String[0]);
+      for (int i = 0; i < 250 && streams.length == 0; i++) { // cscore publishes from its own thread
+        try { Thread.sleep(20); } catch (InterruptedException e) { break; }
+        streams = entry.getStringArray(new String[0]);
+      }
+      assertTrue(streams.length > 0 && streams[0].contains("10.12.8.20:5800/stream.mjpg"), Arrays.toString(streams));
+    } finally {
+      CameraServer.removeCamera("QuestNavTest");
+      camera.close();
+    }
   }
 }

@@ -10,7 +10,7 @@ public enum LEDPriority {
   DEFAULT,
   /** Robot mode: disabled, autonomous, teleop, test. */
   MODE,
-  /** A mechanism is doing something: trap door, swerve lock, tuning. */
+  /** A mechanism is doing something: trap door, agitating, swerve lock, tuning, custom pattern. */
   MECHANISM,
   /** Auto aim: aiming, on target. */
   ALIGNMENT,

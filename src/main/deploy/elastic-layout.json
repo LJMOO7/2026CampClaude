@@ -58,7 +58,7 @@
             "x": 256.0,
             "y": 256.0,
             "width": 256.0,
-            "height": 256.0,
+            "height": 384.0,
             "type": "List Layout",
             "properties": {
               "label_position": "TOP"
@@ -279,20 +279,6 @@
             }
           },
           {
-            "title": "Align Error",
-            "x": 512.0,
-            "y": 640.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/Aim/Error (deg)",
-              "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": false
-            }
-          },
-          {
             "title": "Battery",
             "x": 512.0,
             "y": 0.0,
@@ -311,24 +297,10 @@
             }
           },
           {
-            "title": "Turn Speed",
-            "x": 128.0,
-            "y": 384.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/swerve/Turn Speed (deg per s)",
-              "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": false
-            }
-          },
-          {
             "title": "Hub Distance (m)",
-            "x": 640.0,
-            "y": 640.0,
-            "width": 128.0,
+            "x": 1408.0,
+            "y": 512.0,
+            "width": 384.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -385,37 +357,9 @@
             }
           },
           {
-            "title": "Tune Auto Aim",
-            "x": 1152.0,
-            "y": 0.0,
-            "width": 256.0,
-            "height": 128.0,
-            "type": "Command",
-            "properties": {
-              "topic": "/SmartDashboard/Tuning/Tune Auto Aim",
-              "period": 0.06,
-              "show_type": true,
-              "maximize_button_space": false
-            }
-          },
-          {
-            "title": "Tune Quick Turn",
-            "x": 1152.0,
-            "y": 128.0,
-            "width": 256.0,
-            "height": 128.0,
-            "type": "Command",
-            "properties": {
-              "topic": "/SmartDashboard/Tuning/Tune Quick Turn",
-              "period": 0.06,
-              "show_type": true,
-              "maximize_button_space": false
-            }
-          },
-          {
             "title": "Setpoint",
             "x": 256.0,
-            "y": 512.0,
+            "y": 640.0,
             "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
@@ -429,7 +373,7 @@
           {
             "title": "Position",
             "x": 384.0,
-            "y": 512.0,
+            "y": 640.0,
             "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
@@ -441,16 +385,149 @@
             }
           },
           {
-            "title": "LED Test Effect",
-            "x": 256.0,
+            "title": "Lead Error (deg)",
+            "x": 512.0,
             "y": 640.0,
             "width": 256.0,
             "height": 128.0,
-            "type": "ComboBox Chooser",
+            "type": "Text Display",
             "properties": {
-              "topic": "/SmartDashboard/LEDs/Test Effect",
+              "topic": "/SmartDashboard/Aim/Lead Error (deg)",
               "period": 0.06,
-              "sort_options": false
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Wheels Locked",
+            "x": 1152.0,
+            "y": 640.0,
+            "width": 384.0,
+            "height": 128.0,
+            "type": "Boolean Box",
+            "properties": {
+              "topic": "/SmartDashboard/Drive/Locked",
+              "period": 0.06,
+              "data_type": "boolean",
+              "true_color": 4294198070,
+              "false_color": 4283215696,
+              "true_icon": "None",
+              "false_icon": "None"
+            }
+          },
+          {
+            "title": "Turn Blocked Count",
+            "x": 1536.0,
+            "y": 640.0,
+            "width": 256.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/Drive/Turn Blocked Count",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "QuestNav Connected",
+            "x": 1152.0,
+            "y": 256.0,
+            "width": 256.0,
+            "height": 128.0,
+            "type": "Boolean Box",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Connected",
+              "period": 0.06,
+              "data_type": "boolean",
+              "true_color": 4283215696,
+              "false_color": 4294198070,
+              "true_icon": "None",
+              "false_icon": "None"
+            }
+          },
+          {
+            "title": "QuestNav Tracking",
+            "x": 1408.0,
+            "y": 256.0,
+            "width": 384.0,
+            "height": 128.0,
+            "type": "Boolean Box",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Tracking",
+              "period": 0.06,
+              "data_type": "boolean",
+              "true_color": 4283215696,
+              "false_color": 4294198070,
+              "true_icon": "None",
+              "false_icon": "None"
+            }
+          },
+          {
+            "title": "QuestNav Use For Pose",
+            "x": 1152.0,
+            "y": 384.0,
+            "width": 384.0,
+            "height": 128.0,
+            "type": "Toggle Switch",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Use For Pose",
+              "period": 0.06,
+              "data_type": "boolean"
+            }
+          },
+          {
+            "title": "QuestNav Battery %",
+            "x": 1536.0,
+            "y": 384.0,
+            "width": 256.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Battery %",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "QuestNav Latency (ms)",
+            "x": 1152.0,
+            "y": 512.0,
+            "width": 256.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Latency (ms)",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Turn Speed",
+            "x": 128.0,
+            "y": 384.0,
+            "width": 128.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/swerve/Turn Speed (deg per s)",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "QuestNav Camera",
+            "x": 1152.0,
+            "y": 0.0,
+            "width": 640.0,
+            "height": 256.0,
+            "type": "Camera Stream",
+            "properties": {
+              "topic": "/CameraPublisher/QuestNav",
+              "period": 0.06
             }
           }
         ]
@@ -518,54 +595,6 @@
             }
           },
           {
-            "title": "Align Error",
-            "x": 768.0,
-            "y": 0.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/Aim/Error (deg)",
-              "period": 0.06,
-              "data_type": "double",
-              "show_submit_button": false
-            }
-          },
-          {
-            "title": "Aiming",
-            "x": 896.0,
-            "y": 0.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Boolean Box",
-            "properties": {
-              "topic": "/SmartDashboard/Aim/Aiming",
-              "period": 0.06,
-              "data_type": "boolean",
-              "true_color": 4283215696,
-              "false_color": 4294198070,
-              "true_icon": "None",
-              "false_icon": "None"
-            }
-          },
-          {
-            "title": "On Target",
-            "x": 1024.0,
-            "y": 0.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Boolean Box",
-            "properties": {
-              "topic": "/SmartDashboard/Aim/On Target",
-              "period": 0.06,
-              "data_type": "boolean",
-              "true_color": 4283215696,
-              "false_color": 4294198070,
-              "true_icon": "None",
-              "false_icon": "None"
-            }
-          },
-          {
             "title": "Tune Quick Turn",
             "x": 0.0,
             "y": 128.0,
@@ -609,10 +638,10 @@
           },
           {
             "title": "Tuning Status",
-            "x": 512.0,
-            "y": 128.0,
-            "width": 640.0,
-            "height": 128.0,
+            "x": 768.0,
+            "y": 0.0,
+            "width": 1024.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/Tuning/Status",
@@ -625,7 +654,7 @@
             "title": "Align Error (deg)",
             "x": 0.0,
             "y": 256.0,
-            "width": 768.0,
+            "width": 896.0,
             "height": 256.0,
             "type": "Graph",
             "properties": {
@@ -641,7 +670,7 @@
             "title": "Turn Speed (deg/s)",
             "x": 0.0,
             "y": 512.0,
-            "width": 768.0,
+            "width": 1792.0,
             "height": 256.0,
             "type": "Graph",
             "properties": {
@@ -654,24 +683,63 @@
             }
           },
           {
-            "title": "Field",
-            "x": 768.0,
+            "title": "Into Zone (m)",
+            "x": 896.0,
             "y": 256.0,
-            "width": 384.0,
-            "height": 512.0,
-            "type": "Field",
+            "width": 896.0,
+            "height": 256.0,
+            "type": "Graph",
             "properties": {
-              "topic": "/SmartDashboard/Field",
-              "period": 0.06,
-              "field_game": "Rebuilt (No Fuel)",
-              "robot_width": 0.85,
-              "robot_length": 0.85,
-              "show_other_objects": false,
-              "show_trajectories": true,
-              "field_rotation": 90.0,
-              "robot_color": 4294198070,
-              "trajectory_color": 4294967295,
-              "show_robot_outside_widget": true
+              "topic": "/SmartDashboard/Aim/Into Zone (m)",
+              "period": 0.033,
+              "data_type": "double",
+              "time_displayed": 10.0,
+              "color": 4294198070,
+              "line_width": 2.0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Cameras",
+      "grid_layout": {
+        "layouts": [],
+        "containers": [
+          {
+            "title": "QuestNav Camera",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 512.0,
+            "height": 384.0,
+            "type": "Camera Stream",
+            "properties": {
+              "topic": "/CameraPublisher/QuestNav",
+              "period": 0.06
+            }
+          },
+          {
+            "title": "PhotonVision 1",
+            "x": 512.0,
+            "y": 0.0,
+            "width": 512.0,
+            "height": 384.0,
+            "type": "Camera Stream",
+            "properties": {
+              "topic": "/CameraPublisher/PhotonVision 1",
+              "period": 0.06
+            }
+          },
+          {
+            "title": "PhotonVision 2",
+            "x": 1024.0,
+            "y": 0.0,
+            "width": 512.0,
+            "height": 384.0,
+            "type": "Camera Stream",
+            "properties": {
+              "topic": "/CameraPublisher/PhotonVision 2",
+              "period": 0.06
             }
           }
         ]
@@ -693,8 +761,8 @@
             "title": "LED State",
             "x": 0.0,
             "y": 0.0,
-            "width": 192.0,
-            "height": 128.0,
+            "width": 384.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/State",
@@ -705,10 +773,10 @@
           },
           {
             "title": "LED Priority",
-            "x": 192.0,
+            "x": 384.0,
             "y": 0.0,
-            "width": 192.0,
-            "height": 128.0,
+            "width": 384.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/Priority",
@@ -718,11 +786,11 @@
             }
           },
           {
-            "title": "LED Pattern",
-            "x": 0.0,
-            "y": 128.0,
+            "title": "LED Effect",
+            "x": 768.0,
+            "y": 0.0,
             "width": 384.0,
-            "height": 128.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/Pattern",
@@ -732,10 +800,24 @@
             }
           },
           {
+            "title": "PWM Port",
+            "x": 1152.0,
+            "y": 0.0,
+            "width": 256.0,
+            "height": 256.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/LEDs/PWM Port",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": false
+            }
+          },
+          {
             "title": "LED Test Effect",
             "x": 0.0,
             "y": 256.0,
-            "width": 384.0,
+            "width": 768.0,
             "height": 128.0,
             "type": "ComboBox Chooser",
             "properties": {

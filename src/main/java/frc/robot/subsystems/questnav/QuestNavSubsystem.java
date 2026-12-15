@@ -1,5 +1,8 @@
 package frc.robot.subsystems.questnav;
 
+import edu.wpi.first.cameraserver.CameraServer;
+import edu.wpi.first.cscore.HttpCamera;
+import edu.wpi.first.cscore.HttpCamera.HttpCameraKind;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.VecBuilder;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -64,8 +67,30 @@ public class QuestNavSubsystem extends SubsystemBase {
   public QuestNavSubsystem(VisionMeasurementConsumer measurements) {
     this.measurements = measurements;
     SmartDashboard.putBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
+    publishCamera("QuestNav", Constants.QuestNav.CAMERA_STREAM_URL);
     questNav.onLowBattery(Constants.QuestNav.LOW_BATTERY_PERCENT,
-        level -> DriverStation.reportWarning("QuestNav battery low: " + level + "%", false));
+        level -> {
+          // The library reports 0% before any headset has ever connected; don't warn about that.
+          if (questNav.isConnected()) {
+            DriverStation.reportWarning("QuestNav battery low: " + level + "%", false);
+          }
+        });
+  }
+
+  /**
+   * Shows the headset's video on the dashboard as the "QuestNav" camera (Elastic's Cameras
+   * tab). QuestNav doesn't send video, so this only works when something on the headset serves
+   * an MJPEG stream at {@code url}. Does nothing when the url is empty.
+   */
+  static HttpCamera publishCamera(String name, String url) {
+    if (url == null || url.isBlank()) {
+      return null;
+    }
+    // CameraServer only publishes cameras created after it is first used, so touch it first.
+    CameraServer.removeCamera(name);
+    HttpCamera camera = new HttpCamera(name, url, HttpCameraKind.kMJPGStreamer);
+    CameraServer.addCamera(camera);
+    return camera;
   }
 
   @Override
@@ -75,7 +100,7 @@ public class QuestNavSubsystem extends SubsystemBase {
 
     boolean connected = questNav.isConnected();
     boolean tracking = questNav.isTracking();
-    int battery = questNav.getBatteryPercent().orElse(-1);
+    int battery = connected ? questNav.getBatteryPercent().orElse(-1) : -1;
     boolean useForPose = SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
 
     // Always read the frames, so old ones don't pile up while fusion is off.
@@ -100,7 +125,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       // Only after it has connected once, so a robot with no headset doesn't nag.
       wasConnected |= connected;
       disconnectedAlert.set(wasConnected && !connected);
-      lowBatteryAlert.set(connected && battery >= 0 && battery < Constants.QuestNav.LOW_BATTERY_PERCENT);
+      lowBatteryAlert.set(connected && battery >= 0 && battery <= Constants.QuestNav.LOW_BATTERY_PERCENT);
     }
     SmartDashboard.putBoolean("QuestNav/Connected", connected);
     SmartDashboard.putBoolean("QuestNav/Tracking", tracking);
@@ -113,6 +138,7 @@ public class QuestNavSubsystem extends SubsystemBase {
    * by the mount offset). Readings from before it catches up are ignored for a moment.
    */
   public void setRobotPose(Pose2d robotPose) {
+    lastRobotPose = null;
     questNav.setPose(questPoseFromRobot(robotPose));
     ignoreReadingsBefore = Timer.getFPGATimestamp() + Constants.QuestNav.RESET_SETTLE_SECONDS;
   }

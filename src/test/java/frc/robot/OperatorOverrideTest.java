@@ -129,7 +129,7 @@ class OperatorOverrideTest {
     double turned = Math.abs(Rotation2d.fromDegrees(drive.getPose().getRotation().getDegrees() - headingAtRelease).getDegrees());
     System.out.printf("OVERRIDE aim: after the trigger is released the operator turned the robot %.1f deg%n", turned);
     assertTrue(turned > 20, "operator turning works again once aim stopped: " + turned);
-    assertTrue(overridden() == false, "not overridden once aim stopped");
+    assertFalse(overridden(), "not overridden once aim stopped");
   }
 
   /** Driver's quick turn while the operator pushes the turn stick: it finishes, then control returns. */

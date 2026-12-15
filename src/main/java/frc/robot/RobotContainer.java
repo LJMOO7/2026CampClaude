@@ -479,8 +479,9 @@ public class RobotContainer {
     return swerve.kinematics.toChassisSpeeds(states).omegaRadiansPerSecond;
   }
 
-  // Dashboard: Drive/Turn Blocked stays true for 2 s after a blocked turn is stopped; the
-  // alert stays up 5 s, so it can be read.
+  // Dashboard: Drive/Turn Blocked and the alert both show for this long after a blocked turn
+  // is stopped (they clear together), so it can be read.
+  private static final double TURN_BLOCKED_SHOWN_SECONDS = 5;
   private int blockedCount = 0;
   private final Alert turnBlockedAlert =
       new Alert("Turn Stopped: Something blocked the turn.", AlertType.kWarning);
@@ -720,12 +721,13 @@ public class RobotContainer {
     return Math.round(value * scale) / scale;
   }
 
-  /** Auto aim status for the dashboard (Elastic "Auto Aim" list), every loop. */
+  /** Auto aim status for the dashboard (Teleoperated tab), every loop. */
   private void updateAimStatus() {
-    if (Timer.getFPGATimestamp() - lastBlockedTime > 2) {
+    boolean blockedShown = Timer.getFPGATimestamp() - lastBlockedTime <= TURN_BLOCKED_SHOWN_SECONDS;
+    if (!blockedShown) {
       SmartDashboard.putBoolean("Drive/Turn Blocked", false);
     }
-    turnBlockedAlert.set(Timer.getFPGATimestamp() - lastBlockedTime <= 5);
+    turnBlockedAlert.set(blockedShown);
     // While disabled the trigger does nothing, so it isn't shown as held or aiming,
     // and aiming starts fresh once enabled.
     boolean enabled = DriverStation.isEnabled();

@@ -75,7 +75,7 @@ td.wrap { white-space: normal; }
 .card p, .card ul { margin: 4px 0; font-size: 15.5px; }
 .card ul { padding-left: 18px; }
 
-.dash { display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(6, 46px); gap: 4px; background: #2a3242; padding: 7px; border-radius: 10px; margin: 12px 0 16px; max-width: 760px; }
+.dash { display: grid; grid-template-columns: repeat(14, 1fr); grid-template-rows: repeat(6, 46px); gap: 4px; background: #2a3242; padding: 7px; border-radius: 10px; margin: 12px 0 16px; max-width: 1040px; }
 .dash div { background: #3a4458; color: #e6eaf1; border-radius: 5px; font: 600 12px/1.2 var(--text); padding: 7px 6px 4px; border-top: 4px solid #2f5fd0; overflow: hidden; }
 
 footer { margin-top: 50px; color: var(--muted); font-size: 14px; }
@@ -387,7 +387,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>Waits while the robot is speeding up, braking or reversing (more than 1 m/s from the speed asked for and changing faster than 3 m/s²). The wheels’ grip goes into the speed change then, so the robot barely turns. A pinned robot’s speed doesn’t change, so it’s still caught.</li>
     <li>When you brake or reverse with auto aim on, aiming keeps predicting from the way the robot is still moving, so it doesn’t start turning the other way early.</li>
     <li>Hitting a wall, the hub or the tower while aiming is a real block and still stops the turn.</li>
-    <li>A blocked quick turn is cancelled; a blocked auto aim switches off until the trigger is pressed again. <b>Turn Blocked</b> shows for 2 s and an alert for 5 s.</li>
+    <li>A blocked quick turn is cancelled; a blocked auto aim switches off until the trigger is pressed again. <b>Turn Blocked</b> and the alert both show for 5 s, then clear together.</li>
   </ul>
 
   <h3 id="f-door">Trap door</h3>
@@ -423,7 +423,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <ul>
     <li><b>While disabled</b> the roboRIO keeps sending LED data, so disabled really shows red.</li>
     <li><b>Strip setup (in <code>Constants.LEDs</code>):</b> <code>LENGTH</code> is the number of pixels (on many 12 V WS2811 strips one chip lights a group of 3 LEDs, so count chips, not LEDs). <code>COLOR_ORDER</code> is <code>kGRB</code> for most strips; if red shows as green, try <code>kRGB</code>. <code>BRIGHTNESS</code> (0&ndash;1, now 0.5) dims everything to keep current down. Only one addressable strip can be driven per roboRIO; for more, chain them into one longer strip.</li>
-    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) shows any effect: solid colors, strobes, breathing blue, the red scanner, fire and rainbow. Tests beat everything except faults, and work while disabled too. <b>Normal (robot state)</b> ends the test. <b>Off</b> shows black, even over faults, until you pick something else, so leave it on Normal. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's on the strip.</li>
+    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (LEDs tab) shows any effect: solid colors, strobes, breathing blue, the red scanner, fire and rainbow. Tests beat everything except faults, and work while disabled too. <b>Normal (robot state)</b> ends the test. <b>Off</b> shows black, even over faults, until you pick something else, so leave it on Normal. <b>LED State</b>, <b>LED Priority</b>, <b>LED Effect</b> and <b>PWM Port</b> (LEDs tab) show what's on the strip.</li>
     <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(LEDEffect.X)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
     <li>New indication: a constant in <code>LEDState</code> (priority + <code>LEDEffect</code>), then request it where the condition is known. New effect: a constant in <code>LEDEffect</code>.</li>
   </ul>
@@ -434,15 +434,37 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <p class="lead">One Elastic layout, sized for Window Layout 1. It’s saved in the repo and served by the robot, so any laptop can load it with File → Download From Robot.</p>
 
   <div class="dash" aria-label="Dashboard layout">
-    <div style="grid-area:1/1/3/3">Drive</div><div style="grid-area:1/3/3/5">Operator</div><div style="grid-area:1/5/2/7">Battery</div>
-    <div style="grid-area:2/5/3/7">Alerts</div><div style="grid-area:3/1/4/2">Max Speed</div><div style="grid-area:3/2/4/3">Turn Blocked</div>
-    <div style="grid-area:3/3/5/5">Trap Door</div><div style="grid-area:5/3/6/4">Setpoint</div><div style="grid-area:5/4/6/5">Position</div><div style="grid-area:6/3/7/5">LED Test Effect</div><div style="grid-area:3/5/4/7">Status</div><div style="grid-area:4/1/5/2">Drive Speed</div>
-    <div style="grid-area:4/2/5/3">Turn Speed</div><div style="grid-area:4/5/5/6">Aiming</div><div style="grid-area:4/6/5/7">On Target</div>
-    <div style="grid-area:5/1/7/3">Swerve</div><div style="grid-area:5/5/6/6">Trigger</div><div style="grid-area:5/6/6/7">In Zone</div>
-    <div style="grid-area:6/5/7/6">Align Error</div><div style="grid-area:6/6/7/7">Hub Distance</div><div style="grid-area:1/7/7/10">Field</div>
+    <div style="grid-area:1/1/3/3">Drive</div>
+    <div style="grid-area:1/3/3/5">Operator</div>
+    <div style="grid-area:1/5/2/7">Battery</div>
+    <div style="grid-area:2/5/3/7">Alerts</div>
+    <div style="grid-area:3/1/4/2">Max Speed</div>
+    <div style="grid-area:3/2/4/3">Turn Blocked</div>
+    <div style="grid-area:3/3/6/5">Trap Door</div>
+    <div style="grid-area:3/5/4/7">Status</div>
+    <div style="grid-area:4/1/5/2">Drive Speed</div>
+    <div style="grid-area:4/2/5/3">Turn Speed</div>
+    <div style="grid-area:4/5/5/6">Aiming</div>
+    <div style="grid-area:4/6/5/7">On Target</div>
+    <div style="grid-area:5/1/7/3">Swerve</div>
+    <div style="grid-area:5/5/6/6">Trigger</div>
+    <div style="grid-area:5/6/6/7">In Zone</div>
+    <div style="grid-area:6/3/7/4">Setpoint</div>
+    <div style="grid-area:6/4/7/5">Position</div>
+    <div style="grid-area:6/5/7/7">Lead Error</div>
+    <div style="grid-area:1/7/7/10">Field</div>
+    <div style="grid-area:1/10/3/15">QuestNav Camera</div>
+    <div style="grid-area:3/10/4/12">Quest Connected</div>
+    <div style="grid-area:3/12/4/15">Quest Tracking</div>
+    <div style="grid-area:4/10/5/13">Use For Pose</div>
+    <div style="grid-area:4/13/5/15">Quest Battery %</div>
+    <div style="grid-area:5/10/6/12">Quest Latency</div>
+    <div style="grid-area:5/12/6/15">Hub Distance</div>
+    <div style="grid-area:6/10/7/13">Wheels Locked</div>
+    <div style="grid-area:6/13/7/15">Blocked Count</div>
   </div>
 
-  <p>A second tab, <b>Tuning</b>, has the Tune Auto Aim and Tune Quick Turn buttons, editable gain boxes, Tuning Status, the aim tiles, graphs of Align Error and Turn Speed, and the field. See <a href="#aim-tuning">Tuning turning</a>. The Tune Auto Aim and Tune Quick Turn buttons are also on the main (Teleoperated) tab, to the right of the field; one click there starts tuning too, in Test mode only.</p>
+  <p>A second tab, <b>Tuning</b>, has the Tune Auto Aim and Tune Quick Turn buttons, editable gain boxes, Tuning Status, and graphs of Align Error, Into Zone and Turn Speed. See <a href="#aim-tuning">Tuning turning</a>. The <b>Cameras</b> tab has the QuestNav camera and two PhotonVision slots (PhotonVision isn’t set up yet, so those two stay empty). The QuestNav camera stays blank until <code>Constants.QuestNav.CAMERA_STREAM_URL</code> is set to an MJPEG stream from the headset; the same camera is also on the main tab. The <b>LEDs</b> tab has the LED State, Priority, Effect and PWM Port tiles and the LED Test Effect dropdown.</p>
 
   <h3 id="tiles">Tiles</h3>
   <table>
@@ -454,7 +476,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Max Speed</td><td class="wrap">Current top speed in ft/s. Type a value and submit to change it.</td><td><code>swerve/Max Speed (ft per s)</code></td></tr>
     <tr><td>Drive Speed</td><td class="wrap">Actual speed, ft/s.</td><td><code>swerve/Speed (ft per s)</code></td></tr>
     <tr><td>Turn Speed</td><td class="wrap">Actual turn rate, °/s.</td><td><code>swerve/Turn Speed (deg per s)</code></td></tr>
-    <tr><td>Turn Blocked</td><td class="wrap">On for 2 s after a blocked turn was stopped.</td><td><code>Drive/Turn Blocked</code></td></tr>
+    <tr><td>Turn Blocked</td><td class="wrap">On for 5 s after a blocked turn was stopped (clears with the alert).</td><td><code>Drive/Turn Blocked</code></td></tr>
     <tr><td>Operator</td><td class="wrap">Enabled: operator controller on. Overridden: driver’s sticks are overriding the operator.</td><td><code>Operator/Enabled</code>, <code>Operator/Overridden</code></td></tr>
     <tr><td>Trap Door</td><td class="wrap">Agitating, Open, Setpoint and Position (rotations).</td><td><code>TrapDoor/…</code></td></tr>
     <tr><td>Aiming</td><td class="wrap">Auto aim is turning the robot.</td><td><code>Aim/Aiming</code></td></tr>
@@ -465,8 +487,17 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Hub Distance</td><td class="wrap">Meters to your hub.</td><td><code>Aim/Hub Distance (m)</code></td></tr>
     <tr><td>Swerve</td><td class="wrap">Each module’s angle and speed, and robot heading.</td><td><code>swerve</code></td></tr>
     <tr><td>Aim KP / KD / Max Turn, Quick KP / KD</td><td class="wrap">Tuning tab. Gains in use. Type a value and submit to change it.</td><td><code>Tuning/…</code></td></tr>
-    <tr><td>Tune Auto Aim, Tune Quick Turn</td><td class="wrap">Tuning tab, and also the main (Teleoperated) tab. Finds gains automatically (Test mode only, robot enabled, 1 m clear).</td><td><code>Tuning/Tune …</code></td></tr>
+    <tr><td>Tune Auto Aim, Tune Quick Turn</td><td class="wrap">Tuning tab. Finds gains automatically (Test mode only, robot enabled, 1 m clear).</td><td><code>Tuning/Tune …</code></td></tr>
     <tr><td>Tuning Status</td><td class="wrap">Each tuning try and the result.</td><td><code>Tuning/Status</code></td></tr>
+    <tr><td>Lead Error</td><td class="wrap">Degrees between the aim point (where the hub will be, using the robot’s motion) and the heading.</td><td><code>Aim/Lead Error (deg)</code></td></tr>
+    <tr><td>Into Zone</td><td class="wrap">Meters into your alliance zone (graph, Tuning tab).</td><td><code>Aim/Into Zone (m)</code></td></tr>
+    <tr><td>Wheels Locked</td><td class="wrap">The wheels are locked in an X.</td><td><code>Drive/Locked</code></td></tr>
+    <tr><td>Turn Blocked Count</td><td class="wrap">How many blocked turns have been stopped.</td><td><code>Drive/Turn Blocked Count</code></td></tr>
+    <tr><td>QuestNav Connected, Tracking</td><td class="wrap">The headset is sending data; it is tracking.</td><td><code>QuestNav/Connected</code>, <code>QuestNav/Tracking</code></td></tr>
+    <tr><td>QuestNav Use For Pose</td><td class="wrap">Switch: headset readings correct the robot’s pose. Leave off until the headset mount is measured.</td><td><code>QuestNav/Use For Pose</code></td></tr>
+    <tr><td>QuestNav Battery %, Latency</td><td class="wrap">Headset battery and data delay.</td><td><code>QuestNav/Battery %</code>, <code>QuestNav/Latency (ms)</code></td></tr>
+    <tr><td>QuestNav Camera</td><td class="wrap">The headset’s video. Blank until a stream URL is set.</td><td><code>CameraPublisher/QuestNav</code></td></tr>
+    <tr><td>LED State, Priority, Effect, PWM Port, Test Effect</td><td class="wrap">LEDs tab. See <a href="#f-leds">LEDs</a>.</td><td><code>LEDs/…</code></td></tr>
     <tr><td>Field</td><td class="wrap">Where the robot thinks it is, field turned upright.</td><td><code>Field</code></td></tr>
   </table>
 

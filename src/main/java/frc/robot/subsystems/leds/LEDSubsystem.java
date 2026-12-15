@@ -50,6 +50,7 @@ public class LEDSubsystem extends SubsystemBase {
   private boolean off = false;
   private LEDEffect sent = null;
   private String shown = null;
+  private LEDEffect shownEffect = null;
 
   public LEDSubsystem() {
     this(LEDs.PWM_PORT, LEDs.LENGTH);
@@ -69,9 +70,12 @@ public class LEDSubsystem extends SubsystemBase {
     testEffect.setDefaultOption(NORMAL, NORMAL);
     testEffect.addOption(OFF, OFF);
     for (LEDEffect effect : LEDEffect.values()) {
-      testEffect.addOption(effect.label(), effect.name());
+      if (effect != LEDEffect.OFF) { // "Off" above already does this, and wins over faults too
+        testEffect.addOption(effect.label(), effect.name());
+      }
     }
     SmartDashboard.putData("LEDs/Test Effect", testEffect);
+    SmartDashboard.putNumber("LEDs/PWM Port", pwmPort);
   }
 
   /** Shows the state until {@link #clear} (or set(state, false)). */
@@ -182,8 +186,10 @@ public class LEDSubsystem extends SubsystemBase {
       SmartDashboard.putString("LEDs/State", name);
       SmartDashboard.putString("LEDs/Priority", off ? "NONE" : best.priority.name());
     }
-    SmartDashboard.putNumber("LEDs/PWM Port", pwmPort);
-    SmartDashboard.putString("LEDs/Pattern", effect.label());
+    if (effect != shownEffect) {
+      shownEffect = effect;
+      SmartDashboard.putString("LEDs/Pattern", effect.label());
+    }
   }
 
   private LEDEffect effectFor(LEDState state) {
