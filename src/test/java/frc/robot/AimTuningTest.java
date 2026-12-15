@@ -1568,7 +1568,8 @@ class AimTuningTest {
 
   /** The whole robot program drives the LED strip on its PWM port, with the right color per state. */
   @Test
-  void robotProgramDrivesTheLedStrip() {
+  void robotProgramDrivesTheLedStrip() throws Exception {
+    setUp();
     var strip = edu.wpi.first.wpilibj.simulation.AddressableLEDSim.createForChannel(Constants.LEDs.PWM_PORT);
     assertTrue(strip.getInitialized(), "LED strip on PWM " + Constants.LEDs.PWM_PORT + " opened by the robot program");
     assertTrue(strip.getRunning());

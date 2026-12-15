@@ -9,6 +9,7 @@ import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,6 +50,11 @@ class QuestNavSubsystemTest {
 
   @Test
   void withNoHeadsetNothingReachesThePoseEstimate() {
+    // QuestNav counts as connected if data arrived in the last 120 ms, and with no data at all
+    // that is true until the sim clock is 120 ms old. Move the clock past it.
+    SimHooks.pauseTiming();
+    SimHooks.stepTiming(1.0);
+    SimHooks.resumeTiming();
     int[] calls = {0};
     var questNav = new QuestNavSubsystem((pose, time, stdDevs) -> calls[0]++);
     SmartDashboard.putBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, true);
