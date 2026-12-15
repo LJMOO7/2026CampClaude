@@ -408,24 +408,24 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </ul>
 
   <h3 id="f-leds">LEDs</h3>
-  <p>A <b>REV Blinkin</b> LED controller drives the strip and shows the robot's state. The Blinkin is on roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1) and picks its pattern from the pulse width. The code sends each pattern's exact pulse width from the REV Blinkin manual (REV-11-1105-UM, section 5): 1005 &micro;s for pattern 1 up to 1995 &micro;s for pattern 100, in 10 &micro;s steps (<code>BlinkinPattern</code>). It doesn't use WPILib's <code>Spark</code> class, whose current pulse range (999&ndash;2003 &micro;s with a deadband around 1500) lands up to two patterns off the manual's table. The strip type and length are set on the Blinkin itself, not in code. Code: <code>subsystems/leds/</code>.</p>
+  <p>An addressable <b>12 V LED strip</b> shows the robot's state. There is no Blinkin or other controller: the strip's 12 V and ground come from a fused channel on the REV PDH, and its data wire goes to the signal pin of roboRIO PWM port <code>Constants.LEDs.PWM_PORT</code> (now 1). The roboRIO sends every LED's color itself with WPILib's <code>AddressableLED</code>, and the effects are WPILib <code>LEDPattern</code>s (<code>LEDEffect</code>). Code: <code>subsystems/leds/</code>.</p>
   <p>The highest-priority active state is shown; when it ends, the next one comes back.</p>
   <table>
-    <tr><th>Priority</th><th>State</th><th>Blinkin pattern</th></tr>
+    <tr><th>Priority</th><th>State</th><th>Effect</th></tr>
     <tr><td>Fault</td><td>Brownout (5 s) or gyro disconnected (real robot)</td><td class="wrap">Strobe red</td></tr>
-    <tr><td>Test</td><td>LEDs tab test pattern</td><td class="wrap">Whatever is picked</td></tr>
+    <tr><td>Test</td><td>LEDs tab test effect</td><td class="wrap">Whatever is picked</td></tr>
     <tr><td>Warning</td><td>Turn blocked (2 s), battery under 11.5 V for 3 s</td><td class="wrap">Strobe blue; strobe gold</td></tr>
     <tr><td>Alignment</td><td>Auto aim on target, aiming</td><td class="wrap">Strobe white; solid yellow</td></tr>
-    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Solid violet; red Larson scanner; fire; solid gold</td></tr>
-    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Solid red while disabled (see below); solid green while enabled</td></tr>
+    <tr><td>Mechanism</td><td>Tuning, Swerve Lock, agitating, trap door open</td><td class="wrap">Solid violet; red scanner; fire; solid gold</td></tr>
+    <tr><td>Mode</td><td>Disabled, autonomous, teleop, test</td><td class="wrap">Solid red while disabled; solid green while enabled</td></tr>
     <tr><td>Default</td><td>Nothing else</td><td class="wrap">Solid orange</td></tr>
   </table>
   <ul>
-    <li><b>While disabled</b> the roboRIO turns off all PWM outputs, so the Blinkin gets no signal and shows its own default pattern, not the code's red. To make disabled look red, set the Blinkin's no-signal default pattern to solid red on the Blinkin (REV Blinkin manual, "Setting the default pattern").</li>
-    <li><b>Blinkin setup:</b> on the Blinkin, set the strip type (5 V addressable or 12 V) and, for addressable strips, the strip length. Patterns named <i>Color 1</i>/<i>Color 2</i> use the two colors set with the Blinkin's knobs; the robot's own states don't use them.</li>
-    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) picks any of the Blinkin's 100 patterns. Tests beat everything except faults. <b>Normal (robot state)</b> ends the test. <b>Off</b> shows black, even over faults, until you pick something else, so leave it on Normal. <b>Manual pulse</b> sends the pulse width typed into <b>Manual Pulse (us)</b> (LEDs tab, 1000&ndash;2000 &micro;s; pattern <i>n</i> is 1005 + 10&middot;(<i>n</i>&minus;1)). The robot saves that value, so it's still there after a reboot. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's being sent; LED Pattern also shows the pulse width and, for a manual pulse, the pattern the Blinkin should pick. Tests only show while the robot is enabled (PWM is off while disabled).</li>
-    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(BlinkinPattern.X)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
-    <li>New indication: a constant in <code>LEDState</code> (priority + <code>BlinkinPattern</code>), then request it where the condition is known.</li>
+    <li><b>While disabled</b> the roboRIO keeps sending LED data, so disabled really shows red.</li>
+    <li><b>Strip setup (in <code>Constants.LEDs</code>):</b> <code>LENGTH</code> is the number of pixels (on many 12 V WS2811 strips one chip lights a group of 3 LEDs, so count chips, not LEDs). <code>COLOR_ORDER</code> is <code>kGRB</code> for most strips; if red shows as green, try <code>kRGB</code>. <code>BRIGHTNESS</code> (0&ndash;1, now 0.5) dims everything to keep current down. Only one addressable strip can be driven per roboRIO; for more, chain them into one longer strip.</li>
+    <li><b>Testing:</b> the <b>LED Test Effect</b> dropdown (Teleoperated tab bottom middle, and the LEDs tab) shows any effect: solid colors, strobes, breathing blue, the red scanner, fire and rainbow. Tests beat everything except faults, and work while disabled too. <b>Normal (robot state)</b> ends the test. <b>Off</b> shows black, even over faults, until you pick something else, so leave it on Normal. <b>LED State</b>, <b>LED Priority</b> and <b>LED Pattern</b> (LEDs tab) show what's on the strip.</li>
+    <li>From code: <code>leds.request(LEDState.X)</code> / <code>clear</code>, <code>leds.set(LEDState.X, condition)</code> each loop, <code>leds.request(LEDState.X, seconds)</code> for a temporary one, <code>leds.setCustomPattern(LEDEffect.X)</code>, or the commands <code>leds.indicate(state)</code> and <code>leds.flash(state, seconds)</code> (they require nothing, so they never interrupt driving).</li>
+    <li>New indication: a constant in <code>LEDState</code> (priority + <code>LEDEffect</code>), then request it where the condition is known. New effect: a constant in <code>LEDEffect</code>.</li>
   </ul>
 </section>
 

@@ -1566,27 +1566,32 @@ class AimTuningTest {
     }
   }
 
-  /** The whole robot program drives the Blinkin's PWM port, with the right pulse per state. */
+  /** The whole robot program drives the LED strip on its PWM port, with the right color per state. */
   @Test
-  void robotProgramDrivesTheBlinkinPort() {
-    var pwm = new edu.wpi.first.wpilibj.simulation.PWMSim(Constants.LEDs.PWM_PORT);
-    assertTrue(pwm.getInitialized(), "PWM " + Constants.LEDs.PWM_PORT + " opened by the robot program");
+  void robotProgramDrivesTheLedStrip() {
+    var strip = edu.wpi.first.wpilibj.simulation.AddressableLEDSim.createForChannel(Constants.LEDs.PWM_PORT);
+    assertTrue(strip.getInitialized(), "LED strip on PWM " + Constants.LEDs.PWM_PORT + " opened by the robot program");
+    assertTrue(strip.getRunning());
+    assertEquals(Constants.LEDs.LENGTH, strip.getLength());
     for (int port = 0; port < 20; port++) {
-      boolean open = new edu.wpi.first.wpilibj.simulation.PWMSim(port).getInitialized();
-      assertEquals(port == Constants.LEDs.PWM_PORT, open, "only the Blinkin uses PWM (port " + port + ")");
+      if (port == Constants.LEDs.PWM_PORT) continue;
+      assertTrue(!new edu.wpi.first.wpilibj.simulation.PWMSim(port).getInitialized(),
+          "only the LED strip uses PWM (port " + port + ")");
     }
+    double b = Constants.LEDs.BRIGHTNESS;
     for (int i = 0; i < 5; i++) step();
     var shown = container.leds.activeState();
-    assertEquals(container.leds.sentPattern().pulseMicros, pwm.getPulseMicrosecond(), "state " + shown);
-    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.GREEN.pulseMicros, pwm.getPulseMicrosecond(),
-        "teleop enabled: green, 1885 us (state " + shown + ")");
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.leds.sentPattern(), "teleop enabled (state " + shown + ")");
+    assertEquals(b, container.leds.ledColor(0).green, 0.01, "teleop enabled: green on the strip");
+    assertEquals(0, container.leds.ledColor(0).red, 0.01);
     DriverStationSim.setEnabled(false);
     for (int i = 0; i < 5; i++) step();
-    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.RED.pulseMicros, pwm.getPulseMicrosecond(),
-        "disabled: red, 1805 us (the real roboRIO blanks PWM while disabled)");
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.RED, container.leds.sentPattern(),
+        "disabled: red (the roboRIO keeps sending LED data while disabled)");
+    assertEquals(b, container.leds.ledColor(0).red, 0.01);
     DriverStationSim.setEnabled(true);
     for (int i = 0; i < 5; i++) step();
-    assertEquals(frc.robot.subsystems.leds.BlinkinPattern.GREEN.pulseMicros, pwm.getPulseMicrosecond());
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.leds.sentPattern());
   }
 
   static void pressBack() {

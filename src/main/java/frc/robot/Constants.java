@@ -194,17 +194,26 @@ public final class Constants {
     }
 
   /**
-   * REV Blinkin LED controller on a roboRIO PWM port. The code sends each pattern's exact
-   * pulse width from the REV manual; the Blinkin drives the strip. Set the strip type
-   * and length on the Blinkin itself (see the docs).
+   * 12V addressable LED strip (WS2815 / WS2811 style) driven straight from the roboRIO:
+   * 12V and ground from the REV PDH, data wire into a roboRIO PWM port. No Blinkin or other
+   * controller.
    */
   public static final class LEDs {
-    // CHANGE ME if needed: the PWM port the Blinkin's PWM cable is plugged into (0-9 on the
-    // roboRIO). Nothing else in this code uses PWM.
+    // CHANGE ME if needed: the roboRIO PWM port the strip's data wire is plugged into (0-9).
+    // Nothing else in this code uses PWM.
     public static final int PWM_PORT = 1;
+    // CHANGE ME: how many pixels are on the strip. On many 12V WS2811 strips one chip lights
+    // a group of 3 LEDs, so count the chips (or groups), not single LEDs.
+    public static final int LENGTH = 60;
+    // CHANGE ME if colors look wrong (red shows as green, etc.): most WS2811/WS2815 strips
+    // are GRB, some are RGB.
+    public static final edu.wpi.first.wpilibj.AddressableLED.ColorOrder COLOR_ORDER =
+        edu.wpi.first.wpilibj.AddressableLED.ColorOrder.kGRB;
+    // 0.0-1.0. Full brightness on a long 12V strip draws a lot of current and is blinding.
+    public static final double BRIGHTNESS = 0.5;
     // Shown when nothing else asks for the LEDs.
-    public static final frc.robot.subsystems.leds.BlinkinPattern DEFAULT_PATTERN =
-        frc.robot.subsystems.leds.BlinkinPattern.ORANGE;
+    public static final frc.robot.subsystems.leds.LEDEffect DEFAULT_EFFECT =
+        frc.robot.subsystems.leds.LEDEffect.ORANGE;
     // Temporary indications (seconds).
     public static final double TURN_BLOCKED_SECONDS = 2.0;
   }
