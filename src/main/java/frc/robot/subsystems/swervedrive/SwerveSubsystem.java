@@ -14,6 +14,9 @@ import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.math.Matrix;
+import edu.wpi.first.math.numbers.N1;
+import edu.wpi.first.math.numbers.N3;
 
 import static edu.wpi.first.units.Units.Meter;
 
@@ -53,7 +56,10 @@ import frc.robot.Constants;
 import frc.robot.subsystems.swervedrive.Vision.Cameras;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.DoubleSupplier;
@@ -700,6 +706,33 @@ public class SwerveSubsystem extends SubsystemBase {
     // or offsets left in it.
     fakeVisionShift = Pose2d.kZero;
     simPoseOffset = Pose2d.kZero;
+    poseWasReset();
+  }
+
+  private final List<Consumer<Pose2d>> poseResetListeners = new ArrayList<>();
+
+  /**
+   * Calls {@code listener} with the new pose every time the pose is set outright (a pose or
+   * gyro reset, including PathPlanner's at the start of an auto). QuestNav uses it to keep
+   * the headset in agreement.
+   */
+  public void onPoseReset(Consumer<Pose2d> listener) {
+    poseResetListeners.add(listener);
+  }
+
+  private void poseWasReset() {
+    Pose2d pose = getPose();
+    for (Consumer<Pose2d> listener : poseResetListeners) {
+      listener.accept(pose);
+    }
+  }
+
+  /**
+   * Adds a field position reading from a sensor other than the wheels (QuestNav) to the
+   * pose estimate. {@code timestampSeconds} is when it was measured (FPGA time).
+   */
+  public void addVisionMeasurement(Pose2d pose, double timestampSeconds, Matrix<N3, N1> stdDevs) {
+    swerveDrive.addVisionMeasurement(pose, timestampSeconds, stdDevs);
   }
 
   /**
@@ -717,6 +750,7 @@ public class SwerveSubsystem extends SubsystemBase {
     fakeVisionShift = Pose2d.kZero;
     simPoseOffset = compose(pose, inverse(real.get()));
     resetEstimator(pose);
+    poseWasReset();
   }
 
   /** Sets only the code's pose estimate (not the sim robot). */
@@ -756,6 +790,7 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void zeroGyro() {
     swerveDrive.zeroGyro();
+    poseWasReset();
   }
 
   /**

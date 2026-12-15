@@ -4,6 +4,8 @@
 
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
@@ -205,5 +207,34 @@ public final class Constants {
         frc.robot.subsystems.leds.BlinkinPattern.ORANGE;
     // Temporary indications (seconds).
     public static final double TURN_BLOCKED_SECONDS = 2.0;
+  }
+
+  /**
+   * QuestNav: a Meta Quest headset on the robot that tracks the robot's position on the
+   * field. See https://questnav.gg/docs/getting-started/quick-start.
+   */
+  public static final class QuestNav {
+    // CHANGE ME: where the headset sits on the robot, measured from the robot's center at
+    // floor level. X forward, Y left, Z up, in meters. The rotation is which way the
+    // headset faces (yaw 0 = facing the robot's front). These numbers are the quick start
+    // guide's example, not this robot's: measure the real mount before turning on
+    // USE_FOR_POSE.
+    public static final Transform3d ROBOT_TO_QUEST =
+        new Transform3d(0.3, 0.0, 0.5, new Rotation3d(0, 0, Units.degreesToRadians(0)));
+    // How much the pose estimate trusts the headset: x and y in meters, heading in radians.
+    // The QuestNav docs' recommended values (2 cm, 5 degrees).
+    public static final double STD_DEV_XY = 0.02;
+    public static final double STD_DEV_HEADING = Units.degreesToRadians(5);
+    // Whether headset readings correct the robot's pose. Starts off so a wrong mount
+    // measurement can't throw off driving; it can also be turned on from the dashboard
+    // (QuestNav/Use For Pose) without redeploying.
+    public static final boolean USE_FOR_POSE = false;
+    // After the code tells the headset where it is, readings sent before the headset
+    // caught up are ignored for this long (seconds).
+    public static final double RESET_SETTLE_SECONDS = 0.25;
+    // A reading this far (meters) outside the field walls is ignored as bad.
+    public static final double FIELD_MARGIN = 0.25;
+    // A warning is shown below this headset battery level (percent).
+    public static final int LOW_BATTERY_PERCENT = 20;
   }
 }

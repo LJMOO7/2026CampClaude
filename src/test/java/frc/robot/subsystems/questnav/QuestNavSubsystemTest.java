@@ -1,0 +1,64 @@
+package frc.robot.subsystems.questnav;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import edu.wpi.first.hal.HAL;
+import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import frc.robot.Constants;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class QuestNavSubsystemTest {
+  @BeforeAll
+  static void setUp() {
+    HAL.initialize(500, 0);
+  }
+
+  @Test
+  void headsetPoseAndRobotPoseConvertBackAndForth() {
+    Pose2d robot = new Pose2d(5.2, 3.1, Rotation2d.fromDegrees(37));
+    Pose2d back = QuestNavSubsystem.robotPoseFromQuest(QuestNavSubsystem.questPoseFromRobot(robot));
+    assertEquals(robot.getX(), back.getX(), 1e-9);
+    assertEquals(robot.getY(), back.getY(), 1e-9);
+    assertEquals(robot.getRotation().getRadians(), back.getRotation().getRadians(), 1e-9);
+  }
+
+  @Test
+  void headsetSitsAtTheMountOffsetTurnedWithTheRobot() {
+    var offset = Constants.QuestNav.ROBOT_TO_QUEST.getTranslation();
+    // Facing 90 degrees (field +y), the headset's forward offset points along field +y.
+    Pose3d quest = QuestNavSubsystem.questPoseFromRobot(new Pose2d(2, 2, Rotation2d.kCCW_90deg));
+    assertEquals(2 - offset.getY(), quest.getX(), 1e-9);
+    assertEquals(2 + offset.getX(), quest.getY(), 1e-9);
+    assertEquals(offset.getZ(), quest.getZ(), 1e-9);
+  }
+
+  @Test
+  void readingsOutsideTheFieldAreIgnored() {
+    assertTrue(QuestNavSubsystem.isOnField(new Pose2d(1, 1, Rotation2d.kZero)));
+    assertTrue(QuestNavSubsystem.isOnField(new Pose2d(-0.1, Constants.Field.WIDTH + 0.1, Rotation2d.kZero)));
+    assertFalse(QuestNavSubsystem.isOnField(new Pose2d(-1, 4, Rotation2d.kZero)));
+    assertFalse(QuestNavSubsystem.isOnField(new Pose2d(Constants.Field.LENGTH + 1, 4, Rotation2d.kZero)));
+  }
+
+  @Test
+  void withNoHeadsetNothingReachesThePoseEstimate() {
+    int[] calls = {0};
+    var questNav = new QuestNavSubsystem((pose, time, stdDevs) -> calls[0]++);
+    SmartDashboard.putBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, true);
+    SmartDashboard.updateValues();
+    questNav.setRobotPose(new Pose2d(3, 3, Rotation2d.kZero));
+    for (int i = 0; i < 10; i++) {
+      questNav.periodic();
+    }
+    assertEquals(0, calls[0]);
+    assertFalse(questNav.isConnected());
+    assertNull(questNav.getLastRobotPose());
+  }
+}

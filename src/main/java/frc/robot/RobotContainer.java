@@ -9,6 +9,7 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import frc.robot.subsystems.leds.LEDState;
 import frc.robot.subsystems.leds.LEDSubsystem;
+import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.math.MathUtil;
@@ -50,6 +51,9 @@ public class RobotContainer {
   private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
   // Addressable LED strip (Constants.LEDs). Package-private for tests.
   final LEDSubsystem leds = new LEDSubsystem();
+  // Meta Quest headset that tracks the robot's field position (QuestNav). Its readings go
+  // into the drivebase's pose estimate once QuestNav/Use For Pose is on.
+  final QuestNavSubsystem questNav = new QuestNavSubsystem(drivebase::addVisionMeasurement);
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0); // same 11.5 V / 3 s as the alert
   // The Pigeon reads disconnected for a moment at boot: only a gyro that was connected and
   // then dropped out for 0.5 s counts as a fault.
@@ -1221,6 +1225,9 @@ public class RobotContainer {
 
   public RobotContainer() {
     configureBindings();
+    // Every pose or gyro reset also tells the headset where the robot is, so its readings
+    // don't pull the pose back to where it was before the reset.
+    drivebase.onPoseReset(questNav::setRobotPose);
     drivebase.setXLocked(false); // also publishes the Locked tile
     SmartDashboard.putBoolean("Drive/Speed", true);
     SmartDashboard.putBoolean("Operator/Enabled", operatorEnabled);
