@@ -45,8 +45,12 @@ public class QuestNavSubsystem extends SubsystemBase {
 
   static final String USE_FOR_POSE_KEY = "QuestNav/Use For Pose";
 
-  private static final Matrix<N3, N1> STD_DEVS = VecBuilder.fill(
-      Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_HEADING);
+  private static final Matrix<N3, N1> STD_DEVS_TAG = VecBuilder.fill(
+      Constants.QuestNav.STD_DEV_XY_TAG, Constants.QuestNav.STD_DEV_XY_TAG,
+      Constants.QuestNav.STD_DEV_HEADING_TAG);
+  private static final Matrix<N3, N1> STD_DEVS_TRACKING = VecBuilder.fill(
+      Constants.QuestNav.STD_DEV_XY_TRACKING, Constants.QuestNav.STD_DEV_XY_TRACKING,
+      Constants.QuestNav.STD_DEV_HEADING_TRACKING);
 
   private final QuestNav questNav = new QuestNav();
   private final VisionMeasurementConsumer measurements;
@@ -55,6 +59,10 @@ public class QuestNavSubsystem extends SubsystemBase {
   private double ignoreReadingsBefore = Double.NEGATIVE_INFINITY;
   private Pose2d lastRobotPose = null;
   private boolean wasConnected = false;
+  // True once AprilTags (or a pose reset) have tied the headset to the field. From then on its
+  // own tracking is trusted, whatever the tags do afterward.
+  private boolean initialized = false;
+  private double lastConnectedTime = 0;
 
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
@@ -87,6 +95,20 @@ public class QuestNavSubsystem extends SubsystemBase {
   static final int ALIGNMENT_POSE_RESET = 2;
   static final int ALIGNMENT_TAG_ALIGNED = 3;
   static final int ALIGNMENT_REALIGNING = 4;
+
+  /** The one gate for sending headset readings to the pose estimator: nothing goes with the toggle off. */
+  static boolean shouldFuse(boolean useForPose, boolean connected, boolean initialized, int alignment) {
+    return useForPose && connected && (initialized || alignment == ALIGNMENT_UNKNOWN);
+  }
+
+  /**
+   * How much to trust a reading. The headset only says Tag Aligned when it is confident the
+   * tags agree with its pose; in any other state (unaligned, realigning, ...) its tags are
+   * not trusted and only its own tracking is, lightly.
+   */
+  static Matrix<N3, N1> stdDevsFor(int alignment) {
+    return alignment == ALIGNMENT_TAG_ALIGNED ? STD_DEVS_TAG : STD_DEVS_TRACKING;
+  }
 
   static String alignmentName(int state) {
     return switch (state) {
@@ -178,6 +200,19 @@ public class QuestNavSubsystem extends SubsystemBase {
     int battery = connected ? questNav.getBatteryPercent().orElse(-1) : -1;
     boolean useForPose = SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
 
+    int alignment = connected ? alignmentState(frameData.getRaw(new byte[0])) : ALIGNMENT_UNKNOWN;
+    // Trust the headset's position once AprilTags (or a pose reset) have tied it to the field,
+    // and keep using its own tracking afterward. A headset that was gone for a while (reboot)
+    // has lost that, so it has to be aligned again.
+    double now = Timer.getFPGATimestamp();
+    if (connected) {
+      lastConnectedTime = now;
+      initialized |= alignment == ALIGNMENT_TAG_ALIGNED || alignment == ALIGNMENT_POSE_RESET;
+    } else if (now - lastConnectedTime > Constants.QuestNav.REINITIALIZE_AFTER_SECONDS) {
+      initialized = false;
+    }
+    boolean fusing = shouldFuse(useForPose, connected, initialized, alignment);
+
     // Always read the frames, so old ones don't pile up while fusion is off.
     for (PoseFrame frame : questNav.getAllUnreadPoseFrames()) {
       if (!frame.isTracking() || frame.dataTimestamp() < ignoreReadingsBefore) {
@@ -188,8 +223,9 @@ public class QuestNavSubsystem extends SubsystemBase {
         continue;
       }
       lastRobotPose = robotPose;
-      if (useForPose && connected) {
-        measurements.accept(robotPose, frame.dataTimestamp(), STD_DEVS);
+      if (fusing) {
+        measurements.accept(robotPose, frame.dataTimestamp(),
+            stdDevsFor(alignment));
       }
     }
     if (lastRobotPose != null) {
@@ -204,11 +240,13 @@ public class QuestNavSubsystem extends SubsystemBase {
     }
     SmartDashboard.putBoolean("QuestNav/Connected", connected);
     SmartDashboard.putBoolean("QuestNav/Tracking", tracking);
-    int alignment = connected ? alignmentState(frameData.getRaw(new byte[0])) : ALIGNMENT_UNKNOWN;
+    SmartDashboard.putBoolean("QuestNav/Fusing Pose", fusing);
     SmartDashboard.putBoolean("QuestNav/Tag Aligned", alignment == ALIGNMENT_TAG_ALIGNED);
     SmartDashboard.putString("QuestNav/Alignment", alignmentName(alignment));
     SmartDashboard.putNumber("QuestNav/Battery %", battery);
-    SmartDashboard.putNumber("QuestNav/Latency (ms)", Math.round(questNav.getLatency() * 10) / 10.0);
+    // The library keeps counting up the time since the last frame while disconnected.
+    SmartDashboard.putNumber("QuestNav/Latency (ms)",
+        connected ? Math.round(questNav.getLatency() * 10) / 10.0 : 0);
   }
 
   /**

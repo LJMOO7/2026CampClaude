@@ -40,7 +40,6 @@ public class LEDSubsystem extends SubsystemBase {
 
   private final AddressableLED strip;
   private final AddressableLEDBuffer buffer;
-  private final int pwmPort;
   // State -> time (FPGA seconds) it stops; +infinity until cleared. IDLE is implied.
   private final EnumMap<LEDState, Double> activeUntil = new EnumMap<>(LEDState.class);
   private final SendableChooser<String> testEffect = new SendableChooser<>();
@@ -57,7 +56,6 @@ public class LEDSubsystem extends SubsystemBase {
   }
 
   LEDSubsystem(int pwmPort, int length) {
-    this.pwmPort = pwmPort;
     strip = new AddressableLED(pwmPort);
     strip.setColorOrder(LEDs.COLOR_ORDER);
     buffer = new AddressableLEDBuffer(length);

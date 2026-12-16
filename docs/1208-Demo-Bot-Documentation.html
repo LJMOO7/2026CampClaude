@@ -440,7 +440,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <div style="grid-area:2/5/3/7">Alerts</div>
     <div style="grid-area:3/1/4/2">Max Speed</div>
     <div style="grid-area:3/2/4/3">Turn Blocked</div>
-    <div style="grid-area:3/3/6/5">Trap Door</div>
+    <div style="grid-area:3/3/5/5">Trap Door</div>
     <div style="grid-area:3/5/4/7">Status</div>
     <div style="grid-area:4/1/5/2">Drive Speed</div>
     <div style="grid-area:4/2/5/3">Turn Speed</div>
@@ -451,21 +451,22 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <div style="grid-area:5/6/6/7">In Zone</div>
     <div style="grid-area:6/3/7/4">Setpoint</div>
     <div style="grid-area:6/4/7/5">Position</div>
-    <div style="grid-area:6/5/7/7">Lead Error</div>
+    <div style="grid-area:6/5/7/6">Lead Error</div>
     <div style="grid-area:1/7/7/10">Field</div>
-    <div style="grid-area:1/10/3/15">QuestNav Camera</div>
-    <div style="grid-area:3/10/4/12">Quest Connected</div>
-    <div style="grid-area:3/12/4/14">Quest Tracking</div>
+    <div style="grid-area:1/10/5/14">QuestNav Camera</div>
+    <div style="grid-area:1/14/2/15">Connected</div>
+    <div style="grid-area:2/14/3/15">Tracking</div>
     <div style="grid-area:3/14/4/15">Tag Aligned</div>
-    <div style="grid-area:4/10/5/13">Use For Pose</div>
-    <div style="grid-area:4/13/5/15">Quest Battery %</div>
-    <div style="grid-area:5/10/6/12">Quest Latency</div>
-    <div style="grid-area:5/12/6/15">Hub Distance</div>
-    <div style="grid-area:6/10/7/13">Wheels Locked</div>
-    <div style="grid-area:6/13/7/15">Blocked Count</div>
+    <div style="grid-area:4/14/5/15">Battery %</div>
+    <div style="grid-area:5/10/6/13">Use For Pose</div>
+    <div style="grid-area:6/10/7/12">Fusing Pose</div>
+    <div style="grid-area:5/3/6/4">Hub Distance</div>
+    <div style="grid-area:5/13/6/15">Latency</div>
+    <div style="grid-area:5/4/6/5">Locked</div>
+    <div style="grid-area:6/6/7/7">Blocked Turns</div>
   </div>
 
-  <p>A second tab, <b>Tuning</b>, has the Tune Auto Aim and Tune Quick Turn buttons, editable gain boxes, Tuning Status, and graphs of Align Error, Into Zone and Turn Speed. See <a href="#aim-tuning">Tuning turning</a>. The <b>Cameras</b> tab has the QuestNav camera and two PhotonVision slots (PhotonVision isn’t set up yet, so those two stay empty). The QuestNav camera stays blank until <code>Constants.QuestNav.CAMERA_STREAM_URL</code> is set to an MJPEG stream from the headset; the same camera is also on the main tab. The <b>LEDs</b> tab has the LED State, Priority, Effect and PWM Port tiles and the LED Test Effect dropdown.</p>
+  <p>A second tab, <b>Tuning</b>, has the Tune Auto Aim and Tune Quick Turn buttons, editable gain boxes, Tuning Status, and graphs of Align Error, Into Zone and Turn Speed. See <a href="#aim-tuning">Tuning turning</a>. The <b>Cameras</b> tab has the QuestNav camera and two PhotonVision slots (PhotonVision isn’t set up yet, so those two stay empty). The QuestNav camera shows the headset’s video from <code>Constants.QuestNav.CAMERA_STREAM_URL</code> (<code>http://10.12.8.200:5801/video</code>, served by the QuestNav app; change the IP if the headset’s address changes); the same camera is also on the main tab. The headset’s settings page is <code>http://10.12.8.200:5801</code>. The <b>LEDs</b> tab has the LED State, Priority, Effect and PWM Port tiles and the LED Test Effect dropdown.</p>
 
   <h3 id="tiles">Tiles</h3>
   <table>
@@ -493,12 +494,13 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Lead Error</td><td class="wrap">Degrees between the aim point (where the hub will be, using the robot’s motion) and the heading.</td><td><code>Aim/Lead Error (deg)</code></td></tr>
     <tr><td>Into Zone</td><td class="wrap">Meters into your alliance zone (graph, Tuning tab).</td><td><code>Aim/Into Zone (m)</code></td></tr>
     <tr><td>Wheels Locked</td><td class="wrap">The wheels are locked in an X.</td><td><code>Drive/Locked</code></td></tr>
-    <tr><td>Turn Blocked Count</td><td class="wrap">How many blocked turns have been stopped.</td><td><code>Drive/Turn Blocked Count</code></td></tr>
+    <tr><td>Blocked Turns</td><td class="wrap">How many blocked turns have been stopped.</td><td><code>Drive/Turn Blocked Count</code></td></tr>
+    <tr><td>Fusing Pose</td><td class="wrap">Green while headset readings are correcting the robot’s pose: Use For Pose is on, the headset is connected, and AprilTags (or a pose reset) have aligned it to the field at least once. After that the headset’s own tracking is used even when the tags aren’t seen; if the headset drops off for 3 s (reboot) it must align again.</td><td><code>QuestNav/Fusing Pose</code></td></tr>
     <tr><td>Tag Aligned</td><td class="wrap">Green when AprilTags have aligned the headset to the field. The headset reports this state only, not which tag ID it sees.</td><td><code>QuestNav/Tag Aligned</code>, <code>QuestNav/Alignment</code></td></tr>
     <tr><td>QuestNav Connected, Tracking</td><td class="wrap">The headset is sending data; it is tracking.</td><td><code>QuestNav/Connected</code>, <code>QuestNav/Tracking</code></td></tr>
     <tr><td>QuestNav Use For Pose</td><td class="wrap">Switch: headset readings correct the robot’s pose. Leave off until the headset mount is measured.</td><td><code>QuestNav/Use For Pose</code></td></tr>
     <tr><td>QuestNav Battery %, Latency</td><td class="wrap">Headset battery and data delay.</td><td><code>QuestNav/Battery %</code>, <code>QuestNav/Latency (ms)</code></td></tr>
-    <tr><td>QuestNav Camera</td><td class="wrap">The headset’s video. Blank until a stream URL is set.</td><td><code>CameraPublisher/QuestNav</code></td></tr>
+    <tr><td>QuestNav Camera</td><td class="wrap">The headset’s video (<code>http://10.12.8.200:5801/video</code>). Blank if the headset is off or unreachable.</td><td><code>CameraPublisher/QuestNav</code></td></tr>
     <tr><td>LED State, Priority, Effect, PWM Port, Test Effect</td><td class="wrap">LEDs tab. See <a href="#f-leds">LEDs</a>.</td><td><code>LEDs/…</code></td></tr>
     <tr><td>Field</td><td class="wrap">Where the robot thinks it is, field turned upright.</td><td><code>Field</code></td></tr>
   </table>

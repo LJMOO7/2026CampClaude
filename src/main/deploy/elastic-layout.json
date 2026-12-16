@@ -58,7 +58,7 @@
             "x": 256.0,
             "y": 256.0,
             "width": 256.0,
-            "height": 384.0,
+            "height": 256.0,
             "type": "List Layout",
             "properties": {
               "label_position": "TOP"
@@ -297,10 +297,10 @@
             }
           },
           {
-            "title": "Hub Distance (m)",
-            "x": 1408.0,
+            "title": "Hub Distance",
+            "x": 256.0,
             "y": 512.0,
-            "width": 384.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -385,10 +385,10 @@
             }
           },
           {
-            "title": "Lead Error (deg)",
+            "title": "Lead Error",
             "x": 512.0,
             "y": 640.0,
-            "width": 256.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -399,10 +399,10 @@
             }
           },
           {
-            "title": "Wheels Locked",
-            "x": 1152.0,
-            "y": 640.0,
-            "width": 384.0,
+            "title": "Locked",
+            "x": 384.0,
+            "y": 512.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -416,10 +416,10 @@
             }
           },
           {
-            "title": "Turn Blocked Count",
-            "x": 1536.0,
+            "title": "Blocked Turns",
+            "x": 640.0,
             "y": 640.0,
-            "width": 256.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -430,10 +430,10 @@
             }
           },
           {
-            "title": "QuestNav Connected",
-            "x": 1152.0,
-            "y": 256.0,
-            "width": 256.0,
+            "title": "Connected",
+            "x": 1664.0,
+            "y": 0.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -447,10 +447,10 @@
             }
           },
           {
-            "title": "QuestNav Tracking",
-            "x": 1408.0,
-            "y": 256.0,
-            "width": 256.0,
+            "title": "Tracking",
+            "x": 1664.0,
+            "y": 128.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -481,9 +481,26 @@
             }
           },
           {
+            "title": "Fusing Pose",
+            "x": 1152.0,
+            "y": 640.0,
+            "width": 256.0,
+            "height": 128.0,
+            "type": "Boolean Box",
+            "properties": {
+              "topic": "/SmartDashboard/QuestNav/Fusing Pose",
+              "period": 0.06,
+              "data_type": "boolean",
+              "true_color": 4283215696,
+              "false_color": 4294198070,
+              "true_icon": "None",
+              "false_icon": "None"
+            }
+          },
+          {
             "title": "QuestNav Use For Pose",
             "x": 1152.0,
-            "y": 384.0,
+            "y": 512.0,
             "width": 384.0,
             "height": 128.0,
             "type": "Toggle Switch",
@@ -494,10 +511,10 @@
             }
           },
           {
-            "title": "QuestNav Battery %",
-            "x": 1536.0,
+            "title": "Battery %",
+            "x": 1664.0,
             "y": 384.0,
-            "width": 256.0,
+            "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -509,7 +526,7 @@
           },
           {
             "title": "QuestNav Latency (ms)",
-            "x": 1152.0,
+            "x": 1536.0,
             "y": 512.0,
             "width": 256.0,
             "height": 128.0,
@@ -539,8 +556,8 @@
             "title": "QuestNav Camera",
             "x": 1152.0,
             "y": 0.0,
-            "width": 640.0,
-            "height": 256.0,
+            "width": 512.0,
+            "height": 512.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/QuestNav",
@@ -728,7 +745,7 @@
             "x": 0.0,
             "y": 0.0,
             "width": 512.0,
-            "height": 384.0,
+            "height": 512.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/QuestNav",

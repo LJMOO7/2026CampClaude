@@ -226,22 +226,29 @@ public final class Constants {
     // USE_FOR_POSE.
     public static final Transform3d ROBOT_TO_QUEST =
         new Transform3d(0.3, 0.0, 0.5, new Rotation3d(0, 0, Units.degreesToRadians(0)));
-    // How much the pose estimate trusts the headset: x and y in meters, heading in radians.
-    // The QuestNav docs' recommended values (2 cm, 5 degrees).
-    public static final double STD_DEV_XY = 0.02;
-    public static final double STD_DEV_HEADING = Units.degreesToRadians(5);
-    // CHANGE ME once the headset serves video: the MJPEG stream URL of the Quest's camera
-    // view (for example "http://10.12.8.20:5800/stream.mjpg"; use the headset's IP). QuestNav
-    // itself only sends the pose, so something on the headset must serve the video (a
-    // screen-cast / MJPEG app). Empty = no camera: nothing is published and the dashboard's
-    // "QuestNav" camera stays blank.
-    public static final String CAMERA_STREAM_URL = "";
+    // How much the pose estimate trusts the headset (smaller = trusted more): x and y in
+    // meters, heading in radians. The wheel + Pigeon odometry is about 0.1 for each, so:
+    // - while AprilTags are holding the headset to the field it is trusted more than the
+    //   wheels for position (the QuestNav docs' 2 cm), but never for heading (the Pigeon's is);
+    // - the rest of the time (its own tracking after the tags initialized it) it is trusted
+    //   less than the wheels and the Pigeon, so it only nudges the pose.
+    public static final double STD_DEV_XY_TAG = 0.02;
+    public static final double STD_DEV_XY_TRACKING = 0.5;
+    public static final double STD_DEV_HEADING_TAG = Units.degreesToRadians(20);
+    public static final double STD_DEV_HEADING_TRACKING = Units.degreesToRadians(60);
+    // The headset's own MJPEG video (its QuestNav web page is http://10.12.8.200:5801). Shown as
+    // the "QuestNav" camera on the dashboard. Change the IP if the headset's address changes;
+    // empty = no camera.
+    public static final String CAMERA_STREAM_URL = "http://10.12.8.200:5801/video";
     // Whether headset readings correct the robot's pose. Starts off so a wrong mount
     // measurement can't throw off driving; it can also be turned on from the dashboard
     // (QuestNav/Use For Pose) without redeploying.
     public static final boolean USE_FOR_POSE = false;
     // After the code tells the headset where it is, readings sent before the headset
     // caught up are ignored for this long (seconds).
+    // If the headset is gone this long (seconds) it has probably rebooted and lost the field,
+    // so it must be aligned by AprilTags again before its pose is used.
+    public static final double REINITIALIZE_AFTER_SECONDS = 3.0;
     public static final double RESET_SETTLE_SECONDS = 0.25;
     // A reading this far (meters) outside the field walls is ignored as bad.
     public static final double FIELD_MARGIN = 0.25;

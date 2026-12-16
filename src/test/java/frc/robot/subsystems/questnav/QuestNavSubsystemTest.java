@@ -103,4 +103,35 @@ class QuestNavSubsystemTest {
     assertEquals(QuestNavSubsystem.ALIGNMENT_UNKNOWN,
         QuestNavSubsystem.alignmentState(new byte[] {0x1a, 0x7f, 0x01}));
   }
+
+  @Test
+  void nothingIsFusedWithTheToggleOff() {
+    for (int alignment = 0; alignment <= 4; alignment++) {
+      for (boolean connected : new boolean[] {true, false}) {
+        for (boolean initialized : new boolean[] {true, false}) {
+          assertFalse(QuestNavSubsystem.shouldFuse(false, connected, initialized, alignment));
+        }
+      }
+    }
+    assertTrue(QuestNavSubsystem.shouldFuse(true, true, true, QuestNavSubsystem.ALIGNMENT_UNALIGNED));
+    assertFalse(QuestNavSubsystem.shouldFuse(true, true, false, QuestNavSubsystem.ALIGNMENT_UNALIGNED));
+  }
+
+  @Test
+  void headsetIsTrustedLessThanWheelsAndPigeonUnlessTagsHoldIt() {
+    double odometry = 0.1; // the pose estimator's default for wheels + gyro
+    assertTrue(Constants.QuestNav.STD_DEV_XY_TRACKING > odometry);
+    assertTrue(Constants.QuestNav.STD_DEV_HEADING_TRACKING > odometry);
+    assertTrue(Constants.QuestNav.STD_DEV_HEADING_TAG > odometry);
+    assertTrue(Constants.QuestNav.STD_DEV_XY_TAG < odometry);
+  }
+
+  @Test
+  void tagsAreTrustedMostOnlyWhenTheHeadsetIsConfident() {
+    double confident = QuestNavSubsystem.stdDevsFor(QuestNavSubsystem.ALIGNMENT_TAG_ALIGNED).get(0, 0);
+    for (int state : new int[] {QuestNavSubsystem.ALIGNMENT_UNALIGNED, QuestNavSubsystem.ALIGNMENT_POSE_RESET,
+        QuestNavSubsystem.ALIGNMENT_REALIGNING, QuestNavSubsystem.ALIGNMENT_UNKNOWN}) {
+      assertTrue(QuestNavSubsystem.stdDevsFor(state).get(0, 0) > confident);
+    }
+  }
 }
