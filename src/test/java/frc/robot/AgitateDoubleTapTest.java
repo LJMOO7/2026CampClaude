@@ -241,7 +241,6 @@ class AgitateDoubleTapTest {
     operator.setLeftTriggerAxis(0); step(2);
     assertFalse(agitating(), "operator left double-tap doesn't agitate");
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "closes on release");
-    // Operator left press still stops agitating.
     // Holding left while right agitates: releasing right leaves it open.
     operator.setLeftTriggerAxis(1); step(2);
     operator.setRightTriggerAxis(1); step(2);
@@ -593,7 +592,9 @@ class AgitateDoubleTapTest {
     // Left bumper agitates, and agitating isn't overridden by the trigger amount.
     tapLeftBumper();
     assertTrue(agitating(), "left bumper agitates");
-    driver.setLeftTriggerAxis(0.5); step(2); // press stops agitating, then follows the trigger
+    driver.setLeftTriggerAxis(0.5); step(2); // trigger press doesn't stop agitating
+    assertTrue(agitating(), "left trigger doesn't stop agitating");
+    tapLeftBumper(); // bumper stops it; trigger still held, so it follows the trigger
     assertFalse(agitating());
     step(2);
     assertEquals(expected(0.5), openFraction(), tol, "after stopping, follows the trigger");

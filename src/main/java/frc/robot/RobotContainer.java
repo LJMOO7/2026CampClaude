@@ -1163,17 +1163,6 @@ public class RobotContainer {
           0));
   private int driveState = 0;
   /**
-   * A left trigger press. Stops agitating if it's running; otherwise opens the trapdoor.
-   */
-  private void trapdoorPressed(Command agitate) {
-    if (agitate.isScheduled()) {
-      agitate.cancel(); // ends open, since the trigger is held
-    } else {
-      OpenTrapDoor.openFraction(trapdoorTriggerFraction());
-    }
-  }
-
-  /**
    * Runs {@code action} once right away, then, if the button is still held after
    * Constants.TOP_SPEED_REPEAT_DELAY, again every Constants.TOP_SPEED_REPEAT_SECONDS
    * (like holding a key). Use with whileTrue.
@@ -1347,8 +1336,8 @@ public class RobotContainer {
       //    If both are held, the one pressed further wins.
       //  - Driver left bumper: toggles agitating, shaking the trapdoor a little toward
       //    closed and back to knock a stuck item out. It keeps going until stopped.
-      //  - Left trigger press while agitating (driver or operator): stop. The trapdoor
-      //    stays open while that press is held and closes on release.
+      //    The left trigger doesn't affect it; when it stops, the trapdoor stays open if
+      //    a left trigger is held and closes otherwise.
       // Turning the operator off while they hold it counts as a release.
       Trigger driverTrapdoor = new Trigger(
           () -> leftOrRightTrigger(driverXbox, true) > Constants.TrapDoor.kTriggerDeadband);
@@ -1357,8 +1346,6 @@ public class RobotContainer {
           .and(() -> operatorEnabled);
       Trigger trapdoorHeld = driverTrapdoor.or(operatorTrapdoor);
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
-      driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate)));
-      operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate)));
       driverXbox.leftBumper().onTrue(Commands.runOnce(() -> {
         if (agitate.isScheduled()) {
           agitate.cancel();
