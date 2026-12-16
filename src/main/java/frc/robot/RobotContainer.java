@@ -1163,21 +1163,13 @@ public class RobotContainer {
           0));
   private int driveState = 0;
   /**
-   * A left trigger press. Stops agitating if it's running; otherwise opens the trapdoor,
-   * or, for the driver, starts agitating if this is the second press of a double-tap.
+   * A left trigger press. Stops agitating if it's running; otherwise opens the trapdoor.
    */
-  private void trapdoorPressed(Command agitate, boolean allowDoubleTap) {
-    double now = Timer.getFPGATimestamp();
+  private void trapdoorPressed(Command agitate) {
     if (agitate.isScheduled()) {
       agitate.cancel(); // ends open, since the trigger is held
-      lastTrapdoorPress = Double.NEGATIVE_INFINITY; // this press can't start a double-tap
-    } else if (allowDoubleTap && now - lastTrapdoorPress <= Constants.TrapDoor.kDoubleTapSeconds) {
-      CommandScheduler.getInstance().schedule(agitate);
-      lastTrapdoorPress = Double.NEGATIVE_INFINITY;
     } else {
       OpenTrapDoor.openFraction(trapdoorTriggerFraction());
-      // Only a driver press can be the first half of a double-tap.
-      lastTrapdoorPress = allowDoubleTap ? now : Double.NEGATIVE_INFINITY;
     }
   }
 
@@ -1221,9 +1213,6 @@ public class RobotContainer {
     double deadband = Constants.TrapDoor.kTriggerDeadband;
     return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
   }
-
-  // When left trigger was last pressed, for spotting a double-tap (agitate).
-  private double lastTrapdoorPress = Double.NEGATIVE_INFINITY;
 
   public RobotContainer() {
     configureBindings();
@@ -1356,11 +1345,10 @@ public class RobotContainer {
       //  - Press and hold: open as far as the trigger is pressed (half pressed = half
       //    open, fully pressed = fully open), following the trigger; close on release.
       //    If both are held, the one pressed further wins.
-      //  - Driver only: double-tap (two presses within kDoubleTapSeconds) agitates,
-      //    shaking the trapdoor a little toward closed and back to knock a stuck item out.
-      //    It keeps going after the trigger is released.
-      //  - Press while agitating (driver or operator): stop. The trapdoor stays open while
-      //    that press is held and closes on release.
+      //  - Driver left bumper: toggles agitating, shaking the trapdoor a little toward
+      //    closed and back to knock a stuck item out. It keeps going until stopped.
+      //  - Left trigger press while agitating (driver or operator): stop. The trapdoor
+      //    stays open while that press is held and closes on release.
       // Turning the operator off while they hold it counts as a release.
       Trigger driverTrapdoor = new Trigger(
           () -> leftOrRightTrigger(driverXbox, true) > Constants.TrapDoor.kTriggerDeadband);
@@ -1369,8 +1357,15 @@ public class RobotContainer {
           .and(() -> operatorEnabled);
       Trigger trapdoorHeld = driverTrapdoor.or(operatorTrapdoor);
       Command agitate = OpenTrapDoor.agitate(trapdoorHeld);
-      driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, true)));
-      operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate, false)));
+      driverTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate)));
+      operatorTrapdoor.onTrue(Commands.runOnce(() -> trapdoorPressed(agitate)));
+      driverXbox.leftBumper().onTrue(Commands.runOnce(() -> {
+        if (agitate.isScheduled()) {
+          agitate.cancel();
+        } else {
+          CommandScheduler.getInstance().schedule(agitate);
+        }
+      }));
       // While held (and not agitating), follow the trigger. Every loop, after the
       // press/release bindings above. Not while disabled: the door can't move then, and
       // a setpoint changed while disabled would make it jump on enable.
@@ -1395,7 +1390,6 @@ public class RobotContainer {
             if (!agitate.isScheduled()) {
               CommandScheduler.getInstance().schedule(agitate);
             }
-            lastTrapdoorPress = Double.NEGATIVE_INFINITY; // no double-tap across this
           }))
           .onFalse(Commands.runOnce(agitate::cancel));
       // Zero facing away from the driver. On red alliance that is 180 degrees,

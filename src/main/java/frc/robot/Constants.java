@@ -173,15 +173,13 @@ public final class Constants {
     public static final String kArmPKey = "ArmP";
     public static final double kClosedPosition = 0.0;
     public static final double kOpenPosition = -0.167; // rotations, about -60 degrees
-    // Agitate (double-tap left trigger): swing between open and this
+    // Agitate (driver left bumper): swing between open and this
     // position, about 46 degrees back toward closed, to shake loose a stuck item. Was
     // -0.125 (-45 degrees), a 15 degree swing, which barely moved it.
     public static final double kAgitatePosition = -0.04; // rotations, about -14 degrees
     // Time at each end of the swing, in seconds, including the trip there: a 46 degree
     // swing takes about 0.18 s at kArmMaxAcceleration, so this leaves a short pause.
     public static final double kAgitateSeconds = 0.25;
-    // Two left trigger presses this close together (seconds) count as a double-tap.
-    public static final double kDoubleTapSeconds = 0.25;
     // Left trigger opens the trapdoor as far as it's pressed: pressed past
     // kTriggerDeadband counts as pressed (barely open), fully pressed = kOpenPosition.
     // Below kTriggerDeadband counts as released (closed), so a resting trigger that

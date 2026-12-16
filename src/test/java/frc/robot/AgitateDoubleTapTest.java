@@ -97,14 +97,18 @@ class AgitateDoubleTapTest {
   static boolean agitating() { return SmartDashboard.getBoolean("TrapDoor/Agitating", false); }
   static double setpoint() { return SmartDashboard.getNumber("TrapDoor/Setpoint", 99); }
 
-  // 40 ms down, 40 ms up: presses start 80 ms apart, inside the double-tap window.
+  static void tapLeftBumper() {
+    driver.setLeftBumperButton(true); step(2);
+    driver.setLeftBumperButton(false); step(2);
+  }
+
   static void tapLeftTrigger() {
     driver.setLeftTriggerAxis(1); step(2);
     driver.setLeftTriggerAxis(0); step(2);
   }
 
   @Test
-  void doubleTapStartsAndNextPressStops() {
+  void leftBumperTogglesAgitating() {
     step(5);
     assertFalse(agitating(), "not agitating at start");
     // Single press: open while held, closed after release, no agitating.
@@ -113,12 +117,14 @@ class AgitateDoubleTapTest {
     driver.setLeftTriggerAxis(0); step(3);
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "release closes");
     assertFalse(agitating(), "single press doesn't agitate");
-    step(50); // wait past the double-tap window
+    // Double-tapping the trigger no longer agitates.
     tapLeftTrigger();
     tapLeftTrigger();
     step(2);
-    System.out.println("after double tap: agitating=" + agitating() + " setpoint=" + setpoint());
-    assertTrue(agitating(), "double tap should start agitating");
+    assertFalse(agitating(), "double-tapping left trigger doesn't agitate");
+    tapLeftBumper();
+    step(2);
+    assertTrue(agitating(), "left bumper starts agitating");
     double a = setpoint();
     // Agitating moves the door: within one swing (kAgitateSeconds, plus a few loops of
     // margin) the setpoint changes from a. (It changes right about 200 ms after a, so
@@ -130,11 +136,10 @@ class AgitateDoubleTapTest {
     }
     System.out.println("a swing later: setpoint=" + setpoint() + " (was " + a + ")");
     assertTrue(moved, "agitating changes the setpoint from " + a);
-    assertTrue(agitating(), "keeps agitating after the trigger is released");
-    tapLeftTrigger();
+    assertTrue(agitating(), "keeps agitating until stopped");
+    tapLeftBumper();
     step(2);
-    System.out.println("after stop press: agitating=" + agitating() + " setpoint=" + setpoint());
-    assertFalse(agitating(), "next press should stop agitating");
+    assertFalse(agitating(), "left bumper again stops agitating");
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "closes when left trigger not held");
   }
 
@@ -499,17 +504,19 @@ class AgitateDoubleTapTest {
 
   /** Brake and coast (Robot: coast 10 s after disabling) actually reach the SPARK MAXes. */
   @Test
-  void brakeAndCoastReachTheSparkMaxes() {
+  void brakeAndCoastReachTheSparkMaxes() throws Exception {
     var brake = com.revrobotics.spark.config.SparkBaseConfig.IdleMode.kBrake;
     var coast = com.revrobotics.spark.config.SparkBaseConfig.IdleMode.kCoast;
     try {
       drivebase().setMotorBrake(false);
+      drivebase().waitForIdleModeSends();
       System.out.println("after coast: " + idleModes());
       assertEquals(8, idleModes().size(), "4 drive and 4 steering motors");
       assertTrue(idleModes().stream().allMatch(m -> m == coast), "all coast: " + idleModes());
       assertEquals("Coast", edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Drive/Lock Mode", ""),
           "Locked tile shows coast");
       drivebase().setMotorBrake(true);
+      drivebase().waitForIdleModeSends();
       System.out.println("after brake: " + idleModes());
       assertTrue(idleModes().stream().allMatch(m -> m == brake), "all brake: " + idleModes());
       assertEquals("Brake", edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Drive/Lock Mode", ""),
@@ -583,10 +590,9 @@ class AgitateDoubleTapTest {
     assertEquals(expected(0.8), openFraction(), tol, "the trigger pressed further wins");
     driver.setLeftTriggerAxis(0); operator.setLeftTriggerAxis(0); step(20);
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9);
-    // Double-tap with partial presses still agitates, and agitating isn't overridden.
-    driver.setLeftTriggerAxis(0.5); step(2); driver.setLeftTriggerAxis(0); step(2);
-    driver.setLeftTriggerAxis(0.5); step(2); driver.setLeftTriggerAxis(0); step(2);
-    assertTrue(agitating(), "partial double-tap agitates");
+    // Left bumper agitates, and agitating isn't overridden by the trigger amount.
+    tapLeftBumper();
+    assertTrue(agitating(), "left bumper agitates");
     driver.setLeftTriggerAxis(0.5); step(2); // press stops agitating, then follows the trigger
     assertFalse(agitating());
     step(2);
