@@ -16,7 +16,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** Drives the real RobotContainer with a simulated driver controller. */
-class AgitateDoubleTapTest {
+class DriverControlsTest {
   static XboxControllerSim driver;
   static RobotContainer container;
 
@@ -102,11 +102,6 @@ class AgitateDoubleTapTest {
     driver.setLeftBumperButton(false); step(2);
   }
 
-  static void tapLeftTrigger() {
-    driver.setLeftTriggerAxis(1); step(2);
-    driver.setLeftTriggerAxis(0); step(2);
-  }
-
   @Test
   void leftBumperTogglesAgitating() {
     step(5);
@@ -117,11 +112,6 @@ class AgitateDoubleTapTest {
     driver.setLeftTriggerAxis(0); step(3);
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "release closes");
     assertFalse(agitating(), "single press doesn't agitate");
-    // Double-tapping the trigger no longer agitates.
-    tapLeftTrigger();
-    tapLeftTrigger();
-    step(2);
-    assertFalse(agitating(), "double-tapping left trigger doesn't agitate");
     tapLeftBumper();
     step(2);
     assertTrue(agitating(), "left bumper starts agitating");
@@ -203,7 +193,6 @@ class AgitateDoubleTapTest {
   @Test
   void releasingTheTriggerWhileDisabledClosesTheTrapdoor() {
     try {
-      step(60); // past any double-tap window from other tests
       driver.setLeftTriggerAxis(1); step(3);
       assertEquals(Constants.TrapDoor.kOpenPosition, setpoint(), 1e-9, "held: open");
       DriverStationSim.setEnabled(false); step(3);
@@ -222,7 +211,6 @@ class AgitateDoubleTapTest {
   @Test
   void operatorRightTriggerAgitatesWhileHeld() {
     XboxControllerSim operator = new XboxControllerSim(1);
-    step(60); // past any double-tap window from other tests
     assertFalse(agitating(), "not agitating at start");
     operator.setRightTriggerAxis(1); step(2);
     assertTrue(agitating(), "operator right trigger press starts agitating");
@@ -232,14 +220,12 @@ class AgitateDoubleTapTest {
     assertFalse(agitating(), "release stops it");
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "closes when no left trigger is held");
 
-    // Operator left trigger: hold opens, but a double-tap doesn't agitate.
+    // Operator left trigger: hold opens.
     step(60);
     operator.setLeftTriggerAxis(1); step(2);
     assertEquals(Constants.TrapDoor.kOpenPosition, setpoint(), 1e-9, "operator left trigger opens");
     operator.setLeftTriggerAxis(0); step(2);
-    operator.setLeftTriggerAxis(1); step(2);
-    operator.setLeftTriggerAxis(0); step(2);
-    assertFalse(agitating(), "operator left double-tap doesn't agitate");
+    assertFalse(agitating(), "operator left trigger doesn't agitate");
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "closes on release");
     // Holding left while right agitates: releasing right leaves it open.
     operator.setLeftTriggerAxis(1); step(2);
@@ -570,7 +556,6 @@ class AgitateDoubleTapTest {
     assertEquals(Constants.TrapDoor.kOpenPosition, setpoint(), 1e-9, "fully pressed: fully open");
     driver.setLeftTriggerAxis(0.05); step(3); // under the deadband counts as released
     assertEquals(Constants.TrapDoor.kClosedPosition, setpoint(), 1e-9, "released: closed");
-    assertFalse(agitating(), "slow presses aren't a double-tap");
   }
 
   @Test

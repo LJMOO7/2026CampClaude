@@ -267,7 +267,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Turn speed scales with top speed. Cancels a quick turn. Ignored while auto aim is turning.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Auto aim</td><td class="wrap">Faces your hub while any part of the robot is in your alliance zone. See <a href="#f-aim">Auto aim</a>.</td></tr>
       <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as you press it: half pressed is half open, fully pressed is fully open, and it follows the trigger. Closes on release, even a release while disabled.</td></tr>
-      <tr><td>Left trigger (double-tap)</td><td>Agitate</td><td class="wrap">Two presses within 0.25 s. Keeps going after release; press LT again to stop. See <a href="#f-door">Trap door</a>.</td></tr>
+      <tr><td>Left bumper</td><td>Agitate (toggle)</td><td class="wrap">Press to start; keeps going until you press it again. See <a href="#f-door">Trap door</a>.</td></tr>
       <tr><td>D-pad down</td><td>Quick turn 90°</td><td class="wrap">One press: counterclockwise (after a 0.3 s wait). Two quick presses: clockwise. Disabling cancels it. See <a href="#f-quick">Quick turn</a>.</td></tr>
       <tr><td>D-pad left / right</td><td>Top speed down / up</td><td class="wrap">Steps 1 ft/s. Hold to repeat (after 0.4 s, every 0.1 s).</td></tr>
       <tr><td>D-pad up</td><td>Operator on / off</td><td class="wrap">Turns the operator controller’s driving and trap door on or off.</td></tr>
@@ -284,7 +284,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><th>Input</th><th>Action</th><th>Details</th></tr>
       <tr><td>Left stick</td><td>Drive</td><td class="wrap">Same as the driver’s.</td></tr>
       <tr><td>Right stick</td><td>Turn</td><td class="wrap">Same as the driver’s.</td></tr>
-      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as pressed, like the driver’s. If both press, the one pressed further wins. No double-tap for the operator. Pressing it while agitating stops agitating.</td></tr>
+      <tr><td>Left trigger (hold)</td><td>Open trap door</td><td class="wrap">Opens as far as pressed, like the driver’s. If both press, the one pressed further wins. Pressing it while agitating stops agitating.</td></tr>
       <tr><td>Right trigger (hold)</td><td>Agitate</td><td class="wrap">Stops on release. The door closes unless a left trigger is held.</td></tr>
       <tr><td>Everything else</td><td>Not used</td><td class="wrap"></td></tr>
     </table>
@@ -395,7 +395,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <li>Open is about −60°; closed is 0°.</li>
     <li>The left trigger opens the door as far as it’s pressed: just past 10% (<code>kTriggerDeadband</code>) is barely open, fully pressed is fully open, and the door follows the trigger while held. Under 10% counts as released, so a resting trigger never opens it. A new position is sent only when it moves more than about 0.7° (<code>kTriggerSetpointStep</code>). The trigger does nothing while the robot is disabled. On the keyboard (F) it’s all or nothing.</li>
     <li>Agitate swings between open (−0.167 rotations, about −60°) and −0.04 rotations (about −14°), a 46° swing, spending 0.25 s at each end, to knock a stuck piece out.</li>
-    <li>Driver double-tap starts agitating and it keeps going until a left trigger is pressed again. The door then stays open while that trigger is held.</li>
+    <li>The driver’s left bumper toggles agitating: press once to start, again to stop.</li>
     <li>The operator agitates only while holding the right trigger.</li>
     <li>Turning the operator off counts as releasing the operator’s triggers.</li>
     <li>Letting go of the left trigger while the robot is disabled still closes the door, so it doesn’t swing open when the robot is enabled again.</li>
@@ -538,7 +538,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Robot turns by itself</td><td class="wrap">Quick turn is holding a heading after being bumped. Move the right stick to cancel.</td></tr>
     <tr><td>Auto aim won’t start</td><td class="wrap"><b>In Zone</b> off: drive closer to your wall. Turn was blocked: release and press the trigger again. Check the alliance set in the bridge or Driver Station.</td></tr>
     <tr><td>Auto aim points at the wrong place</td><td class="wrap">Position has drifted (there’s no vision). In the sim, press Start to reset the position.</td></tr>
-    <tr><td>Trap door keeps shaking</td><td class="wrap">A double-tap started agitating. Press the left trigger once to stop.</td></tr>
+    <tr><td>Trap door keeps shaking</td><td class="wrap">The left bumper started agitating. Press it again to stop.</td></tr>
     <tr><td>Operator can’t drive</td><td class="wrap"><b>Operator → Enabled</b> off: driver presses D-pad up. <b>Overridden</b> on: the driver is touching a stick.</td></tr>
     <tr><td>Normal turns light up Turn Blocked</td><td class="wrap">Real robot only. Raise <code>Blocked.RESPONSE_SECONDS</code> or <code>Blocked.SECONDS</code>.</td></tr>
     <tr><td>Elastic layout is wrong or missing tiles</td><td class="wrap">File → Download From Robot. Then snap windows to Layout 1 from the bridge menu.</td></tr>
@@ -590,7 +590,6 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td><code>Blocked.SPEED_CHANGE_GAP</code> / <code>SPEED_CHANGE_ACCEL</code></td><td>1 m/s / 3 m/s²</td><td class="wrap">Speeding up, braking or reversing (this far from the speed asked for, changing this fast) isn’t counted as blocked</td></tr>
     <tr><td><code>TrapDoor.kOpenPosition</code></td><td>−0.167 rot</td><td class="wrap">Open position</td></tr>
     <tr><td><code>TrapDoor.kAgitatePosition</code> / <code>kAgitateSeconds</code></td><td>−0.04 rotations / 0.25 s</td><td class="wrap">Agitate swing and timing</td></tr>
-    <tr><td><code>TrapDoor.kDoubleTapSeconds</code></td><td>0.25 s</td><td class="wrap">Left trigger double-tap window</td></tr>
     <tr><td><code>Field.ALLIANCE_ZONE_DEPTH</code></td><td>4.022 m</td><td class="wrap">Where the alliance zone ends</td></tr>
     <tr><td><code>Field.WIDTH</code></td><td>8.069 m</td><td class="wrap">Wall to wall; places red’s origin corner</td></tr>
     <tr><td><code>ROBOT_LENGTH_/WIDTH_WITH_BUMPERS</code></td><td>0.85 m</td><td class="wrap">Robot size for the zone check</td></tr>
@@ -608,7 +607,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td><code>Vision.java</code></td><td class="wrap">PhotonVision setup, not used yet.</td></tr>
     <tr><td><code>deploy/swerve/neo/</code></td><td class="wrap">YAGSL swerve config in use, with a Pigeon 2 gyro.</td></tr>
     <tr><td><code>deploy/elastic-layout.json</code></td><td class="wrap">The team Elastic layout.</td></tr>
-    <tr><td><code>src/test/</code></td><td class="wrap">Physics tests (<code>AimTuningTest</code>, <code>AgitateDoubleTapTest</code>) and <code>GainSearchTest</code>.</td></tr>
+    <tr><td><code>src/test/</code></td><td class="wrap">Physics tests (<code>AimTuningTest</code>, <code>DriverControlsTest</code>) and <code>GainSearchTest</code>.</td></tr>
     <tr><td><code>tools/sim-controller-bridge/</code></td><td class="wrap">The bridge app for macOS.</td></tr>
     <tr><td><code>tools/sim-controller-bridge-windows/</code></td><td class="wrap">The bridge app for Windows (built from a Mac with <code>build.sh</code>).</td></tr>
   </table>
@@ -655,8 +654,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   // the line's elbow (via) and end points (to), and what it does per role.
   var PAD = [
     { id: "lt", t: ["lt"], side: "left", y: 110, to: [[366, 116]], k: "Left trigger",
-      driver: { a: "Trap door", d: "Hold to open, as far as you press it (half pressed = half open). It closes when you let go, even if the robot was disabled meanwhile. Double-tap (two presses within 0.25 s) to agitate. Agitating keeps going after release; press LT again to stop." },
-      operator: { a: "Open trap door", d: "Hold to open, as far as you press it. No double-tap for the operator. Pressing it while agitating stops agitating." } },
+      driver: { a: "Trap door", d: "Hold to open, as far as you press it (half pressed = half open). It closes when you let go, even if the robot was disabled meanwhile. The left bumper toggles agitating." },
+      operator: { a: "Open trap door", d: "Hold to open, as far as you press it. Pressing it while agitating stops agitating." } },
     { id: "ls", t: ["ls"], side: "left", y: 200, to: [[395, 231]], k: "Left stick",
       driver: { a: "Drive", d: "Field-relative: push away from you and the robot drives away from you, whichever way it faces. Flips on red alliance." },
       operator: { a: "Drive", d: "Same as the driver’s, but only while the driver’s sticks are centered." } },
@@ -703,7 +702,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       driver: { a: "Turn", as: "Right stick", d: "Q turns left, E turns right. J and L do the same." },
       operator: { a: "Turn", as: "Right stick", d: "Q turns left, E turns right. J and L do the same. Only while the controller’s sticks are centered." } },
     { id: "f", t: ["f"], side: "top", x: 288, y: 46, to: [c("f")], k: "F",
-      driver: { a: "Trap door", as: "Left trigger", d: "Hold to open. Double-tap to agitate; press F again to stop." },
+      driver: { a: "Trap door", as: "Left trigger", d: "Hold to open. Left bumper (R) toggles agitate." },
       operator: { a: "Open trap door", as: "Left trigger", d: "Hold to open. Pressing it while agitating stops agitating." } },
     { id: "g", t: ["g"], side: "top", x: 430, y: 46, to: [c("g")], k: "G",
       driver: { a: "Auto aim", as: "Right trigger", d: "Hold to face your hub while the robot is in your alliance zone." },

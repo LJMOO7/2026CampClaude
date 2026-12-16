@@ -90,7 +90,6 @@ public final class Constants {
   public static final double MAX_SPEED = Units.feetToMeters(15);
   // D-pad down: a second press within this many seconds of the first is a double press
   // (turn clockwise). A single press waits this long before turning counterclockwise.
-  // Longer than the left trigger's double-tap: D-pad presses are slower.
   public static final double QUICK_TURN_DOUBLE_PRESS_SECONDS = 0.3;
   // D-pad down quick turn: turns until within QUICK_TURN_SETTLE_DEGREES of its target,
   // then holds still, and only corrects again if pushed more than QUICK_TURN_HOLD_DEGREES off.
@@ -127,15 +126,6 @@ public final class Constants {
   // TOP_SPEED_REPEAT_SECONDS until released.
   public static final double TOP_SPEED_REPEAT_DELAY = 0.4;
   public static final double TOP_SPEED_REPEAT_SECONDS = 0.1;
-  // Maximum speed of the robot in meters per second, used to limit acceleration.
-
-  // public static final class AutonConstants
-  // {
-  //
-  // public static final PIDConstants TRANSLATION_PID = new PIDConstants(0.7, 0,
-  // 0);
-  // public static final PIDConstants ANGLE_PID = new PIDConstants(0.4, 0, 0.01);
-  // }
 
   public static final class DrivebaseConstants {
 
@@ -219,13 +209,12 @@ public final class Constants {
    * field. See https://questnav.gg/docs/getting-started/quick-start.
    */
   public static final class QuestNav {
-    // CHANGE ME: where the headset sits on the robot, measured from the robot's center at
-    // floor level. X forward, Y left, Z up, in meters. The rotation is which way the
-    // headset faces (yaw 0 = facing the robot's front). These numbers are the quick start
-    // guide's example, not this robot's: measure the real mount before turning on
-    // USE_FOR_POSE.
+    // Where the headset sits on the robot, measured from the robot's center at floor level.
+    // X forward, Y left, Z up, in meters. The rotation is which way the headset faces (yaw 0 =
+    // facing the robot's front). It is 26.5 in off the floor and about over the Pigeon, which
+    // is taken as the robot's center, so X and Y are 0.
     public static final Transform3d ROBOT_TO_QUEST =
-        new Transform3d(0.3, 0.0, 0.5, new Rotation3d(0, 0, Units.degreesToRadians(0)));
+        new Transform3d(0.0, 0.0, Units.inchesToMeters(26.5), new Rotation3d(0, 0, Units.degreesToRadians(0)));
     // How much the pose estimate trusts the headset (smaller = trusted more): x and y in
     // meters, heading in radians. The wheel + Pigeon odometry is about 0.1 for each, so:
     // - while AprilTags are holding the headset to the field it is trusted more than the

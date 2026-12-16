@@ -4,6 +4,9 @@
 
 package frc.robot;
 
+import com.pathplanner.lib.auto.AutoBuilder;
+import com.pathplanner.lib.auto.NamedCommands;
+import com.pathplanner.lib.controllers.PPHolonomicDriveController;
 import java.util.Optional;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
@@ -26,6 +29,7 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
@@ -760,6 +764,20 @@ public class RobotContainer {
   private static final double AIM_ON_TARGET_DEGREES = 5.0;
 
   /**
+   * PathPlanner named command "Auto Aim", for an event marker on a path. While it runs, the path
+   * keeps driving where it was going but turns the robot to face the hub (instead of the path's
+   * own headings). A marker with a start and end position aims between them; a single-position
+   * marker aims until the path ends. Heading is PathPlanner's own controller, not the driver's
+   * tuned auto aim. Requires nothing: the path command is what drives.
+   */
+  private Command aimAtHubCommand() {
+    return Commands.startEnd(
+            () -> PPHolonomicDriveController.setRotationTargetOverride(() -> Optional.of(facingHub())),
+            () -> PPHolonomicDriveController.setRotationTargetOverride(Optional::empty))
+        .withName("Auto Aim");
+  }
+
+  /**
    * Turn rate (rad/s) that points the robot's front at the hub, aiming from where the
    * robot will be in Aim.LOOKAHEAD_SECONDS.
    *
@@ -1203,7 +1221,13 @@ public class RobotContainer {
     return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
   }
 
+  private SendableChooser<Command> autoChooser;
+
   public RobotContainer() {
+    // Named commands first: the chooser loads every auto, and an auto needs them registered.
+    NamedCommands.registerCommand("Auto Aim", aimAtHubCommand());
+    autoChooser = AutoBuilder.buildAutoChooser("Rebuilt 1 Sweep");
+    SmartDashboard.putData("Auto Chooser", autoChooser);
     configureBindings();
     // Every pose or gyro reset also tells the headset where the robot is, so its readings
     // don't pull the pose back to where it was before the reset.
@@ -1249,7 +1273,6 @@ public class RobotContainer {
     if (Robot.isSimulation()) {
       Pose2d target = new Pose2d(new Translation2d(1, 4),
           Rotation2d.fromDegrees(90));
-      // drivebase.getSwerveDrive().field.getObject("targetPose").setPose(target);
       driveDirectAngleKeyboard.driveToPose(() -> target,
           new ProfiledPIDController(5,
               0,
@@ -1263,9 +1286,6 @@ public class RobotContainer {
       // Start (+ on a Switch controller): put the robot in the middle of your alliance zone,
       // on the hub's line, facing the hub.
       driverXbox.start().onTrue(resettingHeading(() -> drivebase.resetOdometry(zoneCenterPose())));
-      // Was: driverXbox.button(1).whileTrue(drivebase.sysIdDriveMotorCommand());
-      // Removed: button 1 is A, and holding A now resets the pose to your alliance's origin
-      // corner (originCornerPose); the SysId test would drive the robot off while it's held.
       // X: pretend a camera saw the robot at (3, 3) facing 65 degrees. Sim only,
       // since on the real robot it would throw off the robot's position.
       // Hold X for FAKE_VISION_CLEAR_HOLD_SECONDS: remove all fake readings, including
@@ -1276,15 +1296,6 @@ public class RobotContainer {
       // Warning on the dashboard while fake readings are moving the robot's position.
       CommandScheduler.getInstance().getDefaultButtonLoop()
           .bind(() -> fakeVisionAlert.set(drivebase.hasFakeVision()));
-      // Disabled: B (button 2) is the defense lock toggle.
-      // driverXbox.button(2).whileTrue(Commands.runEnd(() -> driveDirectAngleKeyboard.driveToPoseEnabled(true),
-      //     () -> driveDirectAngleKeyboard.driveToPoseEnabled(false)));
-
-      // driverXbox.b().whileTrue(
-      // drivebase.driveToPose(
-      // new Pose2d(new Translation2d(4, 4), Rotation2d.fromDegrees(0)))
-      // );
-
     }
     // When the driver station first says the alliance, and when it changes: in the sim
     // (the bridge app's Alliance Station) move to that origin corner; on the real robot,
@@ -1435,9 +1446,9 @@ public class RobotContainer {
     // Operator bindings: joystick drive (through activeDriveController) and
     // trapdoor (left trigger, bound above together with the driver's).
 
-    // When autonomous starts, zero the gyro for the alliance (like tapping A), and forget
-    // any quick turn so it can't turn the robot back afterward.
-    RobotModeTriggers.autonomous().onTrue(resettingHeading(drivebase::zeroGyroWithAlliance));
+    // When autonomous starts, forget any quick turn so it can't turn the robot back afterward.
+    // The gyro is not zeroed here: the auto sets the starting pose (heading included) itself.
+    RobotModeTriggers.autonomous().onTrue(Commands.runOnce(this::headingWasReset));
     // On disable, ask the drive for zero speed. The real robot's motors cut out by
     // themselves, but the sim keeps running them at the last request, so a stick held while
     // disabling kept the sim robot driving.
@@ -1446,7 +1457,7 @@ public class RobotContainer {
   }
 
   public Command getAutonomousCommand() {
-    return drivebase.getAutonomousCommand("New Auto");
+    return autoChooser.getSelected();
   }
 
   public void setMotorBrake(boolean brake) {

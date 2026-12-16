@@ -17,6 +17,7 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
@@ -64,6 +65,8 @@ public class QuestNavSubsystem extends SubsystemBase {
   private boolean initialized = false;
   private double lastConnectedTime = 0;
 
+  private final Field2d questField = new Field2d();
+
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
 
@@ -80,6 +83,7 @@ public class QuestNavSubsystem extends SubsystemBase {
   public QuestNavSubsystem(VisionMeasurementConsumer measurements) {
     this.measurements = measurements;
     SmartDashboard.putBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
+    SmartDashboard.putData("QuestNav Field", questField);
     publishCamera("QuestNav", Constants.QuestNav.CAMERA_STREAM_URL);
     questNav.onLowBattery(Constants.QuestNav.LOW_BATTERY_PERCENT,
         level -> {
@@ -230,6 +234,10 @@ public class QuestNavSubsystem extends SubsystemBase {
     }
     if (lastRobotPose != null) {
       posePublisher.set(lastRobotPose);
+      questField.setRobotPose(lastRobotPose);
+      SmartDashboard.putNumber("QuestNav/Pose X (m)", lastRobotPose.getX());
+      SmartDashboard.putNumber("QuestNav/Pose Y (m)", lastRobotPose.getY());
+      SmartDashboard.putNumber("QuestNav/Pose Heading (deg)", lastRobotPose.getRotation().getDegrees());
     }
 
     if (RobotBase.isReal()) {

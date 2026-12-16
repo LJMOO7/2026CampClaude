@@ -563,6 +563,19 @@
               "topic": "/CameraPublisher/QuestNav",
               "period": 0.06
             }
+          },
+          {
+            "title": "Auto Chooser",
+            "x": 1408.0,
+            "y": 640.0,
+            "width": 384.0,
+            "height": 128.0,
+            "type": "ComboBox Chooser",
+            "properties": {
+              "topic": "/SmartDashboard/Auto Chooser",
+              "period": 0.06,
+              "sort_options": false
+            }
           }
         ]
       }

@@ -110,11 +110,7 @@ public class OpenTrapDoor extends SubsystemBase {
 
   public void reachSetpoint(double setPoint) {
     m_setpoint = setPoint;
-    // setPoint += armUpPositionLimit;
-    // System.out.print("Setting arm position: ");
-    // System.out.println(setPoint);
     m_controller.setSetpoint(setPoint, ControlType.kPosition);
-    // m_controller2.setReference(setPoint, ControlType.kPosition);
   }
 
   /**
