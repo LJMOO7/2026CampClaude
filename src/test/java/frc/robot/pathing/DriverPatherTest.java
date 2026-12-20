@@ -59,11 +59,8 @@ class DriverPatherTest {
     for (int i = 0; i < ticks; i++) {
       // Freeze simulated time until the route submitted by the previous tick is ready.
       // A fixed sleep lets fast computers advance the robot past the hand-off while a
-      // slow planner is still working. Wait for completion, not a wall-clock budget.
-      while (RouteDrive.PLANNING.get() > 0) {
-        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
-        assertFalse(Thread.currentThread().isInterrupted(), "interrupted waiting for route planner");
-      }
+      // slow planner is still working. A watchdog fails if the worker gets stuck.
+      RoutePlannerWait.awaitCompletion();
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
