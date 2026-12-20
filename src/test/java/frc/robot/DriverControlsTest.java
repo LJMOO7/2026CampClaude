@@ -11,6 +11,7 @@ import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.simulation.AutoScenarios;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -712,11 +713,11 @@ class DriverControlsTest {
   }
 
   /** The private drivebase, read by reflection so the robot code needn't change for tests. */
-  static frc.robot.subsystems.swervedrive.SwerveSubsystem drivebase() {
+  static frc.robot.subsystems.drive.SwerveSubsystem drivebase() {
     try {
       var f = RobotContainer.class.getDeclaredField("drivebase");
       f.setAccessible(true);
-      return (frc.robot.subsystems.swervedrive.SwerveSubsystem) f.get(container);
+      return (frc.robot.subsystems.drive.SwerveSubsystem) f.get(container);
     } catch (ReflectiveOperationException e) {
       throw new RuntimeException(e);
     }

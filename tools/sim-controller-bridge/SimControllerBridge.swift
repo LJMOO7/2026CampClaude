@@ -87,7 +87,7 @@ struct Settings: Codable {
   // once the keyboard has been idle for 2 seconds (see promoteController()).
   var controllerPriority = true
   var nintendoButtonsByPosition = true
-  var keyboardApps = ["java", "AdvantageScope"]
+  var keyboardApps = ["java", "AdvantageScope", "Elastic"]
   var keyboardAxes: [AxisKeys] = [
     AxisKeys(axis: 0, negative: ["a"], positive: ["d"]),       // left stick X
     AxisKeys(axis: 1, negative: ["w"], positive: ["s"]),       // left stick Y (down is +)
@@ -535,7 +535,12 @@ func slotStatus(_ slot: Int) -> String {
     return text + inputName(saved) + (allInputIDs().contains(saved) ? " (off)" : " (not connected)")
   }
   if live == keyboardInputID {
-    return text + "keyboard" + (typingElsewhere ? " (paused: \(typingElsewhereReason))" : "")
+    let reason: String
+    if !keyboardReadAllowed { reason = "Input Monitoring not allowed" }
+    else if !keyboardAppIsFrontmostIgnoringOverlays() { reason = "focus \(frontmostAppName())" }
+    else if typingElsewhere { reason = typingElsewhereReason }
+    else { reason = "" }
+    return text + "keyboard" + (reason.isEmpty ? "" : " (paused: \(reason))")
   }
   let battery = batteryText(id: live)
   return text + live + (battery.isEmpty ? "" : "  " + battery)

@@ -9,6 +9,7 @@ import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
+import frc.robot.field.FieldGame;
 import swervelib.math.Matter;
 
 public final class Constants {
@@ -374,15 +375,11 @@ public final class Constants {
     // at every frame, see above), not fused.
     public static final double STD_DEV_XY_TAG = 0.02;
     public static final double STD_DEV_HEADING_TAG = 1e6;
-    // The headset sees a tag and its pose is this far from the robot's (meters, degrees): the
-    // robot and headset are reset to the headset's pose. Closer than that, it is fused with
-    // tight trust. (A moving robot is a few cm and degrees off just from the reading's age.)
-    public static final double TAG_SNAP_METERS = 0.3;
-    public static final double TAG_SNAP_DEGREES = 15;
-    // Cross-check against the Pigeon: the headset's heading this far off (degrees) for this long
-    // (seconds) is ignored and flagged on the dashboard; after DISAGREE_REANCHOR_SECONDS the
-    // headset is reset to the robot's pose (the Pigeon is trusted more).
-    public static final double HEADING_DISAGREE_DEGREES = 20;
+    // Heading noise used only for the innovation check, in radians. The larger
+    // tracking value allows for more drift when no field tag constrains heading.
+    public static final double TAG_HEADING_CHECK_STD_DEV = Math.toRadians(2);
+    public static final double TRACKING_HEADING_CHECK_STD_DEV = Math.toRadians(5);
+    // How long an inconsistent heading can persist before flagging it and reanchoring.
     public static final double DISAGREE_SECONDS = 0.25;
     public static final double DISAGREE_REANCHOR_SECONDS = 2.0;
     // A jump this big (meters) between two consecutive headset poses is the headset snapping to

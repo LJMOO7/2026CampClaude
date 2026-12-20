@@ -1,8 +1,8 @@
 package frc.robot.subsystems.questnav;
 
-import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import frc.robot.Constants;
+import frc.robot.subsystems.vision.VisionInnovation;
 
 /**
  * Decides what to do with each headset reading, so the headset works as odometry that is not at
@@ -87,10 +87,9 @@ final class QuestPoseGate {
     if (seeingTag) {
       // Tags hold the headset to the field: believe it over the Pigeon, heading included.
       disagreeSince = Double.NaN;
-      boolean far = robotPose.getTranslation().getDistance(drivePose.getTranslation())
-          > Constants.QuestNav.TAG_SNAP_METERS
-          || Math.abs(MathUtil.angleModulus(robotPose.getRotation().minus(drivePose.getRotation()).getRadians()))
-              > Math.toRadians(Constants.QuestNav.TAG_SNAP_DEGREES);
+      double xyStdDev = Constants.QuestNav.STD_DEV_XY_TAG;
+      boolean far = VisionInnovation.score(drivePose, robotPose, xyStdDev, xyStdDev,
+          Constants.QuestNav.TAG_HEADING_CHECK_STD_DEV) > VisionInnovation.LIMIT_3D;
       if (far) {
         tagAccepted = true;
         return new Decision(Kind.TAG_RESET, false);
@@ -98,9 +97,9 @@ final class QuestPoseGate {
       return new Decision(Kind.FUSE_TAG, false);
     }
 
-    double headingError = Math.abs(MathUtil.angleModulus(
-        robotPose.getRotation().minus(drivePose.getRotation()).getRadians()));
-    if (headingError <= Math.toRadians(Constants.QuestNav.HEADING_DISAGREE_DEGREES)) {
+    double headingScore = VisionInnovation.headingScore(drivePose, robotPose,
+        Constants.QuestNav.TRACKING_HEADING_CHECK_STD_DEV);
+    if (headingScore <= VisionInnovation.LIMIT_1D) {
       disagreeSince = Double.NaN;
       return new Decision(Kind.FUSE, false);
     }

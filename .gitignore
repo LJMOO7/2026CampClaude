@@ -41,6 +41,8 @@
 
 # Log file
 *.log
+__pycache__/
+*.py[cod]
 
 # BlueJ files
 *.ctxt
@@ -170,6 +172,7 @@ out/
 
 # Simulation GUI and other tools window save file
 networktables.json
+networktables.json.bck
 simgui.json
 *-window.json
 

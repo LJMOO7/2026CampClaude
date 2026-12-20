@@ -1,0 +1,20 @@
+# Team 1208 robot code
+
+This is the WPILib Java project for Team 1208’s demo robot and simulator.
+
+## Where to work
+
+| Area | Contents |
+| --- | --- |
+| [`frc.robot`](src/main/java/frc/robot) | Robot startup, mode transitions, controller bindings, and shared constants |
+| [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
+| [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field picker |
+| [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
+| [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
+| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs, Elastic layouts, and the field picker site served by the robot |
+| [`src/test`](src/test) | Java tests by feature, whole robot integration tests, and browser keyboard tests |
+| [`tools`](tools) | macOS and Windows controller bridges, route training, and scenario reports |
+
+Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite and `node --test src/test/js/pather-keyboard.test.mjs` for the browser keyboard tests.
+
+See the [team documentation](docs/1208-Demo-Bot-Documentation.html) for controller mappings, simulator setup, and the Elastic dashboard.

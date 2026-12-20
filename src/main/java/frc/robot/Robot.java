@@ -6,9 +6,9 @@ package frc.robot;
 
 import edu.wpi.first.hal.can.CANStatus;
 import edu.wpi.first.math.filter.Debouncer;
-import edu.wpi.first.wpilibj.Alert.AlertType;
-import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.net.WebServer;
+import edu.wpi.first.wpilibj.Alert;
+import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotController;
@@ -17,17 +17,20 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.simulation.PageKeyboard;
 
-public class Robot extends TimedRobot
-{
-
-  private static Robot   instance;
-  private        Command m_autonomousCommand;
+public class Robot extends TimedRobot {
+  private static Robot instance;
+  private Command m_autonomousCommand;
 
   private RobotContainer m_robotContainer;
   private final PageKeyboard pageKeyboard = isSimulation() ? new PageKeyboard() : null;
 
   private Timer disabledTimer;
+  private static final long LOOP_BUDGET_NS = 20_000_000;
+  private long peakLoopNs;
+  private long loopOverruns;
+  private long nextTimingPublishNs;
 
   // Alerts (Elastic "Alerts" tile, /SmartDashboard/Alerts).
   private final Alert lowBatteryAlert =
@@ -43,46 +46,55 @@ public class Robot extends TimedRobot
   private double lastCanProblemTime = Double.NEGATIVE_INFINITY;
   private int lastCanErrorCount = -1;
 
-  public Robot()
-  {
+  public Robot() {
     instance = this;
     // Serve the deploy folder so Elastic can load the team's dashboard layout
     // (src/main/deploy/elastic-layout.json): in Elastic, File > Download From Robot.
     WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
   }
 
-  public static Robot getInstance()
-  {
+  public static Robot getInstance() {
     return instance;
   }
 
   @Override
-  public void robotInit()
-  {
+  public void robotInit() {
     m_robotContainer = new RobotContainer();
 
     // Create a timer to disable motor brake a few seconds after disable.  This will let the robot stop
-    // immediately when disabled, but then also let it be pushed more 
+    // immediately when disabled, but then also let it be pushed more.
     disabledTimer = new Timer();
 
-    if (isSimulation())
-    {
+    if (isSimulation()) {
       DriverStation.silenceJoystickConnectionWarning(true);
     }
   }
 
   /** In the sim, applies the keys pressed on the path picker page right before the Driver Station is read. */
   @Override
-  protected void loopFunc()
-  {
-    if (pageKeyboard != null) pageKeyboard.apply();
+  protected void loopFunc() {
+    long start = System.nanoTime();
+    if (pageKeyboard != null) {
+      pageKeyboard.apply();
+    }
     super.loopFunc();
-    if (pageKeyboard != null) pageKeyboard.publishPad();
+    if (pageKeyboard != null) {
+      pageKeyboard.publishPad();
+    }
+    long end = System.nanoTime();
+    long elapsed = end - start;
+    peakLoopNs = Math.max(peakLoopNs, elapsed);
+    if (elapsed >= LOOP_BUDGET_NS) loopOverruns++;
+    if (end >= nextTimingPublishNs) {
+      SmartDashboard.putNumber("Loop/Work (ms)", elapsed / 1e6);
+      SmartDashboard.putNumber("Loop/Peak Work (ms)", peakLoopNs / 1e6);
+      SmartDashboard.putNumber("Loop/20ms Overruns", loopOverruns);
+      nextTimingPublishNs = end + 250_000_000;
+    }
   }
 
   @Override
-  public void robotPeriodic()
-  {
+  public void robotPeriodic() {
     CommandScheduler.getInstance().run();
     // Robot status: true (green) when enabled, false (red) when disabled.
     SmartDashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
@@ -92,19 +104,16 @@ public class Robot extends TimedRobot
   }
 
   /** Battery, brownout and CAN bus alerts, every loop. */
-  private void updateAlerts()
-  {
+  private void updateAlerts() {
     double now = Timer.getFPGATimestamp();
     lowBatteryAlert.set(lowBatteryDebounce.calculate(RobotController.getBatteryVoltage() < 11.5));
-    if (RobotController.isBrownedOut())
-    {
+    if (RobotController.isBrownedOut()) {
       lastBrownoutTime = now;
     }
     brownoutAlert.set(now - lastBrownoutTime < 5);
     CANStatus can = RobotController.getCANStatus();
     int canErrors = can.busOffCount + can.transmitErrorCount + can.receiveErrorCount + can.txFullCount;
-    if ((lastCanErrorCount >= 0 && canErrors > lastCanErrorCount) || can.percentBusUtilization > 0.9)
-    {
+    if ((lastCanErrorCount >= 0 && canErrors > lastCanErrorCount) || can.percentBusUtilization > 0.9) {
       lastCanProblemTime = now;
     }
     lastCanErrorCount = canErrors;
@@ -112,8 +121,7 @@ public class Robot extends TimedRobot
   }
 
   @Override
-  public void disabledInit()
-  {
+  public void disabledInit() {
     m_robotContainer.setMotorBrake(true);
     m_robotContainer.stopPathAutoAim();
     disabledTimer.reset();
@@ -121,10 +129,8 @@ public class Robot extends TimedRobot
   }
 
   @Override
-  public void disabledPeriodic()
-  {
-    if (disabledTimer.hasElapsed(Constants.DrivebaseConstants.WHEEL_LOCK_TIME))
-    {
+  public void disabledPeriodic() {
+    if (disabledTimer.hasElapsed(Constants.DrivebaseConstants.WHEEL_LOCK_TIME)) {
       m_robotContainer.setMotorBrake(false);
       disabledTimer.stop();
       disabledTimer.reset();
@@ -132,62 +138,31 @@ public class Robot extends TimedRobot
   }
 
   @Override
-  public void autonomousInit()
-  {
+  public void autonomousInit() {
     m_robotContainer.setMotorBrake(true);
     m_autonomousCommand = m_robotContainer.getAutonomousCommand();
 
-    if (m_autonomousCommand != null)
-    {
+    if (m_autonomousCommand != null) {
       CommandScheduler.getInstance().schedule(m_autonomousCommand);
     }
   }
 
   @Override
-  public void autonomousPeriodic()
-  {
-  }
-
-  @Override
-  public void teleopInit()
-  {
+  public void teleopInit() {
     // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
     m_robotContainer.setMotorBrake(true);
     m_robotContainer.stopPathAutoAim();
-    if (m_autonomousCommand != null)
-    {
+    if (m_autonomousCommand != null) {
       m_autonomousCommand.cancel();
-    } else
-    {
+    } else {
       CommandScheduler.getInstance().cancelAll();
     }
   }
 
   @Override
-  public void teleopPeriodic()
-  {
-  }
-
-  @Override
-  public void testInit()
-  {
+  public void testInit() {
     // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
     m_robotContainer.setMotorBrake(true);
     CommandScheduler.getInstance().cancelAll();
-  }
-
-  @Override
-  public void testPeriodic()
-  {
-  }
-
-  @Override
-  public void simulationInit()
-  {
-  }
-
-  @Override
-  public void simulationPeriodic()
-  {
   }
 }

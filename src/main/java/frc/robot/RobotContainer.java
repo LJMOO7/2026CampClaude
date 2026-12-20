@@ -4,23 +4,15 @@
 
 package frc.robot;
 
+import static edu.wpi.first.units.Units.RadiansPerSecond;
+
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.auto.NamedCommands;
 import com.pathplanner.lib.commands.PathPlannerAuto;
 import com.pathplanner.lib.util.FlippingUtil;
-import com.pathplanner.lib.controllers.PPHolonomicDriveController;
-import java.util.Set;
-import java.util.Optional;
-import edu.wpi.first.wpilibj.Alert.AlertType;
-import edu.wpi.first.wpilibj.Alert;
-import frc.robot.subsystems.leds.LEDState;
-import frc.robot.subsystems.leds.LEDSubsystem;
-import frc.robot.subsystems.questnav.QuestMountCalibrationCommand;
-import frc.robot.subsystems.questnav.QuestNavSubsystem;
-import edu.wpi.first.math.filter.Debouncer;
-import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.controller.ProfiledPIDController;
+import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -28,12 +20,14 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.trajectory.TrapezoidProfile.Constraints;
 import edu.wpi.first.math.util.Units;
-import static edu.wpi.first.units.Units.RadiansPerSecond;
+import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.event.EventLoop;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.event.EventLoop;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -43,10 +37,22 @@ import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.Constants.OperatorConstants;
-import frc.robot.subsystems.OpenTrapDoor;
-import frc.robot.subsystems.swervedrive.SwerveSubsystem;
-
+import frc.robot.pathing.AutoStart;
+import frc.robot.pathing.AvoidObstacles;
+import frc.robot.pathing.DriverPather;
+import frc.robot.pathing.RouteDrive;
+import frc.robot.simulation.AutoScenarios;
+import frc.robot.subsystems.drive.GainSearch;
+import frc.robot.subsystems.drive.HeadingHold;
+import frc.robot.subsystems.drive.SwerveSubsystem;
+import frc.robot.subsystems.leds.LEDState;
+import frc.robot.subsystems.leds.LEDSubsystem;
+import frc.robot.subsystems.questnav.QuestMountCalibrationCommand;
+import frc.robot.subsystems.questnav.QuestNavSubsystem;
+import frc.robot.subsystems.trapdoor.OpenTrapDoor;
 import java.io.File;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import swervelib.SwerveInputStream;
 
@@ -57,7 +63,7 @@ public class RobotContainer {
   private final SwerveSubsystem drivebase = new SwerveSubsystem(new File(Filesystem.getDeployDirectory(),
       "swerve/neo"));
 
-  private final frc.robot.subsystems.OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
+  private final OpenTrapDoor OpenTrapDoor = new OpenTrapDoor();
   // Addressable LED strip on a roboRIO PWM port (Constants.LEDs). Package-private
   // for tests.
   final LEDSubsystem leds = new LEDSubsystem();
@@ -1023,7 +1029,7 @@ public class RobotContainer {
    */
   private Command aimAtHubCommand() {
     return Commands.runOnce(
-        () -> PPHolonomicDriveController.setRotationTargetOverride(
+        () -> drivebase.setPathHeadingTarget(
             () -> updateInZone() ? Optional.of(facingHub()) : Optional.empty()))
         .withName("Auto Aim");
   }
@@ -1041,7 +1047,7 @@ public class RobotContainer {
    * disabled.
    */
   public void stopPathAutoAim() {
-    PPHolonomicDriveController.setRotationTargetOverride(Optional::empty);
+    drivebase.setPathHeadingTarget(Optional::empty);
   }
 
   /**
@@ -1550,7 +1556,6 @@ public class RobotContainer {
   }
 
   private static final String NO_AUTO = "None";
-  private static final String DEFAULT_AUTO = "Rebuilt 1 Sweep";
   private static final String TEST_START_KEY = "Auto/Test Start Anywhere";
   private static final String LAST_AUTO_KEY = "Auto/Last Selected";
   private static final String KEEP_RUNNING_KEY = "Auto/Keep Running Scenarios";
@@ -1573,6 +1578,17 @@ public class RobotContainer {
     autoChooser.addOption(NO_AUTO, NO_AUTO);
     for (String name : AutoBuilder.getAllAutoNames()) {
       autoChooser.addOption(name, name);
+      if (RobotBase.isReal() && drivebase.pathConfig() != null) {
+        // Load the paths and their ideal trajectories before the periodic loop starts.
+        // A fresh auto command is still built with the current alliance when enabled.
+        try {
+          for (var path : PathPlannerAuto.getPathGroupFromAutoFile(name)) {
+            path.getIdealTrajectory(drivebase.pathConfig());
+          }
+        } catch (Exception e) {
+          DriverStation.reportWarning("Couldn't preload auto " + name + ": " + e, false);
+        }
+      }
     }
     // Starts on "None": no auto, remembered or built in, runs or moves the robot at
     // startup. Pick one on the dashboard.

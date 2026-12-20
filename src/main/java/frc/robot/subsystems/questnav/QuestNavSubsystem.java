@@ -450,6 +450,7 @@ public class QuestNavSubsystem extends SubsystemBase {
   static boolean isOnField(Pose2d pose) {
     double m = Constants.QuestNav.FIELD_MARGIN;
     return pose.getX() >= -m && pose.getX() <= Constants.Field.LENGTH + m
-        && pose.getY() >= -m && pose.getY() <= Constants.Field.WIDTH + m;
+        && pose.getY() >= -m && pose.getY() <= Constants.Field.WIDTH + m
+        && Double.isFinite(pose.getRotation().getRadians());
   }
 }
