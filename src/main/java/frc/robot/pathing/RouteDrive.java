@@ -13,7 +13,6 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
 import frc.robot.simulation.AutoScenarios;
-import frc.robot.simulation.Traffic;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.io.IOException;
 import java.util.Set;
@@ -348,13 +347,13 @@ public final class RouteDrive {
   /** The obstacle planner supplies a guide only. Every driver path must pass the Bézier fit. */
   private PathPlannerPath routeOnce(AutoRoute grid, Pose2d from, java.util.List<Translation2d> route,
       PathConstraints constraints, double endSpeed) {
-    AutoStart.END_SPEED.set(endSpeed);
+    RouteSpline.END_SPEED.set(endSpeed);
     var moving = drive.getFieldVelocity();
     var motion = new edu.wpi.first.math.geometry.Translation2d(moving.vxMetersPerSecond, moving.vyMetersPerSecond);
     // Only a robot really under way is kept going forwards; one slowing into a point can simply turn
     // (forcing its old heading made a half circle inside the target).
-    if (motion.getNorm() > AutoStart.KEEP_GOING_MPS) {
-      AutoStart.MOTION.set(motion);
+    if (motion.getNorm() > RouteSpline.KEEP_GOING_MPS) {
+      RouteSpline.MOTION.set(motion);
     }
     try {
       var path = AutoStart.routeThrough(grid, from, route, constraints);
@@ -365,8 +364,8 @@ public final class RouteDrive {
       }
       return fitRoute(grid, from, route, path, constraints);
     } finally {
-      AutoStart.END_SPEED.set(0.0);
-      AutoStart.MOTION.remove();
+      RouteSpline.END_SPEED.set(0.0);
+      RouteSpline.MOTION.remove();
     }
   }
 
@@ -423,20 +422,9 @@ public final class RouteDrive {
         && v.vxMetersPerSecond * travel.getCos() + v.vyMetersPerSecond * travel.getSin() > -0.3;
   }
 
-  /**
-   * The timed path leaves the robot a few centimetres past or short of a driver's point. Nudge it
-   * onto the point with a slow proportional move, holding heading, instead of stopping where it is.
-   */
   private Command settle() {
-    return Commands.run(() -> {
-      Pose2d pose = drive.getPose();
-      Translation2d error = aim().minus(pose.getTranslation());
-      double speed = Math.min(0.5, 2.5 * error.getNorm());
-      Translation2d v = error.getNorm() < 1e-6 ? new Translation2d() : error.times(speed / error.getNorm());
-      double turn = 3.0 * goal.getRotation().minus(pose.getRotation()).getRadians();
-      var wanted = Traffic.giveWayField(new ChassisSpeeds(v.getX(), v.getY(), turn), pose);
-      drive.getSwerveDrive().driveFieldOriented(AvoidObstacles.adjust(pose, wanted, drive.getFieldVelocity()));
-    }, drive).until(() -> arrived() || replan).withTimeout(1.5); // a point added meanwhile: go on at once
+    return drive.control().settleAt(() -> new Pose2d(aim(), goal.getRotation()))
+        .until(() -> arrived() || replan).withTimeout(1.5);
   }
 
   private boolean stalled() {
@@ -550,7 +538,7 @@ public final class RouteDrive {
 
   /** The follower finishes on a timer. Retry from the actual pose if it falls behind. */
   Command command() {
-    return Commands.repeatingSequence(Commands.defer(this::attempt, Set.of(drive)))
+    Command route = Commands.repeatingSequence(Commands.defer(this::attempt, Set.of(drive)))
         .beforeStarting(elapsed::restart)
         .until(() -> {
           if (failed) return true;
@@ -598,6 +586,7 @@ public final class RouteDrive {
             if (!failed) status.accept(interrupted ? "Cancelled" : "Arrived");
           }
         });
+    return travel == null ? drive.control().patherTrip(route) : drive.control().driveToPoint(route);
   }
 
   public Command thenRun(Command auto) {

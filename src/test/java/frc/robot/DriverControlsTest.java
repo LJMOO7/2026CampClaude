@@ -12,6 +12,7 @@ import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.AutoScenarios;
+import frc.robot.subsystems.drive.TurnSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 class DriverControlsTest {
   static XboxControllerSim driver;
   static RobotContainer container;
+  private static TurnSettings turnSettings;
 
   @BeforeAll
   static void setUp() {
@@ -39,9 +41,10 @@ class DriverControlsTest {
     // Select the auto whose start the tests below assert against.
     SmartDashboard.putString("Auto/Last Selected", "Rebuilt 1 Sweep");
     container = new RobotContainer();
+    turnSettings = container.drivebase().control().settings();
     driver = new XboxControllerSim(0);
     driver.setPOV(-1); // D-pad released (sim defaults to 0 = up, which toggles the operator off)
-    defaultAimMaxTurnRate = container.coordinator.aimMaxTurnRate;
+    defaultAimMaxTurnRate = turnSettings.aimMaxTurnRate;
   }
 
   // Auto aim's max turn as the robot code starts with it (the robot's full turn speed).
@@ -60,9 +63,9 @@ class DriverControlsTest {
       pressEverything(pad, false);
       pad.setPOV(-1);
     }
-    container.coordinator.aimKp = Constants.Aim.KP;
-    container.coordinator.aimKd = Constants.Aim.KD;
-    container.coordinator.aimMaxTurnRate = defaultAimMaxTurnRate;
+    turnSettings.aimKp = Constants.Aim.KP;
+    turnSettings.aimKd = Constants.Aim.KD;
+    turnSettings.aimMaxTurnRate = defaultAimMaxTurnRate;
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, false);
     DriverStationSim.setFmsAttached(false);
@@ -460,20 +463,20 @@ class DriverControlsTest {
     // In the blue alliance zone, facing +x; the blue hub is up and to the left -> turn left (+omega).
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     driver.setRightTriggerAxis(1); step(2);
-    double omegaIn = container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond;
+    double omegaIn = container.drivebase().control().requestedTurnRate();
     System.out.println("in zone, trigger held: omega=" + omegaIn
         + " aiming=" + SmartDashboard.getBoolean("Aim/Aiming", false));
     assertTrue(omegaIn > 0.01, "should turn toward the hub");
     // Outside the zone (past the hub): no aiming.
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(8, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     step(2);
-    double omegaOut = container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond;
+    double omegaOut = container.drivebase().control().requestedTurnRate();
     System.out.println("out of zone, trigger held: omega=" + omegaOut);
     assertEquals(0, omegaOut, 1e-9, "no aiming outside the alliance zone");
     // In zone, trigger released: no aiming.
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     driver.setRightTriggerAxis(0); step(2);
-    assertEquals(0, container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond, 1e-9, "no aiming without the trigger");
+    assertEquals(0, container.drivebase().control().requestedTurnRate(), 1e-9, "no aiming without the trigger");
 
     // Straddling the zone line: keeps aiming until the whole robot is past it.
     double line = Constants.Field.ALLIANCE_ZONE_DEPTH;
@@ -747,24 +750,24 @@ class DriverControlsTest {
     SmartDashboard.putNumber("Tuning/Aim KP", 4); SmartDashboard.putNumber("Tuning/Aim KD", 0.3);
     SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 120);
     step(2);
-    assertEquals(4, container.coordinator.aimKp, 1e-9, "KP used");
-    assertEquals(0.3, container.coordinator.aimKd, 1e-9, "KD used");
-    assertEquals(120, Math.toDegrees(container.coordinator.aimMaxTurnRate), 1e-6, "max aim turn used");
+    assertEquals(4, turnSettings.aimKp, 1e-9, "KP used");
+    assertEquals(0.3, turnSettings.aimKd, 1e-9, "KD used");
+    assertEquals(120, Math.toDegrees(turnSettings.aimMaxTurnRate), 1e-6, "max aim turn used");
 
     // Auto aim turns no faster than the max, however far off it is.
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     step(1); // let the alliance change go through before setting the pose (followAllianceChange)
     drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 0.8, edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-90)));
     driver.setRightTriggerAxis(1); step(2);
-    assertEquals(120, Math.abs(Math.toDegrees(container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond)), 1e-6, "aim turn capped");
+    assertEquals(120, Math.abs(Math.toDegrees(container.drivebase().control().requestedTurnRate())), 1e-6, "aim turn capped");
     driver.setRightTriggerAxis(0); step(2);
 
     // Nonsense values are refused and the box shows the value in use again.
     SmartDashboard.putNumber("Tuning/Aim KP", -3); SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 0);
     step(2);
-    assertEquals(4, container.coordinator.aimKp, 1e-9, "negative KP refused");
+    assertEquals(4, turnSettings.aimKp, 1e-9, "negative KP refused");
     assertEquals(4, SmartDashboard.getNumber("Tuning/Aim KP", -1), 1e-9, "box shows KP in use");
-    assertEquals(120, Math.toDegrees(container.coordinator.aimMaxTurnRate), 1e-6, "zero max turn refused");
+    assertEquals(120, Math.toDegrees(turnSettings.aimMaxTurnRate), 1e-6, "zero max turn refused");
     } finally {
       // Back to the defaults for the other tests.
       driver.setRightTriggerAxis(0);
@@ -835,7 +838,7 @@ class DriverControlsTest {
   }
 
   static boolean opEnabled() {
-    return container.coordinator.operatorEnabled;
+    return container.coordinator.inputs.operatorEnabled;
   }
 
   static frc.robot.subsystems.drive.SwerveSubsystem drivebase() {

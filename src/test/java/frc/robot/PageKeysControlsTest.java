@@ -184,7 +184,7 @@ class PageKeysControlsTest {
     hold(G, 3);
     assertTrue(SmartDashboard.getBoolean("Aim/Trigger Held", false), "G is the right trigger");
     assertTrue(SmartDashboard.getBoolean("Aim/Aiming", false), "G aims while in the alliance zone");
-    assertTrue(container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond > 0.01, "and turns toward the hub");
+    assertTrue(container.drivebase().control().requestedTurnRate() > 0.01, "and turns toward the hub");
     release(G, 3);
     assertFalse(SmartDashboard.getBoolean("Aim/Aiming", false), "releasing G stops aiming");
   }
@@ -197,7 +197,7 @@ class PageKeysControlsTest {
     place(3, 3, 0);
     hold(Z, (int) Math.ceil(Constants.RESET_POSE_HOLD_SECONDS / 0.02) + 5);
     release(Z, 3);
-    Pose2d corner = container.coordinator.originCornerPose();
+    Pose2d corner = container.drivebase().alignment().originCornerPose();
     assertEquals(corner.getX(), pose().getX(), 0.15, "holding Z moves to the origin corner: " + pose());
     assertEquals(corner.getY(), pose().getY(), 0.15, "holding Z moves to the origin corner: " + pose());
   }

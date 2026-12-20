@@ -1,0 +1,233 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package frc.robot.subsystems.drive;
+
+import edu.wpi.first.math.Matrix;
+import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
+import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.math.numbers.N1;
+import edu.wpi.first.math.numbers.N3;
+import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StructPublisher;
+import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.Alert;
+import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.Timer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.littletonrobotics.junction.Logger;
+import swervelib.SwerveDrive;
+
+/** Live and replay pose estimation. A reset notifies the pather and QuestNav exactly once. */
+final class DriveOdometry {
+  private final DriveSimulation simulation;
+  private final SwerveDrive swerveDrive;
+  private final boolean replay = Logger.hasReplaySource();
+  private final DriveIO driveIO;
+  private final GyroIO gyroIO;
+  private final DriveIOInputsAutoLogged driveInputs = new DriveIOInputsAutoLogged();
+  private final GyroIOInputsAutoLogged gyroInputs = new GyroIOInputsAutoLogged();
+  private SwerveDrivePoseEstimator replayEstimator;
+  private Pose2d replayInitialPose;
+  private java.util.concurrent.locks.Lock odometryLock;
+
+  // Alert (Elastic "Alerts" tile) when the Pigeon 2 gyro stops talking.
+  private final Alert gyroAlert = new Alert(
+      "Gyro Disconnected: The Pigeon 2 isn't responding.",
+      AlertType.kError);
+  // Robot pose in WPILib's typed Pose2d format, for AdvantageScope.
+  // The Field2d pose (SmartDashboard/Field/Robot) stores the heading in degrees,
+  // which AdvantageScope reads as radians, so the robot looks like it spins about 57x too fast.
+  private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
+      .getStructTopic("/Robot/Pose", Pose2d.struct).publish();
+
+  DriveOdometry(SwerveDrive swerveDrive, DriveSimulation simulation) {
+    this.swerveDrive = swerveDrive;
+    this.simulation = simulation;
+    driveIO = replay ? inputs -> {} : DriveIO.yagSl(swerveDrive);
+    gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
+    if (replay) {
+      swerveDrive.stopOdometryThread();
+    }
+  }
+
+  void periodic() {
+    if (!replay) {
+      simulation.followSimPose();
+    }
+    driveIO.updateInputs(driveInputs);
+    gyroIO.updateInputs(gyroInputs);
+    Logger.processInputs("Drive", driveInputs);
+    Logger.processInputs("Gyro", gyroInputs);
+    if (replay && driveInputs.modulePositions.length == swerveDrive.getModules().length) {
+      var yaw = Rotation2d.fromRadians(gyroInputs.rawYawRadians);
+      if (replayEstimator == null) {
+        replayEstimator = new SwerveDrivePoseEstimator(swerveDrive.kinematics, yaw, driveInputs.modulePositions,
+            replayInitialPose == null ? driveInputs.estimatedPose : replayInitialPose);
+      }
+      replayEstimator.updateWithTime(Timer.getFPGATimestamp(), yaw, driveInputs.modulePositions);
+    }
+    Logger.recordOutput("Drive/Pose", getPose());
+    posePublisher.set(getPose());
+    gyroAlert.set(isGyroDisconnected());
+  }
+
+  /** True when the Pigeon 2 gyro isn't talking (the same check as the Gyro Disconnected alert). */
+  public boolean isGyroDisconnected() {
+    return !gyroInputs.connected;
+  }
+
+  public double getGyroYawRadians() {
+    return gyroInputs.rotation.getZ();
+  }
+
+  public double getGyroYawRateRadiansPerSecond() {
+    return gyroInputs.yawRateRadiansPerSecond;
+  }
+
+  public boolean isPhysicsSimulation() {
+    return RobotBase.isSimulation() && !replay;
+  }
+
+  public void resetOdometry(Pose2d initialHolonomicPose) {
+    if (replay) {
+      resetEstimator(initialHolonomicPose);
+    } else {
+      swerveDrive.resetOdometry(initialHolonomicPose);
+    }
+    // A reset sets the pose outright (and in the sim moves the sim robot there): no fakes
+    // or offsets left in it.
+    simulation.resetOffsets();
+    poseWasReset();
+  }
+
+  private final List<Consumer<Pose2d>> poseResetListeners = new ArrayList<>();
+
+  /**
+   * Calls {@code listener} with the new pose every time the pose is set outright (a pose or
+   * gyro reset, including PathPlanner's at the start of an auto). QuestNav uses it to keep
+   * the headset in agreement.
+   */
+  public void onPoseReset(Consumer<Pose2d> listener) {
+    poseResetListeners.add(listener);
+  }
+
+  void poseWasReset() {
+    Pose2d pose = getPose();
+    for (Consumer<Pose2d> listener : poseResetListeners) {
+      listener.accept(pose);
+    }
+  }
+
+  /**
+   * Adds a field position reading from a sensor other than the wheels (QuestNav) to the
+   * pose estimate. {@code timestampSeconds} is when it was measured (FPGA time).
+   */
+  public void addVisionMeasurement(Pose2d pose, double timestampSeconds, Matrix<N3, N1> stdDevs) {
+    if (replayEstimator != null) {
+      replayEstimator.addVisionMeasurement(pose, timestampSeconds, stdDevs);
+    } else if (!replay) {
+      swerveDrive.addVisionMeasurement(pose, timestampSeconds, stdDevs);
+    }
+  }
+
+  /**
+   * Tells the code the robot is at {@code pose}. On the real robot that's resetOdometry. In
+   * the sim the sim robot stays where it is (resetOdometry would move it there, and a spot
+   * like (0, 0) is inside the field walls); the code keeps the difference as simPoseOffset,
+   * so its position still follows the sim robot as it drives (followSimPose).
+   */
+  public void setPoseKeepingSimRobot(Pose2d pose) {
+    var real = swerveDrive.getSimulationDriveTrainPose();
+    if (real.isEmpty() || replay) {
+      resetOdometry(pose);
+      return;
+    }
+    simulation.setOffset(pose, real.get());
+    resetEstimator(pose);
+    poseWasReset();
+  }
+
+  /** Sets only the code's pose estimate (not the sim robot). */
+  void resetEstimator(Pose2d pose) {
+    if (replay) {
+      if (replayEstimator == null) {
+        replayInitialPose = pose;
+      } else {
+        replayEstimator.resetPosition(Rotation2d.fromRadians(gyroInputs.rawYawRadians), driveInputs.modulePositions, pose);
+      }
+      return;
+    }
+    if (odometryLock == null) {
+      try {
+        var f = SwerveDrive.class.getDeclaredField("odometryLock");
+        f.setAccessible(true);
+        odometryLock = (java.util.concurrent.locks.Lock) f.get(swerveDrive);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Couldn't reach YAGSL's odometry lock", e);
+      }
+    }
+    odometryLock.lock();
+    try {
+      swerveDrive.swerveDrivePoseEstimator.resetPosition(swerveDrive.getYaw(), swerveDrive.getModulePositions(), pose);
+    } finally {
+      odometryLock.unlock();
+    }
+  }
+
+  public Pose2d getPose() {
+    if (!replay) return swerveDrive.getPose();
+    if (replayEstimator != null) return replayEstimator.getEstimatedPosition();
+    return replayInitialPose == null ? driveInputs.estimatedPose : replayInitialPose;
+  }
+
+  /**
+   * Resets the gyro angle to zero and resets odometry to the same position, but
+   * facing toward 0.
+   */
+  public void zeroGyro() {
+    if (replay) {
+      resetOdometry(new Pose2d(getPose().getTranslation(), Rotation2d.kZero));
+      return;
+    }
+    swerveDrive.zeroGyro();
+    poseWasReset();
+  }
+
+  private boolean isRedAlliance() {
+    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
+  }
+
+  /** In simulation, turn the model to match the alliance. The real robot is pointed by hand. */
+  public void zeroGyroWithAlliance() {
+    var simPose = swerveDrive.getSimulationDriveTrainPose();
+    if (simPose.isPresent() && !replay) {
+      // Sim: nobody can point the sim robot away from the wall by hand, so turn it there
+      // in place (resetOdometry moves the sim robot too), keeping where it is.
+      resetOdometry(new Pose2d(simPose.get().getTranslation(),
+          isRedAlliance() ? Rotation2d.k180deg : Rotation2d.kZero));
+      return;
+    }
+    if (isRedAlliance()) {
+      zeroGyro();
+      resetOdometry(new Pose2d(getPose().getTranslation(), Rotation2d.fromDegrees(180)));
+    } else {
+      zeroGyro();
+    }
+  }
+
+  public ChassisSpeeds getFieldVelocity() {
+    return replay ? ChassisSpeeds.fromRobotRelativeSpeeds(getRobotVelocity(), getPose().getRotation())
+        : swerveDrive.getFieldVelocity();
+  }
+
+  public ChassisSpeeds getRobotVelocity() {
+    return replay ? driveInputs.robotVelocity : swerveDrive.getRobotVelocity();
+  }
+}

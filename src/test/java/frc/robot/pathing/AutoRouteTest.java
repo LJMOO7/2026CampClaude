@@ -280,9 +280,9 @@ class AutoRouteTest {
       for (int i = 1; i < poses.size(); i++) {
         length += poses.get(i).getTranslation().getDistance(poses.get(i - 1).getTranslation());
       }
-      double rr = AutoStart.roughness(poses);
+      double rr = RouteGeometry.roughness(poses);
       roughness += rr;
-      sharp += AutoStart.sharpness(poses);
+      sharp += RouteGeometry.sharpness(poses);
       ratio += length / from.getDistance(to);
       n++;
     }
@@ -428,7 +428,7 @@ class AutoRouteTest {
     var grid = AutoRoute.fromDeploy();
     var c = new PathConstraints(4.3, 2.2, 6, 12);
     // heading toward +x at 3 m/s, then a new target that lies behind and to one side
-    AutoStart.MOTION.set(new Translation2d(3, 0));
+    RouteSpline.MOTION.set(new Translation2d(3, 0));
     try {
       for (double[] to : new double[][] {{6, 5}, {5, 2.5}, {7, 7}}) {
         var path = AutoStart.routeThrough(grid, new Pose2d(8, 4, Rotation2d.kZero), java.util.List.of(new Translation2d(to[0], to[1])), c);
@@ -444,7 +444,7 @@ class AutoRouteTest {
         assertTrue(ahead.getX() > -0.2, "started backwards toward " + java.util.Arrays.toString(to) + ": " + ahead);
       }
     } finally {
-      AutoStart.MOTION.remove();
+      RouteSpline.MOTION.remove();
     }
   }
 
@@ -454,7 +454,7 @@ class AutoRouteTest {
     var c = new PathConstraints(4.3, 2.2, 6, 12);
     // saved: (0.49,0.5) -> (0.5,6.38) straight up the wall
     for (double[][] trip : new double[][][] {{{0.5, 6.38}, {0.5, 0.49}}, {{16.04, 7.57}, {16.04, 1.67}}}) {
-      var path = AutoStart.learnedRoute(grid, new Pose2d(trip[0][0], trip[0][1], Rotation2d.kZero),
+      var path = LearnedRoutes.learnedRoute(grid, new Pose2d(trip[0][0], trip[0][1], Rotation2d.kZero),
           new Translation2d(trip[1][0], trip[1][1]), c);
       assertNotNull(path, "a learned route for " + java.util.Arrays.deepToString(trip));
     }
@@ -471,7 +471,7 @@ class AutoRouteTest {
     for (var pts : sets) {
       var path = AutoStart.routeThrough(grid, new Pose2d(4.6, 0.8, Rotation2d.kZero), pts, c);
       assertNotNull(path);
-      assertTrue(AutoStart.hitsInOrder(path.getPathPoses(), pts, 0.25), "misses a point of " + pts);
+      assertTrue(RouteGeometry.hitsInOrder(path.getPathPoses(), pts, 0.25), "misses a point of " + pts);
     }
   }
 
@@ -482,8 +482,8 @@ class AutoRouteTest {
     var pts = java.util.List.of(new Translation2d(3.22, 5.21), new Translation2d(7.69, 5.36), new Translation2d(4.77, 2.07));
     var path = AutoStart.routeThrough(grid, new Pose2d(2.28, 0.64, Rotation2d.fromRadians(0.6)), pts, c);
     assertNotNull(path);
-    assertTrue(AutoStart.hitsInOrder(path.getPathPoses(), pts, 0.25));
-    assertTrue(AutoStart.loopLength(path.getPathPoses(), pts) < 0.3, "loops round a target");
+    assertTrue(RouteGeometry.hitsInOrder(path.getPathPoses(), pts, 0.25));
+    assertTrue(RouteGeometry.loopLength(path.getPathPoses(), pts) < 0.3, "loops round a target");
     double furthest = 0;
     for (var p : path.getPathPoses()) {
       furthest = Math.max(furthest, p.getX());
@@ -495,9 +495,9 @@ class AutoRouteTest {
   void aLineThatCrossesItselfLosesItsLoop() {
     var line = java.util.List.of(new Translation2d(0, 0), new Translation2d(4, 0), new Translation2d(4, 1),
         new Translation2d(2, 1), new Translation2d(2, -1), new Translation2d(6, -1));
-    var cut = AutoStart.cutLoops(line);
+    var cut = RouteGeometry.cutLoops(line);
     assertTrue(cut.size() < line.size());
-    assertEquals(0, AutoStart.selfCrossings(cut.stream().map(t -> new Pose2d(t, Rotation2d.kZero)).toList()));
+    assertEquals(0, RouteGeometry.selfCrossings(cut.stream().map(t -> new Pose2d(t, Rotation2d.kZero)).toList()));
     assertEquals(6, cut.get(cut.size() - 1).getX(), 1e-9);
   }
 

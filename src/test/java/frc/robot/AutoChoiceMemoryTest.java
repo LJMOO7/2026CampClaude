@@ -28,12 +28,12 @@ class AutoChoiceMemoryTest {
     var container = new RobotContainer();
     var nt = NetworkTableInstance.getDefault();
     assertEquals("Start Line y5.90", nt.getEntry("/SmartDashboard/Auto Chooser/default").getString(""));
-    assertEquals("Start Line y5.90", container.coordinator.selectedAuto(), "nothing sent by the dashboard yet");
+    assertEquals("Start Line y5.90", container.coordinator.autos.selectedAuto(), "nothing sent by the dashboard yet");
 
     // A new pick is remembered for the next restart.
     nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Start Line y2.20");
     SmartDashboard.updateValues();
-    assertEquals("Start Line y2.20", container.coordinator.selectedAuto());
+    assertEquals("Start Line y2.20", container.coordinator.autos.selectedAuto());
     assertEquals("Start Line y2.20", SmartDashboard.getString("Auto/Last Selected", ""));
   }
 }

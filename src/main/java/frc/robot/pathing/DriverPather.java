@@ -35,7 +35,6 @@ public final class DriverPather {
   private static final double[] EMPTY = {};
   private final SwerveSubsystem drive;
   private final XboxController pad;
-  private final Runnable releaseHeading;
   private final DoubleArraySubscriber requests = NetworkTableInstance.getDefault()
       .getDoubleArrayTopic("/SmartDashboard/Pather/Request")
       .subscribe(EMPTY, PubSubOption.keepDuplicates(true), PubSubOption.pollStorage(1));
@@ -86,8 +85,6 @@ public final class DriverPather {
   private RouteDrive active;
   private int drawnQueue;
   private boolean rbReleased;
-  /** A tap of RB starts the trip and it keeps going without RB held; a second tap skips the point being driven to. */
-  private boolean latched;
   // One preview may run and only the latest request waits. Rapid clicks must not queue
   // minutes of obsolete geometry work ahead of the current selection.
   private static final java.util.concurrent.Executor PREVIEWER = new java.util.concurrent.ThreadPoolExecutor(
@@ -103,10 +100,9 @@ public final class DriverPather {
   /** RB is down but nothing is driving (a point was picked after it went down): more picks queue up. */
   private boolean collecting;
 
-  public DriverPather(SwerveSubsystem drive, XboxController pad, Runnable releaseHeading) {
+  public DriverPather(SwerveSubsystem drive, XboxController pad) {
     this.drive = drive;
     this.pad = pad;
-    this.releaseHeading = releaseHeading;
     drive.onPoseReset(pose -> cancelTrip());
     spotChooser.setDefaultOption("Pick a spot", NO_SPOT);
     SPOTS.forEach(spotChooser::addOption);
@@ -196,7 +192,6 @@ public final class DriverPather {
   }
 
   private void cancelTrip() {
-    latched = false;
     if (trip != null && trip.isScheduled()) trip.cancel();
   }
 
@@ -212,7 +207,6 @@ public final class DriverPather {
     status("Pick a point on the field map");
   }
 
-  /** Draw a ring as a trajectory so it is visible with the existing Elastic field settings. */
   /** A point too close to an obstacle moves to the nearest spot the robot fits. */
   private Translation2d snap(Translation2d picked) {
     Translation2d point = AutoStart.nearestReachable(picked, drive.getPose().getRotation());
@@ -311,7 +305,7 @@ public final class DriverPather {
     status(!clearanceOK() ? "Too close to an obstacle"
         : moved ? "Point moved off an obstacle · tap RB in teleop to drive"
         : "Point set · tap RB in teleop to drive");
-      preview();
+    preview();
   }
 
   private boolean clearanceOK() {
@@ -341,7 +335,6 @@ public final class DriverPather {
       select(target);
       if (!clearanceOK()) return;
     }
-    releaseHeading.run();
     Pose2d goal = new Pose2d(target, drive.getPose().getRotation());
     var route = new java.util.ArrayList<Translation2d>();
     route.add(target);
@@ -355,7 +348,6 @@ public final class DriverPather {
         .finallyDo(() -> SmartDashboard.putBoolean(PREFIX + "Active", false))
         .withName("Drive to field point");
     CommandScheduler.getInstance().schedule(trip);
-    latched = true;
   }
 
   /** Applies a pick: from the field map page, the Elastic spot list or the X/Y boxes. */
@@ -458,13 +450,13 @@ public final class DriverPather {
       // a disable or a wheel lock hands the drivebase back at once.
       boolean sticks = Math.abs(pad.getLeftX()) > 0.4 || Math.abs(pad.getLeftY()) > 0.4 || Math.abs(pad.getRightX()) > 0.4;
       if (sticks || drive.isXLocked() || drive.isPoseOnly()
-          || (RobotBase.isReal() && drive.isGyroDisconnected()) || (!latched && !held)) {
+          || (RobotBase.isReal() && drive.isGyroDisconnected())) {
         cancelTrip();
         status("Stopped · tap RB to go to the next point");
         if (!later.isEmpty()) select(later.remove(0));
         return;
       }
-      if (latched && pressed) {
+      if (pressed) {
         if (active != null && active.canSkip()) {
           active.skip();
           if (!later.isEmpty()) show(later.remove(0));
@@ -476,7 +468,6 @@ public final class DriverPather {
       }
       return;
     }
-    latched = false;
     if (active != null) {
       active = null;
       preview(); // the trip stopped: show the plan again

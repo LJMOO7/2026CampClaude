@@ -48,7 +48,7 @@ class OperatorOverrideTest {
     driver.setPOV(-1);
     operator.setPOV(-1);
     for (int i = 0; i < 10; i++) step();
-    container.coordinator.operatorEnabled = true;
+    container.coordinator.inputs.operatorEnabled = true;
   }
 
   @AfterEach

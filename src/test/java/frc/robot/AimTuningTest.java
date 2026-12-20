@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import frc.robot.subsystems.drive.TurnSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import swervelib.SwerveDrive;
@@ -26,6 +27,7 @@ import swervelib.SwerveDrive;
 /** Drives the real robot code in the physics sim: drive past the hub while aiming, then stop. */
 class AimTuningTest {
   static RobotContainer container;
+  private static TurnSettings turnSettings;
   static SwerveSubsystem drive;
   static SwerveDrive swerve;
   static XboxControllerSim driver;
@@ -44,11 +46,12 @@ class AimTuningTest {
     DriverStationSim.setDsAttached(true);
     DriverStationSim.notifyNewData();
     container = new RobotContainer();
+    turnSettings = container.drivebase().control().settings();
     drive = container.drivebase();
     swerve = drive.getSwerveDrive();
     swerve.stopOdometryThread(); // step the physics ourselves, deterministically
     driver = new XboxControllerSim(0);
-    defaultAimMaxTurnRate = container.coordinator.aimMaxTurnRate;
+    defaultAimMaxTurnRate = turnSettings.aimMaxTurnRate;
   }
 
   // Auto aim's max turn as the robot code starts with it (the robot's full turn speed).
@@ -69,23 +72,23 @@ class AimTuningTest {
     driver.setAButton(false); driver.setBButton(false); driver.setXButton(false); driver.setYButton(false);
     driver.setStartButton(false); driver.setBackButton(false);
     drive.setPoseOnly(false);
-    container.coordinator.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
-    container.coordinator.aimKp = Constants.Aim.KP;
-    container.coordinator.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
-    container.coordinator.aimKd = Constants.Aim.KD;
-    container.coordinator.aimMaxTurnRate = defaultAimMaxTurnRate;
-    container.coordinator.quickTurnKp = Constants.QUICK_TURN_KP;
-    container.coordinator.quickTurnKd = Constants.QUICK_TURN_KD;
-    container.coordinator.quickTurnDecel = Constants.QUICK_TURN_DECEL;
-    container.coordinator.quickTurnMinDegreesPerSecond = Constants.QUICK_TURN_MIN_DEGREES_PER_SECOND;
-    container.coordinator.quickTurnSettleDegrees = Constants.QUICK_TURN_SETTLE_DEGREES;
-    container.coordinator.quickTurnCoastSeconds = Constants.QUICK_TURN_COAST_SECONDS;
-    container.coordinator.blockedMinDegPerSecond = Constants.Blocked.MIN_TURN_DEG_PER_S;
-    container.coordinator.blockedFraction = Constants.Blocked.FRACTION;
-    container.coordinator.blockedSeconds = Constants.Blocked.SECONDS;
-    container.coordinator.blockedResponseSeconds = Constants.Blocked.RESPONSE_SECONDS;
-    container.coordinator.blockedSpeedChangeGap = Constants.Blocked.SPEED_CHANGE_GAP;
-    container.coordinator.blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
+    turnSettings.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
+    turnSettings.aimKp = Constants.Aim.KP;
+    turnSettings.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
+    turnSettings.aimKd = Constants.Aim.KD;
+    turnSettings.aimMaxTurnRate = defaultAimMaxTurnRate;
+    turnSettings.quickTurnKp = Constants.QUICK_TURN_KP;
+    turnSettings.quickTurnKd = Constants.QUICK_TURN_KD;
+    turnSettings.quickTurnDecel = Constants.QUICK_TURN_DECEL;
+    turnSettings.quickTurnMinDegreesPerSecond = Constants.QUICK_TURN_MIN_DEGREES_PER_SECOND;
+    turnSettings.quickTurnSettleDegrees = Constants.QUICK_TURN_SETTLE_DEGREES;
+    turnSettings.quickTurnCoastSeconds = Constants.QUICK_TURN_COAST_SECONDS;
+    turnSettings.blockedMinDegPerSecond = Constants.Blocked.MIN_TURN_DEG_PER_S;
+    turnSettings.blockedFraction = Constants.Blocked.FRACTION;
+    turnSettings.blockedSeconds = Constants.Blocked.SECONDS;
+    turnSettings.blockedResponseSeconds = Constants.Blocked.RESPONSE_SECONDS;
+    turnSettings.blockedSpeedChangeGap = Constants.Blocked.SPEED_CHANGE_GAP;
+    turnSettings.blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
     drive.simFollowsRealPose = true;
     drive.simRampSeconds = 0;
     quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
@@ -127,10 +130,10 @@ class AimTuningTest {
    */
   static double[] run(double lookahead, double kp, double kd, double coast, double stick, double moveSeconds,
       boolean print) {
-    container.coordinator.aimKd = kd;
-    container.coordinator.aimLookaheadSeconds = lookahead;
-    container.coordinator.aimKp = kp;
-    container.coordinator.aimSpeedChangeSeconds = coast;
+    turnSettings.aimKd = kd;
+    turnSettings.aimLookaheadSeconds = lookahead;
+    turnSettings.aimKp = kp;
+    turnSettings.aimSpeedChangeSeconds = coast;
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightTriggerAxis(0);
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 0.8, Rotation2d.kZero));
@@ -552,7 +555,7 @@ class AimTuningTest {
 
   /** Commanded turn rate the drive is getting right now (deg/s). */
   static double commandedTurnDeg() {
-    return Math.toDegrees(container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond);
+    return Math.toDegrees(container.drivebase().control().requestedTurnRate());
   }
 
   @Test
@@ -806,8 +809,8 @@ class AimTuningTest {
               drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getX(),
               drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getY());
           System.out.printf("ZZ leg=%d t=%.2f y=%.2f vy=%5.2f cmd=%7.1f expect=%7.1f actual=%7.1f blocked=%.0f%n", leg, i * 0.02,
-              drive.getPose().getY(), drive.getFieldVelocity().vyMetersPerSecond, Math.toDegrees(container.coordinator.lastAimTurnRateForTest()),
-              Math.toDegrees(container.coordinator.expectedTurnRateForTest()),
+              drive.getPose().getY(), drive.getFieldVelocity().vyMetersPerSecond, Math.toDegrees(drive.control().requestedTurnRate()),
+              Math.toDegrees(drive.control().expectedTurnRate()),
               Math.toDegrees(drive.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond), blockedCount() - before);
         }
       }
@@ -1066,7 +1069,7 @@ class AimTuningTest {
     try {
       for (AllianceStationID station : new AllianceStationID[] {AllianceStationID.Blue1, AllianceStationID.Red1}) {
         drive.resetOdometry(new Pose2d(16, 4, Rotation2d.k180deg)); // where the sim spawns: the red tower
-        container.coordinator.forgetAllianceForTest(); // as if the sim had just started
+        container.drivebase().alignment().forgetAllianceForTest(); // as if the sim had just started
         DriverStationSim.setAllianceStationId(station);
         for (int i = 0; i < 25; i++) step();
         boolean red = station == AllianceStationID.Red1;
@@ -1102,13 +1105,13 @@ class AimTuningTest {
         for (int i = 0; i < 10; i++) step();
         DriverStationSim.setEnabled(false);
         step();
-        if ((boolean) c[1]) container.coordinator.forgetAllianceForTest();
+        if ((boolean) c[1]) container.drivebase().alignment().forgetAllianceForTest();
         // No step between setting the alliance and the call: the sim's version (bound to
         // the loop) would otherwise act on it first.
         DriverStationSim.setAllianceStationId(station);
         DriverStationSim.notifyNewData();
         DriverStation.refreshData();
-        container.coordinator.followAllianceChange(false);
+        container.drivebase().alignment().followAllianceChange(false);
         Pose2d after = drive.getPose();
         System.out.println("REAL ALLIANCE " + station + " while disabled: " + after);
         assertEquals(red ? 180 : 0, Math.abs(after.getRotation().getDegrees()), 0.5, station + ": heading zeroed for the alliance");
@@ -1123,11 +1126,11 @@ class AimTuningTest {
       DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
-      container.coordinator.followAllianceChange(false);
+      container.drivebase().alignment().followAllianceChange(false);
       assertEquals(30, drive.getPose().getRotation().getDegrees(), 0.5, "enabled: heading not touched");
       DriverStationSim.setEnabled(false);
       step();
-      container.coordinator.followAllianceChange(false);
+      container.drivebase().alignment().followAllianceChange(false);
       assertEquals(30, drive.getPose().getRotation().getDegrees(), 0.5, "no zero later for a change made while enabled");
     } finally {
       DriverStationSim.setEnabled(true);
@@ -1247,16 +1250,16 @@ class AimTuningTest {
       String aim = tune(container.coordinator.tuneAutoAim, 120);
       System.out.println("TUNE AIM " + aim);
       assertTrue(aim.contains("done"), aim);
-      assertTrue(container.coordinator.aimKp > GainSearch.START_KP, "aim KP raised: " + container.coordinator.aimKp);
-      assertTrue(container.coordinator.aimKd > 0, "aim KD tuned: " + container.coordinator.aimKd);
+      assertTrue(turnSettings.aimKp > GainSearch.START_KP, "aim KP raised: " + turnSettings.aimKp);
+      assertTrue(turnSettings.aimKd > 0, "aim KD tuned: " + turnSettings.aimKd);
       String quick = tune(container.coordinator.tuneQuickTurn, 120);
       System.out.println("TUNE QUICK " + quick);
       assertTrue(quick.contains("done"), quick);
-      assertTrue(container.coordinator.quickTurnKp > GainSearch.START_KP, "quick KP raised: " + container.coordinator.quickTurnKp);
-      assertTrue(container.coordinator.quickTurnKd > 0, "quick KD tuned: " + container.coordinator.quickTurnKd);
+      assertTrue(turnSettings.quickTurnKp > GainSearch.START_KP, "quick KP raised: " + turnSettings.quickTurnKp);
+      assertTrue(turnSettings.quickTurnKd > 0, "quick KD tuned: " + turnSettings.quickTurnKd);
     } finally {
-      container.coordinator.aimKp = Constants.Aim.KP; container.coordinator.aimKd = Constants.Aim.KD;
-      container.coordinator.quickTurnKp = Constants.QUICK_TURN_KP; container.coordinator.quickTurnKd = Constants.QUICK_TURN_KD;
+      turnSettings.aimKp = Constants.Aim.KP; turnSettings.aimKd = Constants.Aim.KD;
+      turnSettings.quickTurnKp = Constants.QUICK_TURN_KP; turnSettings.quickTurnKd = Constants.QUICK_TURN_KD;
     }
   }
 
@@ -1291,7 +1294,7 @@ class AimTuningTest {
       assertFalse(edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", true), "not Aiming after");
       assertTrue(Math.abs(errorDeg()) < 5, "ends facing the hub: " + errorDeg());
     } finally {
-      container.coordinator.aimKp = Constants.Aim.KP; container.coordinator.aimKd = Constants.Aim.KD;
+      turnSettings.aimKp = Constants.Aim.KP; turnSettings.aimKd = Constants.Aim.KD;
     }
   }
 
@@ -1306,8 +1309,8 @@ class AimTuningTest {
     String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
     assertFalse(container.coordinator.tuneAutoAim.isScheduled(), "stopped");
     assertTrue(status.contains("stopped") && status.contains("stick"), status);
-    assertEquals(Constants.Aim.KP, container.coordinator.aimKp, 1e-9);
-    assertEquals(Constants.Aim.KD, container.coordinator.aimKd, 1e-9);
+    assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
+    assertEquals(Constants.Aim.KD, turnSettings.aimKd, 1e-9);
     for (int i = 0; i < 25; i++) step();
   }
 
@@ -1331,8 +1334,8 @@ class AimTuningTest {
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
       assertFalse(button.isScheduled(), "not running");
       assertTrue(status.contains("only works in Test mode"), status);
-      assertEquals(Constants.Aim.KP, container.coordinator.aimKp, 1e-9);
-      assertEquals(Constants.QUICK_TURN_KP, container.coordinator.quickTurnKp, 1e-9);
+      assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
+      assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
       assertTrue(mostTurn < 2 && mostSpeed < 0.05, "didn't move: " + mostTurn + " deg/s, " + mostSpeed + " m/s");
       assertEquals(0, drive.getPose().getRotation().minus(before.getRotation()).getDegrees(), 1.0, "same heading");
       assertTrue(drive.getPose().getTranslation().getDistance(before.getTranslation()) < 0.02, "same place");
@@ -1352,8 +1355,8 @@ class AimTuningTest {
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
       assertFalse(container.coordinator.tuneQuickTurn.isScheduled(), "stopped");
       assertTrue(status.contains("stopped") && status.contains("operator"), status);
-      assertEquals(Constants.QUICK_TURN_KP, container.coordinator.quickTurnKp, 1e-9);
-      assertEquals(Constants.QUICK_TURN_KD, container.coordinator.quickTurnKd, 1e-9);
+      assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
+      assertEquals(Constants.QUICK_TURN_KD, turnSettings.quickTurnKd, 1e-9);
     } finally {
       operator.setRightX(0);
       for (int i = 0; i < 25; i++) step();
@@ -1373,11 +1376,10 @@ class AimTuningTest {
       cancelQuickTurn();
       drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(-80)));
       for (int i = 0; i < 10; i++) step();
-      container.coordinator.lastQuickTurnRate = 0; // forget an earlier test's quick turn
       for (int i = 0; i < 150; i++) {
         driver.setPOV(i == 0 ? 180 : -1);
         step();
-        mostQuick = Math.max(mostQuick, Math.abs(Math.toDegrees(container.coordinator.lastQuickTurnRate)));
+        mostQuick = Math.max(mostQuick, Math.abs(Math.toDegrees(drive.control().requestedTurnRate())));
       }
       System.out.printf("SLOW limit %.1f deg/s, quick turn asked at most %.1f, ended %.2f%n", limitDeg, mostQuick,
           drive.getPose().getRotation().getDegrees());
@@ -1391,11 +1393,10 @@ class AimTuningTest {
       drive.resetOdometry(new Pose2d(2.0, 0.8, Rotation2d.fromDegrees(errorDeg() + 150)));
       for (int i = 0; i < 10; i++) step();
       double mostAim = 0;
-      container.coordinator.lastAimTurnRate = 0; // forget an earlier test's aim
       driver.setRightTriggerAxis(1);
       for (int i = 0; i < 150; i++) {
         step();
-        mostAim = Math.max(mostAim, Math.abs(Math.toDegrees(container.coordinator.lastAimTurnRateForTest())));
+        mostAim = Math.max(mostAim, Math.abs(Math.toDegrees(drive.control().requestedTurnRate())));
       }
       System.out.printf("SLOW auto aim asked at most %.1f deg/s, error %.2f deg%n", mostAim, errorDeg());
       assertTrue(mostAim > limitDeg * 0.9, "auto aim uses the slow-mode limit: " + mostAim);
