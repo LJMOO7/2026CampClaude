@@ -124,6 +124,20 @@ class LEDSubsystemTest {
   }
 
   @Test
+  void wantedStateIsAppliedOnTheNextDraw() {
+    leds.request(LEDState.TELEOP);
+    leds.periodic();
+    leds.request(LEDState.FAULT);
+    assertEquals(LEDState.FAULT, leds.wantedState());
+    assertEquals(LEDState.TELEOP, leds.currentState());
+    leds.periodic();
+    assertEquals(LEDState.FAULT, leds.currentState());
+    leds.clear(LEDState.FAULT);
+    leds.periodic();
+    assertEquals(LEDState.TELEOP, leds.currentState());
+  }
+
+  @Test
   void strobeTurnsOnAndOff() {
     leds.request(LEDState.FAULT);
     boolean sawOn = false, sawOff = false;

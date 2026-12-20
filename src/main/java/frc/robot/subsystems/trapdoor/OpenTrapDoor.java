@@ -11,7 +11,6 @@ import edu.wpi.first.wpilibj.Timer;
 
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
 import java.util.function.BooleanSupplier;
@@ -61,8 +60,20 @@ public class OpenTrapDoor extends SubsystemBase {
 
   // Last position the trapdoor was told to go to, shown on the dashboard.
   private double m_setpoint = Constants.TrapDoor.kClosedPosition;
-  // True while agitate() is running, shown on the dashboard.
-  private boolean m_agitating = false;
+  public enum WantedState { CLOSED, POSITION, AGITATE }
+  public enum CurrentState { CLOSED, POSITIONING, AGITATING_IN, AGITATING_OUT }
+
+  private WantedState wantedState = WantedState.CLOSED;
+  private CurrentState currentState = CurrentState.CLOSED;
+  private double nextSwing;
+
+  public WantedState wantedState() {
+    return wantedState;
+  }
+
+  public CurrentState currentState() {
+    return currentState;
+  }
 
   // Alerts (Elastic "Alerts" tile).
   private final Alert m_faultAlert =
@@ -87,15 +98,18 @@ public class OpenTrapDoor extends SubsystemBase {
   }
 
   public boolean isAgitating() {
-    return m_agitating;
+    return currentState == CurrentState.AGITATING_IN || currentState == CurrentState.AGITATING_OUT;
   }
 
   @Override
   public void periodic() {
+    if (wantedState == WantedState.AGITATE && Timer.getFPGATimestamp() >= nextSwing) {
+      swing(currentState == CurrentState.AGITATING_OUT);
+    }
     // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
     // Open = told to go anywhere but closed, so it stays true while agitating.
     SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint != Constants.TrapDoor.kClosedPosition);
-    SmartDashboard.putBoolean("TrapDoor/Agitating", m_agitating);
+    SmartDashboard.putBoolean("TrapDoor/Agitating", isAgitating());
     SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
     SmartDashboard.putNumber("TrapDoor/Position", m_encoder.getPosition());
     m_faultAlert.set(spark2.hasActiveFault());
@@ -109,6 +123,18 @@ public class OpenTrapDoor extends SubsystemBase {
   }
 
   public void reachSetpoint(double setPoint) {
+    wantedState = setPoint == Constants.TrapDoor.kClosedPosition ? WantedState.CLOSED : WantedState.POSITION;
+    currentState = wantedState == WantedState.CLOSED ? CurrentState.CLOSED : CurrentState.POSITIONING;
+    applySetpoint(setPoint);
+  }
+
+  private void swing(boolean inward) {
+    currentState = inward ? CurrentState.AGITATING_IN : CurrentState.AGITATING_OUT;
+    nextSwing = Timer.getFPGATimestamp() + Constants.TrapDoor.kAgitateSeconds;
+    applySetpoint(inward ? Constants.TrapDoor.kAgitatePosition : Constants.TrapDoor.kOpenPosition);
+  }
+
+  private void applySetpoint(double setPoint) {
     m_setpoint = setPoint;
     m_controller.setSetpoint(setPoint, ControlType.kPosition);
   }
@@ -140,20 +166,11 @@ public class OpenTrapDoor extends SubsystemBase {
    *                 false closes it.
    */
   public Command agitate(BooleanSupplier stayOpen) {
-    return Commands.sequence(
-        runOnce(() -> reachSetpoint(Constants.TrapDoor.kAgitatePosition)),
-        Commands.waitSeconds(Constants.TrapDoor.kAgitateSeconds),
-        runOnce(() -> reachSetpoint(Constants.TrapDoor.kOpenPosition)),
-        Commands.waitSeconds(Constants.TrapDoor.kAgitateSeconds))
-        .repeatedly()
-        .beforeStarting(() -> m_agitating = true)
-        .finallyDo(() -> {
-          reachSetpoint(stayOpen.getAsBoolean()
-              ? Constants.TrapDoor.kOpenPosition
-              : Constants.TrapDoor.kClosedPosition);
-          m_agitating = false;
-        })
-        .withName("Agitate trapdoor");
+    return startEnd(() -> {
+      wantedState = WantedState.AGITATE;
+      swing(true);
+    }, () -> reachSetpoint(stayOpen.getAsBoolean()
+        ? Constants.TrapDoor.kOpenPosition
+        : Constants.TrapDoor.kClosedPosition)).withName("Agitate trapdoor");
   }
-
 }

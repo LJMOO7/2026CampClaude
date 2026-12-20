@@ -48,7 +48,7 @@ public class LEDSubsystem extends SubsystemBase {
   private LEDEffect testPattern = null;
   private boolean off = false;
   private LEDEffect sent = null;
-  private String shown = null;
+  private LEDState currentState;
   private LEDEffect shownEffect = null;
 
   public LEDSubsystem() {
@@ -135,7 +135,7 @@ public class LEDSubsystem extends SubsystemBase {
     return Commands.runOnce(() -> request(state, seconds)).ignoringDisable(true).withName("LEDs flash " + state);
   }
 
-  /** The state on the strip now (highest priority active request, else IDLE). */
+  /** Highest-priority active robot indication. */
   public LEDState activeState() {
     double now = Timer.getFPGATimestamp();
     LEDState best = LEDState.IDLE;
@@ -146,6 +146,14 @@ public class LEDSubsystem extends SubsystemBase {
       }
     }
     return best;
+  }
+
+  public LEDState wantedState() {
+    return off ? LEDState.OFF : activeState();
+  }
+
+  public LEDState currentState() {
+    return currentState == null ? LEDState.IDLE : currentState;
   }
 
   /** The effect last drawn on the strip. */
@@ -172,17 +180,16 @@ public class LEDSubsystem extends SubsystemBase {
         activeUntil.remove(state);
       }
     }
-    LEDState best = activeState();
-    LEDEffect effect = off ? LEDEffect.OFF : effectFor(best);
+    LEDState next = wantedState();
+    LEDEffect effect = effectFor(next);
     // Drawn every loop so animations move; the roboRIO keeps sending the last data.
     dimmed.get(effect).applyTo(buffer);
     strip.setData(buffer);
     sent = effect;
-    String name = off ? "OFF" : best.name();
-    if (!name.equals(shown)) {
-      shown = name;
-      SmartDashboard.putString("LEDs/State", name);
-      SmartDashboard.putString("LEDs/Priority", off ? "NONE" : best.priority.name());
+    if (next != currentState) {
+      currentState = next;
+      SmartDashboard.putString("LEDs/State", next.name());
+      SmartDashboard.putString("LEDs/Priority", off ? "NONE" : next.priority.name());
     }
     if (effect != shownEffect) {
       shownEffect = effect;

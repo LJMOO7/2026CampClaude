@@ -770,6 +770,10 @@ public class SwerveSubsystem extends SubsystemBase {
   public void setPoseOnly(boolean on) {
     boolean wasOn = poseOnly;
     poseOnly = on;
+    if (wantedState != DriveState.X_LOCK) {
+      wantedState = on ? DriveState.POSE_ONLY : DriveState.DRIVING;
+      applyDriveState();
+    }
     poseOnlyTurnRate = 0;
     if (wasOn && !on && RobotBase.isReal()) {
       poseWasReset(); // the hand-placed position is final now: tell the headset once
@@ -1075,22 +1079,44 @@ public class SwerveSubsystem extends SubsystemBase {
   // For Elastic's Locked tile (Drive/Lock Mode): the idle mode last asked for, and whether
   // the B-button X lock is on.
   private boolean brakeMode = true;
-  private boolean xLocked = false;
+  public enum DriveState { DRIVING, POSE_ONLY, X_LOCK }
 
-  /** Records whether the B-button X lock is on, for the Locked tile. */
-  public void setXLocked(boolean locked) {
-    xLocked = locked;
-    SmartDashboard.putBoolean("Drive/Locked", locked);
+  private DriveState wantedState = DriveState.DRIVING;
+  private DriveState currentState = DriveState.DRIVING;
+
+  public DriveState wantedState() {
+    return wantedState;
+  }
+
+  public DriveState currentState() {
+    return currentState;
+  }
+
+  private void applyDriveState() {
+    currentState = wantedState;
+    SmartDashboard.putBoolean("Drive/Locked", isXLocked());
     publishLockMode();
   }
 
+  public void holdXLock() {
+    if (currentState == DriveState.X_LOCK) {
+      lock();
+    }
+  }
+
+  /** Records whether the B-button X lock is on, for the Locked tile. */
+  public void setXLocked(boolean locked) {
+    wantedState = locked ? DriveState.X_LOCK : poseOnly ? DriveState.POSE_ONLY : DriveState.DRIVING;
+    applyDriveState();
+  }
+
   public boolean isXLocked() {
-    return xLocked;
+    return currentState == DriveState.X_LOCK;
   }
 
   /** "Brake" or "Coast" (after 10 s disabled), plus " + Locked" while the X lock is on. */
   String lockMode() {
-    return (brakeMode ? "Brake" : "Coast") + (xLocked ? " + Locked" : "");
+    return (brakeMode ? "Brake" : "Coast") + (isXLocked() ? " + Locked" : "");
   }
 
   private void publishLockMode() {

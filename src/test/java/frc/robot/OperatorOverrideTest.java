@@ -39,9 +39,7 @@ class OperatorOverrideTest {
     DriverStationSim.setDsAttached(true);
     DriverStationSim.notifyNewData();
     container = new RobotContainer();
-    var f = RobotContainer.class.getDeclaredField("drivebase");
-    f.setAccessible(true);
-    drive = (SwerveSubsystem) f.get(container);
+    drive = container.drivebase();
     drive.getSwerveDrive().stopOdometryThread();
     driver = new XboxControllerSim(0);
     operator = new XboxControllerSim(1);
@@ -50,9 +48,7 @@ class OperatorOverrideTest {
     driver.setPOV(-1);
     operator.setPOV(-1);
     for (int i = 0; i < 10; i++) step();
-    var f2 = RobotContainer.class.getDeclaredField("operatorEnabled");
-    f2.setAccessible(true);
-    f2.setBoolean(container, true);
+    container.coordinator.operatorEnabled = true;
   }
 
   @AfterEach

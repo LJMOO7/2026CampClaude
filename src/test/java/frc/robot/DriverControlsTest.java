@@ -41,7 +41,7 @@ class DriverControlsTest {
     container = new RobotContainer();
     driver = new XboxControllerSim(0);
     driver.setPOV(-1); // D-pad released (sim defaults to 0 = up, which toggles the operator off)
-    defaultAimMaxTurnRate = container.aimMaxTurnRate;
+    defaultAimMaxTurnRate = container.coordinator.aimMaxTurnRate;
   }
 
   // Auto aim's max turn as the robot code starts with it (the robot's full turn speed).
@@ -60,9 +60,9 @@ class DriverControlsTest {
       pressEverything(pad, false);
       pad.setPOV(-1);
     }
-    container.aimKp = Constants.Aim.KP;
-    container.aimKd = Constants.Aim.KD;
-    container.aimMaxTurnRate = defaultAimMaxTurnRate;
+    container.coordinator.aimKp = Constants.Aim.KP;
+    container.coordinator.aimKd = Constants.Aim.KD;
+    container.coordinator.aimMaxTurnRate = defaultAimMaxTurnRate;
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     DriverStationSim.setFmsAttached(false);
     DriverStationSim.setEnabled(true);
@@ -78,6 +78,49 @@ class DriverControlsTest {
       edu.wpi.first.wpilibj.DriverStation.refreshData();
       CommandScheduler.getInstance().run();
     }
+  }
+
+  @Test
+  void driveStateFollowsPoseOnlyAndLockRequests() {
+    var drive = drivebase();
+    var driving = frc.robot.subsystems.drive.SwerveSubsystem.DriveState.DRIVING;
+    var poseOnly = frc.robot.subsystems.drive.SwerveSubsystem.DriveState.POSE_ONLY;
+    var locked = frc.robot.subsystems.drive.SwerveSubsystem.DriveState.X_LOCK;
+
+    drive.setPoseOnly(true);
+    try {
+      assertEquals(poseOnly, drive.wantedState());
+      assertEquals(poseOnly, drive.currentState());
+      drive.setXLocked(true);
+      assertEquals(locked, drive.currentState());
+      drive.setXLocked(false);
+      assertEquals(poseOnly, drive.currentState());
+    } finally {
+      drive.setXLocked(false);
+      drive.setPoseOnly(false);
+    }
+    assertEquals(driving, drive.currentState());
+  }
+
+  @Test
+  void trapdoorTransitionsBetweenPositionAgitationAndClosed() {
+    var door = container.coordinator.trapdoor;
+    step(2);
+    driver.setLeftTriggerAxis(0.5);
+    step(3);
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.CurrentState.POSITIONING, door.currentState());
+
+    tapLeftBumper();
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.WantedState.AGITATE, door.wantedState());
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.CurrentState.AGITATING_IN, door.currentState());
+    step((int) Math.ceil(Constants.TrapDoor.kAgitateSeconds / 0.02) - 1);
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.CurrentState.AGITATING_OUT, door.currentState());
+
+    tapLeftBumper();
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.CurrentState.POSITIONING, door.currentState());
+    driver.setLeftTriggerAxis(0);
+    step(2);
+    assertEquals(frc.robot.subsystems.trapdoor.OpenTrapDoor.CurrentState.CLOSED, door.currentState());
   }
 
   @Test
@@ -335,20 +378,20 @@ class DriverControlsTest {
     // In the blue alliance zone, facing +x; the blue hub is up and to the left -> turn left (+omega).
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     driver.setRightTriggerAxis(1); step(2);
-    double omegaIn = container.driveWithHubAim.get().omegaRadiansPerSecond;
+    double omegaIn = container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond;
     System.out.println("in zone, trigger held: omega=" + omegaIn
         + " aiming=" + SmartDashboard.getBoolean("Aim/Aiming", false));
     assertTrue(omegaIn > 0.01, "should turn toward the hub");
     // Outside the zone (past the hub): no aiming.
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(8, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     step(2);
-    double omegaOut = container.driveWithHubAim.get().omegaRadiansPerSecond;
+    double omegaOut = container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond;
     System.out.println("out of zone, trigger held: omega=" + omegaOut);
     assertEquals(0, omegaOut, 1e-9, "no aiming outside the alliance zone");
     // In zone, trigger released: no aiming.
     drive.resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
     driver.setRightTriggerAxis(0); step(2);
-    assertEquals(0, container.driveWithHubAim.get().omegaRadiansPerSecond, 1e-9, "no aiming without the trigger");
+    assertEquals(0, container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond, 1e-9, "no aiming without the trigger");
 
     // Straddling the zone line: keeps aiming until the whole robot is past it.
     double line = Constants.Field.ALLIANCE_ZONE_DEPTH;
@@ -622,24 +665,24 @@ class DriverControlsTest {
     SmartDashboard.putNumber("Tuning/Aim KP", 4); SmartDashboard.putNumber("Tuning/Aim KD", 0.3);
     SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 120);
     step(2);
-    assertEquals(4, container.aimKp, 1e-9, "KP used");
-    assertEquals(0.3, container.aimKd, 1e-9, "KD used");
-    assertEquals(120, Math.toDegrees(container.aimMaxTurnRate), 1e-6, "max aim turn used");
+    assertEquals(4, container.coordinator.aimKp, 1e-9, "KP used");
+    assertEquals(0.3, container.coordinator.aimKd, 1e-9, "KD used");
+    assertEquals(120, Math.toDegrees(container.coordinator.aimMaxTurnRate), 1e-6, "max aim turn used");
 
     // Auto aim turns no faster than the max, however far off it is.
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     step(1); // let the alliance change go through before setting the pose (followAllianceChange)
     drivebase().resetOdometry(new edu.wpi.first.math.geometry.Pose2d(2, 0.8, edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-90)));
     driver.setRightTriggerAxis(1); step(2);
-    assertEquals(120, Math.abs(Math.toDegrees(container.driveWithHubAim.get().omegaRadiansPerSecond)), 1e-6, "aim turn capped");
+    assertEquals(120, Math.abs(Math.toDegrees(container.coordinator.driveWithHubAim.get().omegaRadiansPerSecond)), 1e-6, "aim turn capped");
     driver.setRightTriggerAxis(0); step(2);
 
     // Nonsense values are refused and the box shows the value in use again.
     SmartDashboard.putNumber("Tuning/Aim KP", -3); SmartDashboard.putNumber("Tuning/Aim Max Turn (deg per s)", 0);
     step(2);
-    assertEquals(4, container.aimKp, 1e-9, "negative KP refused");
+    assertEquals(4, container.coordinator.aimKp, 1e-9, "negative KP refused");
     assertEquals(4, SmartDashboard.getNumber("Tuning/Aim KP", -1), 1e-9, "box shows KP in use");
-    assertEquals(120, Math.toDegrees(container.aimMaxTurnRate), 1e-6, "zero max turn refused");
+    assertEquals(120, Math.toDegrees(container.coordinator.aimMaxTurnRate), 1e-6, "zero max turn refused");
     } finally {
       // Back to the defaults for the other tests.
       driver.setRightTriggerAxis(0);
@@ -710,19 +753,11 @@ class DriverControlsTest {
   }
 
   static boolean opEnabled() {
-    try { var f = RobotContainer.class.getDeclaredField("operatorEnabled"); f.setAccessible(true); return f.getBoolean(container); }
-    catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    return container.coordinator.operatorEnabled;
   }
 
-  /** The private drivebase, read by reflection so the robot code needn't change for tests. */
   static frc.robot.subsystems.drive.SwerveSubsystem drivebase() {
-    try {
-      var f = RobotContainer.class.getDeclaredField("drivebase");
-      f.setAccessible(true);
-      return (frc.robot.subsystems.drive.SwerveSubsystem) f.get(container);
-    } catch (ReflectiveOperationException e) {
-      throw new RuntimeException(e);
-    }
+    return container.drivebase();
   }
 
   /** Fraction of the way from closed to open the trapdoor is told to be. */

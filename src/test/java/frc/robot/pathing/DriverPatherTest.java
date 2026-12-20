@@ -52,9 +52,7 @@ class DriverPatherTest {
     requests = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
     pad = new XboxControllerSim(0);
-    var field = RobotContainer.class.getDeclaredField("drivebase");
-    field.setAccessible(true);
-    drive = (SwerveSubsystem) field.get(robot);
+    drive = robot.drivebase();
     drive.getSwerveDrive().stopOdometryThread();
   }
 

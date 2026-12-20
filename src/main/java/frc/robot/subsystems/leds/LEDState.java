@@ -34,7 +34,10 @@ public enum LEDState {
   /** Dashboard test pattern (LEDs tab dropdown). */
   DASHBOARD_TEST(LEDPriority.TEST, null),
 
-  FAULT(LEDPriority.FAULT, LEDEffect.STROBE_RED);
+  FAULT(LEDPriority.FAULT, LEDEffect.STROBE_RED),
+
+  /** Explicit dashboard blackout. */
+  OFF(LEDPriority.TEST, LEDEffect.OFF);
 
   final LEDPriority priority;
   /** null: the subsystem supplies the pattern (custom pattern, dashboard test). */
