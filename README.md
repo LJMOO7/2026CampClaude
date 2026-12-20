@@ -6,7 +6,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 
 | Area | Contents |
 | --- | --- |
-| [`frc.robot`](src/main/java/frc/robot) | Robot startup, mode transitions, controller bindings, and shared constants |
+| [`frc.robot`](src/main/java/frc/robot) | Robot lifecycle, controller bindings, subsystem coordination, manual pose fallback, and shared constants |
 | [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
 | [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field picker |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
@@ -17,7 +17,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite and `node --test src/test/js/pather-keyboard.test.mjs` for the browser keyboard tests.
 
-See the [team documentation](docs/1208-Demo-Bot-Documentation.html) for controller mappings, simulator setup, and the Elastic dashboard.
+The [team guide](docs/1208-Demo-Bot-Documentation.html) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools. See the [CI and test guide](docs/1208-Demo-Bot-Documentation.html#ci) for the full test suite.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
 
