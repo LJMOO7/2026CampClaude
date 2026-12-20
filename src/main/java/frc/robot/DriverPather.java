@@ -513,8 +513,7 @@ final class DriverPather {
    * Sim only: while the web page has focus the simulator window gets no keyboard, so the page sends the keys
    * it sees (GLFW key numbers) and they act as the documentation's keyboard table says: W A S D drive, Q E or
    * J L turn, F and G the triggers, Z X C V the A B X Y buttons, R and T the bumpers, the arrow keys the
-   * D-pad, and Return enables or disables. The keyboard is the driver (joystick 0), or the operator (joystick
-   * 1) when a real controller is already on joystick 0.
+   * D-pad, and Return enables or disables. The keys always act as the driver (joystick 0).
    *
    * <p>The window rewrites its joysticks every frame, so a quick thread rewrites these over it, but only
    * while the page says it has focus (it sends a heartbeat every 100 ms, with or without keys).
@@ -571,14 +570,17 @@ final class DriverPather {
     if (!active && !padWasActive) return;
     padWasActive = active;
     int slot = 0; // keyboard drives, as the documentation says when no controller is connected
-    if (active && !DriverStation.isJoystickConnected(slot)) { // look like a plugged-in Xbox controller
-      edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickAxisCount(slot, 6);
-      edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickButtonCount(slot, 10);
-      edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickPOVCount(slot, 1);
-    }
     var held = pageHeld;
     Boolean enabled = pageEnabled;
     for (int tries = 0; tries < 4; tries++) { // retry if the bridge or window wrote over it
+      // Look like a plugged-in Xbox controller every loop, even when something is already on the slot: the
+      // simulator window's keyboard joystick says it has 4 buttons, and the Driver Station ignores buttons
+      // past that count, so R and T (the bumpers, buttons 5 and 6) did nothing.
+      if (active) {
+        edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickAxisCount(slot, 6);
+        edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickButtonCount(slot, 10);
+        edu.wpi.first.wpilibj.simulation.DriverStationSim.setJoystickPOVCount(slot, 1);
+      }
       write(slot, held);
       if (enabled != null) edu.wpi.first.wpilibj.simulation.DriverStationSim.setEnabled(enabled);
       if (stillThere(slot) && (enabled == null || DriverStation.isEnabled() == enabled)) break;
@@ -627,6 +629,7 @@ final class DriverPather {
   private static boolean stillThere(int slot) {
     DriverStation.refreshData();
     for (int i = 0; i < 6; i++) if (DriverStation.getStickAxis(slot, i) != expectedAxes[i]) return false;
+    if (pageActive && DriverStation.getStickButtonCount(slot) < KEY_BUTTONS.length) return false;
     return DriverStation.getStickButtons(slot) == expectedButtons;
   }
 
