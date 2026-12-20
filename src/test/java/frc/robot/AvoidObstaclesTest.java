@@ -3,10 +3,34 @@ package frc.robot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import org.junit.jupiter.api.Test;
 
 class AvoidObstaclesTest {
+  @Test
+  void preventsRotatingABumperCornerIntoTheTrench() {
+    for (double x : new double[] {4.625, 11.915}) {
+      var pose = new Pose2d(x, 7.31, Rotation2d.kZero);
+      var driveThrough = AvoidObstacles.adjust(pose, new ChassisSpeeds(3, 0, 0), new ChassisSpeeds(3, 0, 0));
+      assertEquals(3, driveThrough.vxMetersPerSecond, 1e-9);
+      for (double turn : new double[] {-4, 4}) {
+        var safe = AvoidObstacles.adjust(pose, new ChassisSpeeds(3, 0, turn), driveThrough);
+        assertTrue(Math.abs(safe.omegaRadiansPerSecond) < 1.0, "bumper corner swings toward the trench");
+      }
+    }
+  }
+
+  @Test
+  void brakesBeforeAnAngledRobotReachesTheTrenchEdge() {
+    var pose = new Pose2d(4.625, 7.38, Rotation2d.fromDegrees(30));
+    var incoming = new ChassisSpeeds(0, -1.1, 0);
+    var safe = AvoidObstacles.adjust(pose, incoming, incoming);
+    assertTrue(safe.vyMetersPerSecond >= 0, "brake before the corner reaches the trench");
+  }
+
   @Test
   void openFieldIsLeftAlone() {
     var v = AvoidObstacles.adjust(new Translation2d(8.27, 4.0), new Translation2d(3, 1));

@@ -2,6 +2,9 @@ package frc.robot;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.pathplanner.lib.path.GoalEndState;
+import com.pathplanner.lib.path.PathConstraints;
+import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -169,17 +172,17 @@ class DriverPatherTest {
   }
 
   @Test
-  void sticksAreIgnoredWhileRbIsHeldAndReleaseDisableAndNewTargetStopTheTrip() {
+  void stickOverrideClearAndDisableStopTheTrip() {
     request(14, 4);
     assertFalse(active());
     hold(true);
     assertTrue(active(), status());
-    pad.setLeftY(0.8); // a stuck or bumped stick must not cancel or steer a trip RB is holding
+    pad.setLeftY(0.8); // manual takeover works even while RB is still down
     step(5);
-    assertTrue(active(), status());
+    assertFalse(active(), status());
     pad.setLeftY(0);
     step(5);
-    assertTrue(active(), status());
+    assertFalse(active(), "centering the stick must not restart the trip");
     hold(false);
     assertFalse(active());
     assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());
@@ -266,6 +269,62 @@ class DriverPatherTest {
   }
 
   @Test
+  void bezierCannotCutBackIntoWallPaddingOrCrossTheHub() {
+    var corner = new Translation2d(0.425, 0.425);
+    var open = new Translation2d(2, 3);
+    var backToWall = java.util.List.of(corner, open, corner);
+    assertEquals(1, BezierRoute.badLeg(backToWall, BezierRoute.handles(backToWall)));
+    var acrossHub = java.util.List.of(new Translation2d(2, 4), new Translation2d(8, 4));
+    assertEquals(0, BezierRoute.badLeg(acrossHub, BezierRoute.handles(acrossHub)));
+  }
+
+  @Test
+  void previewAndDriveUseTheSameBezierFromTheOriginCorner() throws Exception {
+    place(0.425, 0.425, 0);
+    var from = drive.getPose();
+    var point = new Translation2d(2, 3);
+    var limits = drive.startConstraints();
+    var constraints = new com.pathplanner.lib.path.PathConstraints(
+        Math.min(limits.maxVelocityMPS(), Constants.AutoStart.POINT_MAX_SPEED),
+        Constants.AutoStart.POINT_MAX_ACCEL, limits.maxAngularVelocityRadPerSec(),
+        limits.maxAngularAccelerationRadPerSecSq());
+    var guide = AutoStart.routeToPoint(AutoRoute.fromDeploy(), from, point, constraints);
+    assertNotNull(guide);
+    var curve = BezierRoute.fit(from, java.util.List.of(point), guide, constraints);
+    assertNotNull(curve, "a curve can leave the wall padding at the starting corner");
+    var line = drive.getSwerveDrive().field.getObject("Pather Route");
+    BezierRoute.history.clear();
+    request(point.getX(), point.getY());
+    for (int i = 0; i < 200 && line.getPoses().isEmpty(); i++) {
+      Thread.sleep(5);
+      step(1);
+    }
+    assertEquals(curve.numPoints(), line.getPoses().size());
+    for (int i = 0; i < curve.numPoints(); i++) {
+      assertEquals(0, curve.getPoint(i).position.getDistance(line.getPoses().get(i).getTranslation()), 0.001);
+    }
+    assertTrue(BezierRoute.history.isEmpty(), "a preview is not a driven curve");
+    hold(true);
+    hold(false);
+    for (int i = 0; i < 620 && active(); i++) {
+      if (status().equals("Planning")) Thread.sleep(1);
+      step(1);
+    }
+    assertEquals("Arrived", status());
+    assertEquals(1, BezierRoute.history.size());
+    var actual = BezierRoute.history.get(0);
+    assertEquals(curve.getWaypoints().size(), actual.size());
+    for (int i = 0; i < actual.size(); i++) {
+      var w = curve.getWaypoints().get(i);
+      var a = w.anchor();
+      var in = i == 0 ? a : w.prevControl();
+      var out = i == actual.size() - 1 ? a : w.nextControl();
+      assertArrayEquals(new double[] {a.getX(), a.getY(), in.getX(), in.getY(), out.getX(), out.getY()},
+          actual.get(i), 0.001);
+    }
+  }
+
+  @Test
   void drivesAroundHubsAndStopsOnBothAlliances() throws Exception {
     for (boolean red : new boolean[] {true, false}) {
       DriverStationSim.setAllianceStationId(red ? AllianceStationID.Red1 : AllianceStationID.Blue1);
@@ -320,7 +379,7 @@ class DriverPatherTest {
   }
 
   @Test
-  void releaseDuringMotionReturnsToManualAndCannotRestart() throws Exception {
+  void tapStartsAndSecondTapStopsASinglePointTrip() throws Exception {
     request(14, 2.6);
     hold(true);
     for (int i = 0; i < 150 && drive.getPose().getX() < 8.6; i++) {
@@ -329,11 +388,73 @@ class DriverPatherTest {
     }
     assertTrue(drive.getPose().getX() >= 8.6, status());
     hold(false);
+    assertTrue(active(), "the trip continues after release");
+    hold(true);
+    hold(false);
     step(35);
     assertFalse(active());
     assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());
     assertTrue(drive.getPose().getX() < 11);
     assertTrue(Math.abs(drive.getFieldVelocity().vxMetersPerSecond) < 0.1);
+  }
+
+  @Test
+  void wallEdgePicksFromEitherDepotRouteThroughTheTrench() throws Exception {
+    for (boolean mirrored : new boolean[] {false, true}) {
+      var depot = mirrored ? new Translation2d(16.056365, 1.786663) : new Translation2d(0.484635, 6.265337);
+      var pick = mirrored ? new Translation2d(10.49041, 0.45952) : new Translation2d(6.05059, 7.59248);
+      place(depot.getX(), depot.getY(), mirrored ? 180 : 0);
+      request(pick.getX(), pick.getY());
+      var coordinates = SmartDashboard.getNumberArray("Pather/Target", new double[0]);
+      assertEquals(2, coordinates.length);
+      var target = new Translation2d(coordinates[0], coordinates[1]);
+      assertTrue(target.getDistance(pick) < 0.1, "pick moved to " + target);
+      assertTrue(AvoidObstacles.gap(target) >= 0.02, "wall clearance at " + target);
+
+      hold(true);
+      hold(false);
+      double minGap = Double.POSITIVE_INFINITY;
+      boolean usedTrench = false;
+      double trenchX = mirrored ? Constants.Field.RED_HUB.getX() : Constants.Field.BLUE_HUB.getX();
+      for (int ticks = 0; ticks < 700 && active(); ticks++) {
+        for (int wait = 0; wait < 1000 && RouteDrive.PLANNING.get() > 0; wait++) Thread.sleep(1);
+        step(1);
+        var position = drive.getPose().getTranslation();
+        var bumperReach = AvoidObstacles.bumperReach(drive.getPose().getRotation());
+        minGap = Math.min(minGap, AvoidObstacles.gap(position, bumperReach));
+        usedTrench |= Math.abs(position.getX() - trenchX) < 0.1 && AutoRoute.inTrenchLane(position.getY());
+      }
+      assertEquals("Arrived", status(), drive.getPose().toString());
+      assertTrue(usedTrench, "the route should go through the trench beside the depot");
+      assertTrue(drive.getPose().getTranslation().getDistance(target) < 0.1);
+      assertTrue(minGap >= 0.01, "minimum bumper gap " + minGap);
+    }
+  }
+
+  @Test
+  void anglesIntoAllFourTrenchesWithBumperClearance() throws Exception {
+    for (double x : new double[] {4.625, 11.915}) {
+      for (double y : new double[] {0.72, 7.34}) {
+        place(x - 1.8, y, 30);
+        var target = new Translation2d(x + 1.8, y);
+        request(target.getX(), target.getY());
+        hold(true);
+        hold(false);
+        double minGap = Double.POSITIVE_INFINITY;
+        boolean usedTrench = false;
+        for (int ticks = 0; ticks < 700 && active(); ticks++) {
+          for (int wait = 0; wait < 1000 && RouteDrive.PLANNING.get() > 0; wait++) Thread.sleep(1);
+          step(1);
+          var pose = drive.getSwerveDrive().getSimulationDriveTrainPose().orElseThrow();
+          var p = pose.getTranslation();
+          usedTrench |= Math.abs(p.getX() - x) < 0.1 && AutoRoute.inTrenchLane(p.getY());
+          minGap = Math.min(minGap, AvoidObstacles.gap(p, AvoidObstacles.bumperReach(pose.getRotation())));
+        }
+        assertEquals("Arrived", status(), "trench at " + x + ", " + y + " from " + drive.getPose());
+        assertTrue(usedTrench);
+        assertTrue(minGap >= 0.01, "bumper clearance " + minGap + " at trench " + x + ", " + y);
+      }
+    }
   }
 
   @Test
@@ -432,12 +553,116 @@ class DriverPatherTest {
         Translation2d now = drive.getPose().getTranslation();
         maxPast = Math.max(maxPast, now.minus(goal).getX() * dir.getX() + now.minus(goal).getY() * dir.getY());
       }
-      assertEquals("Arrived", status());
+      assertEquals("Arrived", status(), java.util.Arrays.toString(c));
       assertTrue(maxPast < 0.12, "overshot by " + maxPast + " going to " + goal);
       step(30);
       assertTrue(drive.getPose().getTranslation().getDistance(goal) < 0.1);
       hold(false);
     }
+  }
+
+  @Test
+  void blockedCurveSplitsAroundHubWithoutAStopAtTheJoin() throws Exception {
+    var grid = AutoRoute.fromDeploy();
+    var start = new Pose2d(2.54, 4, Rotation2d.kZero);
+    var target = new Translation2d(8, 4);
+    var limits = new PathConstraints(Constants.AutoStart.POINT_MAX_SPEED,
+        Constants.AutoStart.POINT_MAX_ACCEL, 6, 12);
+    var targets = java.util.List.of(target);
+    var straight = new PathPlannerPath(PathPlannerPath.waypointsFromPoses(
+        java.util.List.of(start, new Pose2d(target, Rotation2d.kZero))),
+        limits, null, new GoalEndState(0, Rotation2d.kZero));
+    assertNull(BezierRoute.fit(start, targets, straight, limits));
+    assertNotNull(RouteDrive.fitRoute(grid, start, targets, null, limits));
+    var path = RouteDrive.fitRoute(grid, start, targets, straight, limits);
+    assertNotNull(path);
+    assertTrue(path.getWaypoints().size() >= 3);
+    assertTrue(grid.forBumpers(AutoStart.pointReach(start.getRotation())).isTraversable(path.getPathPoses()));
+    assertEquals(0, path.getGoalEndState().velocityMPS());
+    assertEquals(target, path.getWaypoints().get(path.getWaypoints().size() - 1).anchor());
+    assertNull(RouteDrive.fitRoute(grid, start, java.util.List.of(Constants.Field.BLUE_HUB), null, drive.startConstraints()));
+
+    place(start.getX(), start.getY(), 0);
+    var follow = drive.followPath(path);
+    scheduler.schedule(follow);
+    double minGap = 99, slowest = 99;
+    for (int i = 0; i < 600 && follow.isScheduled(); i++) {
+      step(1);
+      var here = drive.getPose().getTranslation();
+      minGap = Math.min(minGap, AvoidObstacles.gap(here));
+      if (here.getDistance(start.getTranslation()) > 1 && here.getDistance(target) > 1) {
+        var v = drive.getFieldVelocity();
+        slowest = Math.min(slowest, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond));
+      }
+    }
+    assertFalse(follow.isScheduled());
+    assertTrue(slowest > 0.5 && slowest < 99, "speed through the detour " + slowest);
+    assertTrue(minGap >= 0, "minimum gap " + minGap);
+    assertTrue(drive.getPose().getTranslation().getDistance(target) < 0.3);
+  }
+
+  @Test
+  void repeatedPointAdditionsWhileDriving() throws Exception {
+    place(1.3, 0.75, 0);
+    request(4.5, 0.75);
+    hold(true);
+    hold(false);
+    int added = 0;
+    double minSpeed = Double.POSITIVE_INFINITY;
+    double minGap = Double.POSITIVE_INFINITY;
+    for (int ticks = 0; ticks < 550 && active(); ticks++) {
+      double x = drive.getPose().getX();
+      if (added < 12 && x > 2.3 + added * 0.82) {
+        requests.set(new double[] {5.3 + added * 0.82, 0.75});
+        added++;
+      }
+      // Let the planner run concurrently with the drive loop as new points come in.
+      Thread.sleep(10);
+      step(1);
+      var pose = drive.getPose();
+      var speed = drive.getFieldVelocity().vxMetersPerSecond;
+      minGap = Math.min(minGap, AvoidObstacles.gap(pose.getTranslation()));
+      if (x > 4.5 && x < 11.0) minSpeed = Math.min(minSpeed, speed);
+    }
+    assertEquals(12, added);
+    assertEquals("Arrived", status());
+    assertTrue(drive.getPose().getTranslation().getDistance(new Translation2d(14.32, 0.75)) < 0.1);
+    assertTrue(minGap >= 0, "minimum gap " + minGap);
+    assertTrue(minSpeed > 3.2 && Double.isFinite(minSpeed), "minimum speed " + minSpeed);
+  }
+
+  @Test
+  void keepsAcceleratingWhileStraightTargetsAreAdded() throws Exception {
+    place(2, 0.75, 0);
+    request(6.5, 0.75);
+    hold(true);
+    hold(false);
+    double peak = 0, minGap = 99, worstDip = 0, atLastAddition = 0;
+    int added = 0;
+    for (int ticks = 0; ticks < 650 && active(); ticks++) {
+      for (int w = 0; w < 1000 && RouteDrive.PLANNING.get() > 0; w++) Thread.sleep(1);
+      var here = drive.getPose().getTranslation();
+      if (added < 6 && here.getX() > 2.4 + added * 0.6) {
+        requests.set(new double[] {8 + added * 1.2, 0.75});
+        added++;
+        atLastAddition = drive.getFieldVelocity().vxMetersPerSecond;
+      }
+      step(1);
+      var v = drive.getFieldVelocity();
+      double speed = Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond);
+      if (here.getX() < 9.5) {
+        worstDip = Math.max(worstDip, peak - speed);
+        peak = Math.max(peak, speed);
+      }
+      minGap = Math.min(minGap, AvoidObstacles.gap(here));
+    }
+    assertEquals(6, added);
+    assertEquals("Arrived", status());
+    assertTrue(minGap >= 0, "minimum gap " + minGap);
+    assertTrue(atLastAddition > 3, "speed while adding points " + atLastAddition);
+    assertTrue(peak > 3.4, "peak speed " + peak);
+    assertTrue(worstDip < 0.25, "slowed down by " + worstDip);
+    assertTrue(drive.getPose().getTranslation().getDistance(new Translation2d(14, 0.75)) < 0.1);
   }
 
   @Test
@@ -455,7 +680,9 @@ class DriverPatherTest {
     String where = "";
     boolean cruising = false;
     for (int i = 0; i < 1500 && (i < 5 || active() || drive.getPose().getTranslation().getDistance(second) > 0.3); i++) {
-      if (status().equals("Planning")) Thread.sleep(1);
+      // An appended point changes the status while the background planner is still working.
+      // Keep simulated time from racing ahead of it, as in TrainingBase.
+      for (int wait = 0; wait < 1000 && RouteDrive.PLANNING.get() > 0; wait++) Thread.sleep(1);
       step(1);
       var v = drive.getFieldVelocity();
       double speed = Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond);
@@ -503,19 +730,20 @@ class DriverPatherTest {
   }
 
   @Test
-  void releasingRbAndPressingAgainGoesStraightToTheSecondPoint() throws Exception {
+  void secondTapSkipsToTheNextPoint() throws Exception {
     place(14, 4, 180);
     request(11, 4);
     hold(true);
     request(9, 6);
     step(10);
-    hold(false); // gives up on the first point
-    assertFalse(active());
-    hold(true);
+    hold(false);
+    assertTrue(active(), "the trip continues after release");
+    hold(true); // skip the first point
     assertTrue(active(), status());
     Translation2d second = new Translation2d(9, 6);
     for (int i = 0; i < 1500 && (i < 5 || active()); i++) {
-      if (status().equals("Planning")) Thread.sleep(1);
+      // A skip replans on the move without setting the status to "Planning".
+      for (int wait = 0; wait < 1000 && RouteDrive.PLANNING.get() > 0; wait++) Thread.sleep(1);
       step(1);
     }
     assertTrue(drive.getPose().getTranslation().getDistance(second) < 0.3, "ended at " + drive.getPose());
@@ -558,24 +786,5 @@ class DriverPatherTest {
     assertTrue(closest < 0.4, "skipped the first point: " + closest);
     assertTrue(atFirst > 0.5, "stopped at the first point: " + atFirst);
     assertTrue(drive.getPose().getTranslation().getDistance(second) < 0.3, "ended at " + drive.getPose());
-  }
-
-  @Test
-  void aCorrectionFromThePageIsAppendedToTheTrainingFile() throws Exception {
-    var file = java.nio.file.Path.of("training", "pather-corrections.jsonl");
-    long before = java.nio.file.Files.exists(file) ? java.nio.file.Files.readAllLines(file).size() : 0;
-    var publisher = NetworkTableInstance.getDefault().getStringTopic("/SmartDashboard/Pather/Report").publish();
-    String marker = "{\"version\":1,\"note\":\"unit-test-" + System.nanoTime() + "\",\"corrected\":[[1,2],[3,4]]}";
-    publisher.set(marker);
-    NetworkTableInstance.getDefault().flush();
-    for (int i = 0; i < 20 && SmartDashboard.getNumber("Pather/Reports Saved", 0) < 1; i++) {
-      Thread.sleep(10);
-      step(1);
-    }
-    var lines = java.nio.file.Files.readAllLines(file);
-    assertEquals(before + 1, lines.size());
-    assertEquals(marker, lines.get(lines.size() - 1));
-    // remove the test's own line so the real data stays clean
-    java.nio.file.Files.write(file, lines.subList(0, lines.size() - 1));
   }
 }

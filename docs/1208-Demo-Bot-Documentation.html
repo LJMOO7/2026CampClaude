@@ -226,7 +226,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
         <button type="button" data-role="driver" aria-pressed="true">Driver <span>port 0</span></button>
         <button type="button" data-role="operator" aria-pressed="false" id="operator">Operator <span>port 1</span></button>
       </div>
-      <p class="fig-note" data-for="driver">LB toggles agitation. Hold RB to drive to the selected point.</p>
+      <p class="fig-note" data-for="driver">LB toggles agitation. Tap RB to start. Move a stick to stop.</p>
       <p class="fig-note" data-for="operator" hidden>Works only while the driver has it on (D-pad up), and the sticks only while the driver’s sticks are centered.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1000 462" role="img" aria-label="Game controller with each control labeled">
@@ -277,7 +277,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub (+ on a Switch controller). The robot moves to your alliance’s origin corner (not this spot) by itself when the sim starts and when you change alliance (Alliance Station in the Sim Controller Bridge).</td></tr>
       <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading. A warning alert shows while fake readings are in.</td></tr>
       <tr><td>Back</td><td>Fix position by hand</td><td class="wrap">Press to turn on or off (− on a Switch controller). For when the robot’s position is lost and there are no AprilTags to correct it. While on, the wheels stay stopped and the sticks slide and turn only the robot’s position on the field. Line the robot on the <b>Field</b> tile up with where it really is (Y slow mode helps for small moves), then press Back again to drive normally from there. A <b>Pose-Only Driving</b> alert shows while it’s on. The robot must be enabled. Nothing blocks it: it goes through the hub, walls and other field elements. In the sim the robot drives with the normal physics (wheels, acceleration, momentum) and only stops colliding, until you press Back again.</td></tr>
-      <tr><td>Right bumper</td><td>Drive to point</td><td class="wrap">Hold in Teleop to drive to the picked point. Release to stop. See <a href="#f-pather">Drive to a point</a>.</td></tr>
+      <tr><td>Right bumper</td><td>Drive to point</td><td class="wrap">Tap in Teleop to start. Tap again to skip a point. Move a stick to stop. See <a href="#f-pather">Drive to a point</a>.</td></tr>
     </table>
     <h4>Operator (port 1)</h4>
     <table>
@@ -291,14 +291,15 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   </details>
 
   <h3 id="keyboard">Keyboard (simulator only)</h3>
-  <p>Through the Sim Controller Bridge. Keys only count while the sim, AdvantageScope or Elastic is in front (or the Driver Station, when the bridge is using the real Driver Station).</p>
+  <p><b>Field map</b> — In the simulator, the focused <a href="http://127.0.0.1:5800/pather.html">path picker</a> uses the driver keys below on joystick 0, even with a controller connected. Select Teleop and press Return if disabled. Click outside the note box before driving. Switch windows to give control back to the simulator or bridge.</p>
+  <p><b>Sim Controller Bridge</b> — Keys only count while the sim, AdvantageScope or Elastic is in front (or the Driver Station, when the bridge is using the real Driver Station).</p>
   <div class="fig" id="kb-fig">
     <div class="fig-bar">
       <div class="seg" role="group" aria-label="Keyboard role">
         <button type="button" data-role="driver" aria-pressed="true">No controller <span>keyboard drives</span></button>
         <button type="button" data-role="operator" aria-pressed="false">Controller connected <span>keyboard is operator</span></button>
       </div>
-      <p class="fig-note" data-for="driver">R toggles agitation. Hold T to drive to the selected point. There’s no key for Start.</p>
+      <p class="fig-note" data-for="driver">R toggles agitation. Tap T to start. Use WASD to take over. There’s no key for Start.</p>
       <p class="fig-note" data-for="operator" hidden>The controller drives; the keyboard gets the operator’s sticks and triggers.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1160 452" role="img" aria-label="Keyboard with each used key labeled">
@@ -320,6 +321,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td><kbd>R</kbd> / <kbd>T</kbd></td><td>Left bumper / right bumper</td></tr>
       <tr><td>Arrow keys</td><td>D-pad</td></tr>
       <tr><td><kbd>Return</kbd></td><td>Enable or disable</td></tr>
+      <tr><td><kbd>P</kbd></td><td>Freeze or resume the simulator (field map only)</td></tr>
     </table>
   </details>
 </section>
@@ -331,10 +333,10 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <h3 id="f-pather">Drive to a point</h3>
   <ol>
     <li>Choose a point in Elastic’s <b>Pather</b> tab, no website needed: pick a named <b>Spot</b> from the list (Red or Blue Trench 1 and 2, Bump 1 and 2, zones, hub sides), or type <b>X</b> and <b>Y</b> in metres and flip <b>Go to X Y</b>. <b>Clear point</b> removes it. For any spot on the field, open <a href="http://127.0.0.1:5800/pather.html">the field map</a> and click it (on the robot use its address in place of 127.0.0.1); keep it in a small window beside Elastic, it reconnects by itself. Elastic’s Field widget only displays; it cannot send clicks. You can pick a point in any mode, even disabled. A picked point never moves the robot and stays until you pick another or clear it.</li>
-    <li>Check the target and robot position on the page or Elastic’s Pather tab. RB is read from the driver controller, so Elastic or any other window can have focus. The browser does not receive drive keys.</li>
-    <li>In Teleop, press and hold <b>RB</b> (<kbd>T</kbd> on the driver keyboard). The robot holds its heading and stops at the point. The sticks are ignored while RB is held. Release RB to stop and drive normally. Starting again needs a new press, and picking a new point stops the trip too. An RB already held when the robot was enabled does nothing until it is released.</li>
+    <li>Check the target and robot position on the map or Elastic’s Pather tab. In Teleop, tap <b>RB</b> (<kbd>T</kbd> on the driver keyboard) to start. Release it before pressing again if you held it through enable.</li>
+    <li>The trip continues after release. Pick more points while driving to visit them in order. Tap RB or T again to skip the current point or cancel if it’s the last one. Move a stick or use WASD to take over immediately.</li>
   </ol>
-  <p>The planner uses fixed field obstacles and the estimated pose. Watch for other robots and loose objects. If the route is blocked, release RB and choose a clearer point. Pose-only mode and X lock prevent starting a trip.</p>
+  <p>The planner uses fixed field obstacles and the estimated pose. Watch for other robots and loose objects. If the route is blocked, move a stick to stop and choose a clearer point. Pose-only mode and X lock prevent starting a trip.</p>
 
   <h3 id="f-speed">Speed and slow mode</h3>
   <ul>
@@ -536,7 +538,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><th>Problem</th><th>Check</th></tr>
     <tr><td>Robot doesn’t move</td><td class="wrap">Is <b>Status</b> green? Press <kbd>Return</kbd> with the sim in front. Is Swerve Lock on (<b>Drive → Swerve Mode Status</b>)? Press B. In the sim, did you turn off the Sim GUI’s DS?</td></tr>
     <tr><td>Controller does nothing in the sim</td><td class="wrap">After rebuilding the bridge, re-grant it <b>System & App Protection Override</b> (Accessibility) and <b>Input Monitoring</b> in System Settings → Privacy &amp; Security.</td></tr>
-    <tr><td>Keyboard does nothing</td><td class="wrap">Keys only count while the sim, AdvantageScope or Elastic is in front. With a controller connected, the keyboard is the operator, so check that the operator is on.</td></tr>
+    <tr><td>Keyboard does nothing</td><td class="wrap">On the field map, check the connection, enable Teleop and click outside the note box. For the bridge, focus the sim, AdvantageScope or Elastic and check the keyboard’s joystick assignment.</td></tr>
     <tr><td>Driver Station sees no controller input (Windows)</td><td class="wrap">Is the <b>Virtual Xbox controller</b> setting on and are <b>Driver</b> and <b>Operator</b> in USB slots 0 and 1? Is the controller connected to the VM or PC (the bridge log, <code>%APPDATA%\Sim Controller Bridge\bridge.log</code>, says <i>Controller connected</i>)? For the keyboard, click the Driver Station first.</td></tr>
     <tr><td>Bridge doesn’t follow the Driver Station</td><td class="wrap">The bridge log should say <i>Connected to the simulator</i>. If it says <i>Can’t connect to the simulator</i>, start the sim first (only one WebSocket client can connect at a time). The bridge follows the Driver Station’s enable, mode and alliance station.</td></tr>
     <tr><td>Bridge icon is a bare controller outline</td><td class="wrap">No simulator is running, or it’s still starting.</td></tr>
@@ -719,8 +721,8 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       driver: { a: "Turn", as: "Right stick", d: "Same as Q and E, for your right hand: J turns left, L turns right." },
       operator: { a: "Turn", as: "Right stick", d: "Same as Q and E, for your right hand: J turns left, L turns right." } },
     { id: "ret", t: ["return"], side: "top", x: 760, y: 46, to: [c("return")], k: "Return",
-      driver: { a: "Enable / disable", d: "Toggles the robot on and off through the bridge, like the Driver Station’s Enable button." },
-      operator: { a: "Enable / disable", d: "Toggles the robot on and off through the bridge, like the Driver Station’s Enable button." } },
+      driver: { a: "Enable / disable", d: "Toggles the simulator between enabled and disabled." },
+      operator: { a: "Enable / disable", d: "Toggles the simulator between enabled and disabled." } },
     { id: "wasd", t: ["w", "a", "s", "d"], side: "bottom", x: 70, y: 396, to: [c("a")], k: "W A S D",
       driver: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Field-relative, like the stick." },
       operator: { a: "Drive", as: "Left stick", d: "W forward, S back, A left, D right. Only while the controller’s sticks are centered." } },

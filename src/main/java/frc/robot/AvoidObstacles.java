@@ -1,7 +1,9 @@
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import java.util.List;
 
 /**
@@ -137,6 +139,14 @@ public final class AvoidObstacles {
   /** Centre to corner of the bumpered robot: the furthest any part of it reaches at any heading. */
   private static final double CORNER_REACH =
       Math.hypot(Constants.ROBOT_LENGTH_WITH_BUMPERS, Constants.ROBOT_WIDTH_WITH_BUMPERS) / 2;
+  private static final double BUMPER_CLEARANCE_METERS = 0.06;
+  private static final double REACTION_SECONDS = 0.08;
+  private static final double TURN_BRAKE_RAD_PER_SEC_SQUARED = 12.0;
+  private record Contact(double distance, double nx, double ny, Box box) {
+    double padding() {
+      return box != null && box.hx < 0.1 && box.hy > 0.3 ? POST_MARGIN : 0;
+    }
+  }
 
   private AvoidObstacles() {}
 
@@ -175,9 +185,9 @@ public final class AvoidObstacles {
     return best;
   }
 
-  /** Every obstacle and wall as {distance, normal x, normal y} (normal points away from it). */
-  private static List<double[]> all(Translation2d pos) {
-    var out = new java.util.ArrayList<double[]>();
+  /** The distance and outward normal to each obstacle and wall. */
+  private static List<Contact> all(Translation2d pos) {
+    var out = new java.util.ArrayList<Contact>();
     for (Box b : BOXES) {
       double[] p = b.local(pos.getX(), pos.getY());
       double dx = Math.abs(p[0]) - b.hx;
@@ -199,69 +209,127 @@ public final class AvoidObstacles {
         ny = Math.signum(p[1]);
       }
       double[] n = b.toField(nx, ny);
-      out.add(new double[] {d, n[0], n[1]});
+      out.add(new Contact(d, n[0], n[1], b));
     }
-    out.add(new double[] {pos.getX(), 1, 0});
-    out.add(new double[] {FIELD_X - pos.getX(), -1, 0});
-    out.add(new double[] {pos.getY(), 0, 1});
-    out.add(new double[] {FIELD_Y - pos.getY(), 0, -1});
+    out.add(new Contact(pos.getX(), 1, 0, null));
+    out.add(new Contact(FIELD_X - pos.getX(), -1, 0, null));
+    out.add(new Contact(pos.getY(), 0, 1, null));
+    out.add(new Contact(FIELD_Y - pos.getY(), 0, -1, null));
     return out;
   }
 
   /**
-   * The velocity (field relative, m/s) to drive instead of {@code v}, so the robot at
-   * {@code pos} doesn't run into anything. It leaves the planned route alone unless the
-   * robot could no longer stop short of something: for each obstacle it looks ahead along
-   * the velocity (a small simulation of braking at {@code BRAKE_DECEL}) and only takes out
-   * the part of the speed heading into that obstacle that the remaining gap can't absorb.
-   * Driving past or along an obstacle is untouched.
+   * Guard an automatic drive command in field coordinates, including the bumper corners as the
+   * robot turns. Leave room for reaction time and for the measured velocity to brake.
    */
+  public static ChassisSpeeds adjust(Pose2d pose, ChassisSpeeds wanted, ChassisSpeeds measured) {
+    var contacts = all(pose.getTranslation());
+    double heading = pose.getRotation().getRadians();
+    double omega = wanted.omegaRadiansPerSecond;
+    double measuredSweep = turnToRest(measured.omegaRadiansPerSecond);
+    double turn = turnToRest(omega);
+    double scale = 1.0;
+    for (var contact : contacts) {
+      double reach = bumperProjection(contact, heading);
+      double room = Math.max(reach, contact.distance - contact.padding() - BUMPER_CLEARANCE_METERS);
+      if (sweptProjection(contact, heading, turn) > room + 1e-9) {
+        double lower = 0, upper = scale;
+        for (int i = 0; i < 8; i++) {
+          double middle = (lower + upper) / 2;
+          if (sweptProjection(contact, heading, turnToRest(omega * middle)) <= room + 1e-9) {
+            lower = middle;
+          } else {
+            upper = middle;
+          }
+        }
+        scale = lower;
+      }
+    }
+    omega *= scale;
+
+    double vx = wanted.vxMetersPerSecond, vy = wanted.vyMetersPerSecond;
+    double decel = Constants.Avoid.BRAKE_DECEL;
+    double reactionSpeed = decel * REACTION_SECONDS;
+    double commandedSweep = turnToRest(omega);
+    for (var contact : contacts) {
+      if (contact.box != null
+          && !canReach(contact, pose.getTranslation(), vx, vy, heading, commandedSweep, measuredSweep)
+          && !canReach(contact, pose.getTranslation(), measured.vxMetersPerSecond, measured.vyMetersPerSecond,
+              heading, commandedSweep, measuredSweep)) continue;
+      double reach = Math.max(sweptProjection(contact, heading, commandedSweep),
+          sweptProjection(contact, heading, measuredSweep));
+      double gap = contact.distance - reach - contact.padding();
+      double room = Math.max(0, gap - BUMPER_CLEARANCE_METERS);
+      double allowed = Math.sqrt(reactionSpeed * reactionSpeed + 2 * decel * room) - reactionSpeed;
+      double incoming = -(measured.vxMetersPerSecond * contact.nx + measured.vyMetersPerSecond * contact.ny);
+      // Brake harder if the measured motion has already eaten into the stopping distance.
+      if (incoming > allowed + 0.1) allowed = 0.0;
+      if (gap < 0) allowed = -Math.min(Constants.Avoid.MAX_PUSH_OUT_MPS, -4 * gap);
+      double closing = -(vx * contact.nx + vy * contact.ny);
+      if (closing > allowed) {
+        vx += contact.nx * (closing - allowed);
+        vy += contact.ny * (closing - allowed);
+      }
+    }
+    return new ChassisSpeeds(vx, vy, omega);
+  }
+
+  /** Check the finite obstacle, so travel past a corner is not braked like travel toward a wall. */
+  private static boolean canReach(Contact contact, Translation2d from, double vx, double vy,
+      double heading, double commandedSweep, double measuredSweep) {
+    var box = contact.box;
+    double time = REACTION_SECONDS + Math.hypot(vx, vy) / (2 * Constants.Avoid.BRAKE_DECEL);
+    var start = box.local(from.getX(), from.getY());
+    var finish = box.local(from.getX() + vx * time, from.getY() + vy * time);
+    double low = 0, high = 1;
+    double boxAngle = Math.toRadians(box.degrees);
+    for (int axis = 0; axis < 2; axis++) {
+      double angle = boxAngle + axis * Math.PI / 2;
+      var normal = new Contact(0, Math.cos(angle), Math.sin(angle), null);
+      double reach = Math.max(sweptProjection(normal, heading, commandedSweep),
+          sweptProjection(normal, heading, measuredSweep));
+      double halfSize = (axis == 0 ? box.hx : box.hy) + reach + contact.padding() + BUMPER_CLEARANCE_METERS;
+      double delta = finish[axis] - start[axis];
+      if (Math.abs(delta) < 1e-9) {
+        if (Math.abs(start[axis]) > halfSize) return false;
+        continue;
+      }
+      double first = (-halfSize - start[axis]) / delta, last = (halfSize - start[axis]) / delta;
+      low = Math.max(low, Math.min(first, last));
+      high = Math.min(high, Math.max(first, last));
+      if (low > high) return false;
+    }
+    return true;
+  }
+
+  private static double turnToRest(double omega) {
+    return omega * (REACTION_SECONDS + Math.abs(omega) / (2 * TURN_BRAKE_RAD_PER_SEC_SQUARED));
+  }
+
+  private static double bumperProjection(Contact contact, double heading) {
+    double along = contact.nx * Math.cos(heading) + contact.ny * Math.sin(heading);
+    double across = -contact.nx * Math.sin(heading) + contact.ny * Math.cos(heading);
+    return (Constants.ROBOT_LENGTH_WITH_BUMPERS * Math.abs(along)
+        + Constants.ROBOT_WIDTH_WITH_BUMPERS * Math.abs(across)) / 2;
+  }
+
+  private static double sweptProjection(Contact contact, double heading, double turn) {
+    if (Math.abs(turn) >= Math.PI / 2) return CORNER_REACH;
+    double reach = Math.max(bumperProjection(contact, heading), bumperProjection(contact, heading + turn));
+    double diagonal = Math.atan2(Constants.ROBOT_WIDTH_WITH_BUMPERS, Constants.ROBOT_LENGTH_WITH_BUMPERS);
+    double normal = Math.atan2(contact.ny, contact.nx);
+    double low = heading + Math.min(0, turn), high = heading + Math.max(0, turn);
+    for (double angle : new double[] {normal - diagonal, normal + diagonal}) {
+      double peak = angle + Math.PI * Math.ceil((low - angle) / Math.PI);
+      if (peak <= high) return CORNER_REACH;
+    }
+    return reach;
+  }
+
+  /** Translational guard for a square robot with no measured motion. */
   public static Translation2d adjust(Translation2d pos, Translation2d v) {
-    double vx = v.getX();
-    double vy = v.getY();
-    double r = Constants.Avoid.ROBOT_RADIUS_METERS;
-    double speed = Math.hypot(vx, vy);
-    if (speed > 1e-6) {
-      // Small simulation: keep going at this velocity until it would have stopped (braking
-      // at BRAKE_DECEL). Does that path come within the robot's radius of anything?
-      double stopDistance = speed * speed / (2 * Constants.Avoid.BRAKE_DECEL) + 0.1;
-      boolean collision = false;
-      for (double d = 0; d <= stopDistance; d += 0.05) {
-        var at = new Translation2d(pos.getX() + vx / speed * d, pos.getY() + vy / speed * d);
-        if (gap(at) < 0) {
-          collision = true;
-          break;
-        }
-      }
-      if (collision) {
-        // It would hit: take out the part of the speed heading into each thing the gap
-        // can't absorb. (A planned route that passes by with room is left alone.)
-        for (double[] o : all(pos)) {
-          double gap = o[0] - r;
-          double closing = -(vx * o[1] + vy * o[2]);
-          if (gap > Constants.Avoid.LOOK_RANGE_METERS || closing <= 0) {
-            continue;
-          }
-          double allowed = Math.sqrt(2 * Constants.Avoid.BRAKE_DECEL * Math.max(0, gap));
-          if (closing > allowed) {
-            vx += o[1] * (closing - allowed);
-            vy += o[2] * (closing - allowed);
-          }
-        }
-      }
-    }
-    // Already touching: move out, at least a little.
-    for (double[] o : all(pos)) {
-      double overlap = r - o[0];
-      if (overlap > 0) {
-        double out = vx * o[1] + vy * o[2];
-        double wanted = Math.min(Constants.Avoid.MAX_PUSH_OUT_MPS, overlap * 4);
-        if (out < wanted) {
-          vx += o[1] * (wanted - out);
-          vy += o[2] * (wanted - out);
-        }
-      }
-    }
-    return new Translation2d(vx, vy);
+    var safe = adjust(new Pose2d(pos, Rotation2d.kZero),
+        new ChassisSpeeds(v.getX(), v.getY(), 0), new ChassisSpeeds());
+    return new Translation2d(safe.vxMetersPerSecond, safe.vyMetersPerSecond);
   }
 }

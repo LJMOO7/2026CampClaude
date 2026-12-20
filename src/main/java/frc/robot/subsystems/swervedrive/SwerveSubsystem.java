@@ -439,11 +439,13 @@ public class SwerveSubsystem extends SubsystemBase {
     if (wanted.getNorm() > top) {
       wanted = wanted.times(top / wanted.getNorm());
     }
-    var safe = AvoidObstacles.adjust(pose.getTranslation(), wanted);
+    var safe = AvoidObstacles.adjust(pose,
+        new ChassisSpeeds(wanted.getX(), wanted.getY(), field.omegaRadiansPerSecond),
+        getFieldVelocity());
     lastCommandedSpeed = Math.hypot(field.vxMetersPerSecond, field.vyMetersPerSecond);
-    lastAvoidChange = safe.minus(wanted).getNorm();
-    return ChassisSpeeds.fromFieldRelativeSpeeds(
-        new ChassisSpeeds(safe.getX(), safe.getY(), field.omegaRadiansPerSecond), pose.getRotation());
+    lastAvoidChange = Math.hypot(safe.vxMetersPerSecond - wanted.getX(), safe.vyMetersPerSecond - wanted.getY())
+        + Math.abs(safe.omegaRadiansPerSecond - field.omegaRadiansPerSecond);
+    return ChassisSpeeds.fromFieldRelativeSpeeds(safe, pose.getRotation());
   }
 
   /** Sim only: stops the simulated robot dead, so a teleport doesn't carry the old speed. */
@@ -472,10 +474,10 @@ public class SwerveSubsystem extends SubsystemBase {
           this::getRobotVelocity,
           // ChassisSpeeds supplier. MUST BE ROBOT RELATIVE
           (speedsRobotRelative, moduleFeedForwards) -> {
+            speedsRobotRelative = frc.robot.Traffic.giveWay(speedsRobotRelative, getPose());
             if (avoidObstacles) {
               speedsRobotRelative = avoid(speedsRobotRelative);
             }
-            speedsRobotRelative = frc.robot.Traffic.giveWay(speedsRobotRelative, getPose());
             // The original wheel forces may still push into the wall after a braking
             // correction. In that case follow just the adjusted velocity setpoints.
             if (enableFeedforward && !(avoidObstacles && lastAvoidChange > 1e-3) && frc.robot.Traffic.others.isEmpty()) {

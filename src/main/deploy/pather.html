@@ -19,9 +19,6 @@
   #connection::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor }
   #freezeNote { color: var(--muted); font-size: 13px }
   #freezeNote.frozen { color: #7fd0ff; font-weight: 700 }
-  #sim polyline { fill: none; stroke-linejoin: round; stroke-linecap: round }
-  #field.simming { cursor: cell; touch-action: none }
-  #field.simming #pin, #field.batching #pin, #field.batching #queue, #field.batching #route, #field.batching #next, #field.simming #queue, #field.simming #route, #field.simming #next { display: none } /* the real picked points, not the made-up trip's */
   #connection.live, #status.driving { color: var(--live) }
   select, button, kbd { background: #202d39; border: 1px solid #485a6b; border-radius: 7px; font: inherit; color: inherit; padding: 8px 12px }
   select, button { cursor: pointer }
@@ -30,13 +27,6 @@
   kbd { padding: 2px 6px; font-size: .9em; font-weight: bold }
   .bar { margin: 14px 0 10px; padding: 10px 15px; background: #192330; border-radius: 9px }
   #status { font-weight: 600; overflow-wrap: anywhere; flex: 1 1 260px }
-  .bar[hidden] { display: none }
-  .tools { display: flex; gap: 6px }
-  button.on { background: #2f6b5a; border-color: var(--live) }
-  input { background: #202d39; border: 1px solid #485a6b; border-radius: 7px; font: inherit; color: inherit; padding: 8px 12px }
-  #fixSave { background: #2f6b5a; border-color: var(--live) }
-  #field.fixing { cursor: default }
-  #fix circle { cursor: grab; stroke: #0d1219; stroke-width: .03 }
   #coords { font: 600 14px ui-monospace, monospace; color: var(--pin) }
   #field { display: block; width: 100%; background: #16222c; touch-action: manipulation; cursor: crosshair; user-select: none }
     footer { margin-top: 10px; color: var(--muted); font-size: 14px }
@@ -44,6 +34,7 @@
   .legend b { color: #f2f8ff }
   .legend span { color: var(--pin) }
   .legend i { color: var(--live); font-style: normal }
+  .legend svg { width: 16px; height: 16px; margin-right: 5px; vertical-align: -3px; overflow: visible }
   @media (max-width: 580px) {
     main { padding: 9px }
     header, .bar { gap: 8px }
@@ -53,8 +44,6 @@
     #status { flex-basis: 100% }
   }
 
-  .stack { display: flex; flex-direction: column; gap: 6px }
-  .stack button { width: 100% }
   #stage { position: relative }
   #fullscreen { position: absolute; top: 8px; right: 8px; z-index: 2; width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; background: #202d39cc }
   #stage.full { position: fixed; inset: 0; z-index: 50; background: #0d1219; display: flex; align-items: center; justify-content: center }
@@ -63,8 +52,7 @@
   #stage:fullscreen #field { width: 100%; height: 100% }
   body.noscroll { overflow: hidden }
   @media (pointer: coarse) {
-    select, button, input { min-height: 44px }
-    .tools { flex-wrap: wrap }
+    select, button { min-height: 44px }
     #stage #fullscreen { min-height: 44px }
   }
   /* phone held upright: everything stacks, buttons share the row, the long help text goes */
@@ -73,9 +61,8 @@
     header { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
     header h1 { grid-column: 1 / -1 }
     #connection { grid-column: 1; margin: 0 }
-    .stack { grid-column: 2 }
     header select { grid-column: 1 / -1; width: 100% }
-    .bar > button, .tools button { flex: 1 1 40% }
+    .bar > button { flex: 1 1 40% }
     #coords { flex-basis: 100% }
     footer > span:not(#inputs) { display: none }
     .legend { gap: 10px; font-size: 13px }
@@ -86,7 +73,7 @@
     header { gap: 6px; flex-wrap: nowrap }
     h1 { font-size: 15px; white-space: nowrap }
     #connection { font-size: 12px }
-    select, button, input { padding: 4px 8px; font-size: 12px; min-height: 36px }
+    select, button { padding: 4px 8px; font-size: 12px; min-height: 36px }
     .bar { margin: 4px 0; padding: 4px 8px; gap: 6px }
     #status { flex-basis: 160px; font-size: 13px }
     #field { max-height: calc(100dvh - 118px); margin: auto }
@@ -124,46 +111,6 @@
     <div id="status" role="status">Waiting for robot data…</div>
     <span id="coords"></span>
     <button id="clear" disabled>Clear point</button>
-    <button id="fixStart" disabled title="Freeze this route, then drag it where it should have gone">Wrong path? Fix it</button>
-    <button id="simStart" disabled title="Drive this route in a simulator, highlight the bad parts and have them remade">Run simulator</button>
-  </div>
-  <div class="bar" id="batchBar" hidden>
-    <b>Training waves</b>
-    <span class="tools">
-      <button id="batchStart">Start</button>
-      <button id="batchStop">Stop</button>
-      <button id="batchClose">Close</button>
-    </span>
-    <span id="batchInfo">Up to 20 waves of 20 real trips, driven by the robot code at its normal speeds.</span>
-    <div id="batchTable" style="font-size:12px;line-height:1.5;margin-top:6px"></div>
-  </div>
-  <div class="bar" id="simBar" hidden>
-    <b id="simHelp">Run the simulator, then paint over the parts of the route that need work.</b>
-    <span class="tools">
-      <button id="simNew" title="Plan a different made-up trip">New path</button>
-      <button id="simRun">Run</button>
-      <button id="simBrush" class="on">Highlight</button>
-      <button id="simErase">Erase</button>
-      <button id="simSuggest" title="Highlight loops, barrier hits, missed targets and crooked stretches">Mark problems</button>
-      <button id="simClear">Clear marks</button>
-    </span>
-    <button id="simSave" disabled>Save improvements</button>
-    <button id="simClose">Close</button>
-    <span id="simInfo"></span>
-  </div>
-  <div class="bar" id="fixBar" hidden>
-    <b id="fixHelp">Drag the dots to move the line.</b>
-    <span class="tools">
-      <button id="toolDrag" class="on">Drag</button>
-      <button id="toolAdd">Add point</button>
-      <button id="toolDelete">Delete point</button>
-      <button id="fixReset">Reset</button>
-      <button id="fixTest">Test run</button>
-    </span>
-    <input id="fixNote" placeholder="Why? (optional)" size="26">
-    <button id="fixSave">Save correction</button>
-    <button id="fixCancel">Cancel</button>
-    <span id="fixSaved"></span>
   </div>
   <!-- All field geometry is in WPILib metres. The view transform also maps clicks back to the field. -->
   <div id="stage">
@@ -204,20 +151,6 @@
       <g id="hitboxes"></g>
       <polyline id="next" stroke="#55e5bb" stroke-opacity=".8" stroke-width=".065" stroke-dasharray=".16 .14" stroke-linejoin="round" fill="none"/>
       <polyline id="route" stroke="#55e5bb" stroke-width=".065" stroke-linejoin="round" fill="none"/>
-      <g id="fix" visibility="hidden">
-        <polyline id="fixPlanned" stroke="#ff8a5c" stroke-opacity=".75" stroke-width=".05" stroke-dasharray=".1 .1" stroke-linejoin="round" fill="none"/>
-        <polyline id="fixLine" stroke="#ffffff" stroke-width=".07" stroke-linejoin="round" fill="none"/>
-        <g id="fixHandles"></g>
-      </g>
-      <g id="sim" visibility="hidden" pointer-events="none">
-        <polyline id="simOrig" stroke="#ff8a5c" stroke-opacity=".75" stroke-width=".05" stroke-dasharray=".1 .1"/>
-        <polyline id="simLine" stroke="#ffffff" stroke-width=".07"/>
-        <g id="simMarks" stroke="#ff4fd8" stroke-opacity=".7" stroke-width=".3"></g>
-        <g id="simIssues"></g>
-        <g id="simTargets"></g>
-      </g>
-      <g id="batch" visibility="hidden" pointer-events="none" fill="none" stroke-linejoin="round"></g>
-      <g id="ghosts"></g>
       <g id="robot" visibility="hidden">
         <rect x="-.425" y="-.425" width=".85" height=".85" rx=".08" fill="#0d1219" stroke="white" stroke-width=".055"/>
         <path d="M-.2 -.24 L.3 0 L-.2 .24 L-.08 0Z" fill="white"/>
@@ -233,10 +166,14 @@
   </div>
   <footer>
     <span id="inputs"></span>
-    <span>Press <kbd>P</kbd> to freeze or resume the simulator. Tap a destination any time. In teleop, tap <kbd>RB</kbd> on the driver controller to drive there. Plot more points while it drives to visit them in order. Tap <kbd>RB</kbd> again to skip the point it is heading to; move a stick to stop.</span>
-    <div class="legend"><b>▸ Robot</b><span>⊕ Target</span><i>━ Route</i><i>┅ Next</i></div>
+    <span>Press <kbd>P</kbd> to freeze or resume the simulator. Pick a destination on the field. In teleop, tap <kbd>RB</kbd> on the driver controller or <kbd>T</kbd> in simulation to start driving.</span>
+    <div class="legend">
+      <b><svg viewBox="-.55 -.55 1.1 1.1" aria-hidden="true"><rect x="-.425" y="-.425" width=".85" height=".85" rx=".08" fill="#0d1219" stroke="white" stroke-width=".055"/><path d="M-.2 -.24 L.3 0 L-.2 .24 L-.08 0Z" fill="white"/></svg>Robot</b>
+      <span><svg viewBox="-0.65 -0.65 1.3 1.3" aria-hidden="true" fill="none" stroke="#ffda59" stroke-width=".05"><rect x="-.425" y="-.425" width=".85" height=".85" rx=".08" fill="#ffda59" fill-opacity=".11"/><path d="M-.55 0 H-.2 M.2 0 H.55 M0 -.55 V-.2 M0 .2 V.55"/><circle r=".06" fill="#ffda59"/></svg>Target</span>
+      <i>━ Route</i><i>┅ Next</i>
+    </div>
   </footer>
 </main>
-<script src="pather.js?v=70"></script>
+<script src="pather.js?v=72"></script>
 </body>
 </html>

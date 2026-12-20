@@ -1,7 +1,7 @@
 #!/bin/bash
 # Training waves: up to 20 waves, each at most 20 real trips driven by the real robot code in the simulator,
 # a few JVMs at once. After each wave the trips are criticised and the next wave tries another curve setting.
-# Stop early with: touch training/batch/STOP     (the path page's Run simulator button does this)
+# Stop early with: touch training/batch/STOP
 cd "$(dirname "$0")/../.." || exit 1
 mkdir -p training/batch
 rm -f training/batch/STOP training/batch/paths.jsonl

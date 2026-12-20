@@ -60,8 +60,8 @@ public final class Constants {
     public static final double POINT_MAX_SPEED = 4.3;
     public static final double POINT_MAX_ACCEL = 2.2;
     public static final double POINT_MARGIN_METERS = 0.0;
-    /** A picked point is refused if the bumpers would poke this far into a wall or field element. */
-    public static final double POINT_MIN_GAP_METERS = -0.01;
+    /** Match the path planner's minimum clearance at a picked destination. */
+    public static final double POINT_MIN_GAP_METERS = 0.0;
     public static final double MARGIN_METERS = 0.5;
     public static final double MARGIN_DEGREES = 20;
     /**

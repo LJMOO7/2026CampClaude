@@ -12,8 +12,7 @@ import java.util.List;
  * A trip as bezier curves, the way PathPlanner draws them: the start and each target are waypoints with an
  * "in" and an "out" handle, and every leg between two waypoints is one cubic bezier. The handles start out
  * along the way through the waypoint, a third of the way to its neighbour. Wherever a leg would run into
- * something, a waypoint taken from the planner's clear route is added until every leg is clear. The web
- * page's simulator fits its curves with the same rules, so the page draws what the robot drives.
+ * something, a waypoint taken from the planner's clear route is added until every leg is clear.
  */
 final class BezierRoute {
   private static final int STEPS = 24;
@@ -72,8 +71,40 @@ final class BezierRoute {
     return null;
   }
 
-  /** Turn at an anchor beyond which the path is a hairpin: it reverses there instead of passing through smoothly. */
-  /** Every curve set built since someone last cleared it (the training waves log them). */
+  /**
+   * Split each leg around a free cell on the obstacle planner's route. Both sides share
+   * an anchor and one trajectory, with no stop at the join. Try the middle first, then
+   * a join nearer either end for asymmetrical detours. Preserve the original targets.
+   */
+  static PathPlannerPath split(AutoRoute grid, Pose2d from, List<Translation2d> targets, PathConstraints limits) {
+    var clear = grid.forBumpers(AutoStart.pointReach(from.getRotation()));
+    var legs = new ArrayList<List<Translation2d>>();
+    var previous = from.getTranslation();
+    for (var target : targets) {
+      if (!AutoStart.pointIsReachable(target, from.getRotation())) return null;
+      var cells = clear.cellRoute(previous, target);
+      if (cells == null) return null;
+      legs.add(cells);
+      previous = target;
+    }
+    for (double fraction : new double[] {0.5, 0.33, 0.67}) {
+      var anchors = new ArrayList<Translation2d>();
+      for (var cells : legs) {
+        var end = cells.get(cells.size() - 1);
+        var join = cells.get((int) Math.round((cells.size() - 1) * fraction));
+        if (join.getDistance(cells.get(0)) >= 0.1 && join.getDistance(end) >= 0.1) anchors.add(join);
+        anchors.add(end);
+      }
+      if (anchors.size() == targets.size()) continue;
+      var guide = AutoStart.routeThrough(grid, from, anchors, limits);
+      if (guide == null) continue;
+      var curve = fit(from, anchors, guide, limits);
+      if (curve != null && clear.isTraversable(curve.getPathPoses())) return curve;
+    }
+    return null;
+  }
+
+  /** Curves accepted for driving, excluding previews and discarded plans. */
   static final java.util.List<java.util.List<double[]>> history = java.util.Collections.synchronizedList(new ArrayList<>());
   static final java.util.concurrent.atomic.AtomicInteger fallbacks = new java.util.concurrent.atomic.AtomicInteger();
   static final double HAIRPIN_SPEED = Double.parseDouble(System.getProperty("bezier.hairpinSpeed", "1.2"));
@@ -123,20 +154,26 @@ final class BezierRoute {
 
   /** The first leg that runs into an obstacle or off the field, or -1. */
   static int badLeg(List<Translation2d> a, List<Translation2d[]> h) {
+    // As in AutoRoute.isTraversable, a robot starting inside the clearance margin
+    // (e.g. at the origin or beside a trench) must be able to move out of it.
+    // Never let a curve go deeper into the margin, re-enter it, or finish inside it.
+    double floor = Math.min(0, AvoidObstacles.gap(a.get(0)));
     for (int i = 0; i + 1 < a.size(); i++) {
       for (int k = 0; k <= STEPS; k++) {
         Translation2d p = at(a.get(i), h.get(i)[1], h.get(i + 1)[0], a.get(i + 1), (double) k / STEPS);
-        if (AvoidObstacles.gap(p) < 0) return i;
+        double gap = AvoidObstacles.gap(p);
+        if (gap < floor - 1e-9) return i;
+        floor = Math.max(floor, Math.min(0, gap));
       }
     }
-    return -1;
+    return floor < -1e-9 ? a.size() - 2 : -1;
   }
 
   /** Where the planner's path position {@code g} (a waypoint index) falls along the curves. */
-  private static double along(List<Integer> at, double g) {
+  private static double along(List<Double> at, double g) {
     for (int i = 0; i + 1 < at.size(); i++) {
       if (g <= at.get(i + 1) || i + 2 == at.size()) {
-        double span = Math.max(1, at.get(i + 1) - at.get(i));
+        double span = Math.max(1e-9, at.get(i + 1) - at.get(i));
         return i + Math.max(0, Math.min(1, (g - at.get(i)) / span));
       }
     }
@@ -150,17 +187,12 @@ final class BezierRoute {
     for (int i = 0; i < a.size(); i++) {
       waypoints.add(new Waypoint(i == 0 ? null : h.get(i)[0], a.get(i), i == a.size() - 1 ? null : h.get(i)[1]));
     }
-    var shape = new ArrayList<double[]>(); // for the training log and the path page: every anchor with its two handles
-    for (int i = 0; i < a.size(); i++) {
-      var in = i == 0 ? a.get(i) : h.get(i)[0];
-      var out = i == a.size() - 1 ? a.get(i) : h.get(i)[1];
-      shape.add(new double[] {a.get(i).getX(), a.get(i).getY(), in.getX(), in.getY(), out.getX(), out.getY()});
-    }
-    history.add(shape);
+    // Zones and rotations use waypoint positions, not indices into the denser pose samples.
+    var positions = at.stream().map(i -> planned.getPoint(i).waypointRelativePos).toList();
     var zones = new ArrayList<com.pathplanner.lib.path.ConstraintsZone>();
     for (var z : planned.getConstraintZones()) {
-      zones.add(new com.pathplanner.lib.path.ConstraintsZone(along(at, z.minPosition()),
-          along(at, z.maxPosition()), z.constraints()));
+      zones.add(new com.pathplanner.lib.path.ConstraintsZone(along(positions, z.minPosition()),
+          along(positions, z.maxPosition()), z.constraints()));
     }
     // Slow down into and out of a hairpin so the robot can make the turn tight instead of swinging wide past the point.
     for (int i = 1; i + 1 < a.size(); i++) {
@@ -172,11 +204,22 @@ final class BezierRoute {
     }
     var turns = new ArrayList<com.pathplanner.lib.path.RotationTarget>();
     for (var r : planned.getRotationTargets()) {
-      turns.add(new com.pathplanner.lib.path.RotationTarget(along(at, r.position()), r.rotation()));
+      turns.add(new com.pathplanner.lib.path.RotationTarget(along(positions, r.position()), r.rotation()));
     }
     var path = new PathPlannerPath(waypoints, turns, List.of(), zones, List.of(), limits,
         planned.getIdealStartingState(), planned.getGoalEndState(), false);
     path.preventFlipping = true;
     return path;
+  }
+
+  static void record(PathPlannerPath path) {
+    var shape = new ArrayList<double[]>();
+    for (var waypoint : path.getWaypoints()) {
+      var p = waypoint.anchor();
+      var in = waypoint.prevControl() == null ? p : waypoint.prevControl();
+      var out = waypoint.nextControl() == null ? p : waypoint.nextControl();
+      shape.add(new double[] {p.getX(), p.getY(), in.getX(), in.getY(), out.getX(), out.getY()});
+    }
+    history.add(shape);
   }
 }

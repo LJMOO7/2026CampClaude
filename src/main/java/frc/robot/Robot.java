@@ -25,6 +25,7 @@ public class Robot extends TimedRobot
   private        Command m_autonomousCommand;
 
   private RobotContainer m_robotContainer;
+  private final PageKeyboard pageKeyboard = isSimulation() ? new PageKeyboard() : null;
 
   private Timer disabledTimer;
 
@@ -74,9 +75,9 @@ public class Robot extends TimedRobot
   @Override
   protected void loopFunc()
   {
-    DriverPather.applyPageKeys();
+    if (pageKeyboard != null) pageKeyboard.apply();
     super.loopFunc();
-    DriverPather.publishPad();
+    if (pageKeyboard != null) pageKeyboard.publishPad();
   }
 
   @Override
