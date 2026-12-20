@@ -423,7 +423,7 @@ public final class RouteDrive {
   }
 
   private Command settle() {
-    return drive.control().settleAt(() -> new Pose2d(aim(), goal.getRotation()))
+    return drive.control().settleAt(() -> new Pose2d(aim(), goal.getRotation()), () -> replan)
         .until(() -> arrived() || replan).withTimeout(1.5);
   }
 

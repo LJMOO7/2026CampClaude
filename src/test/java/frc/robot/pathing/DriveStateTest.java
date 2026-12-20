@@ -223,6 +223,22 @@ class DriveStateTest {
   }
 
   @Test
+  void appendedPointBypassesSettlingOutputBeforeTheFinishCheck() {
+    boolean[] appended = {false};
+    var approach = drive.control().settleAt(() -> TARGET, () -> appended[0]);
+    var trip = drive.control().patherTrip(approach.andThen(Commands.idle(drive)));
+    scheduler.schedule(trip);
+    tick(1);
+    assertEquals(DRIVE_TO_POINT, drive.currentState());
+    drive.driveFieldOriented(new edu.wpi.first.math.kinematics.ChassisSpeeds(3.6, 0, 0));
+    appended[0] = true;
+    tick(1);
+    state(PATHER_TRIP);
+    assertEquals(3.6, swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj.vxMetersPerSecond, 1e-6,
+        "the hand-off must preserve the previous request instead of emitting a slow settling tick");
+  }
+
+  @Test
   void pointControlReturnsToTripForTheNextLegAndDisableStopsBoth() {
     var approach = drive.control().settleAt(() -> TARGET).withTimeout(0.1);
     var trip = drive.control().patherTrip(approach.andThen(Commands.idle(drive)));

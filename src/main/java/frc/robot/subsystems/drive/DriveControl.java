@@ -245,11 +245,21 @@ public final class DriveControl {
 
   /** Close the last few centimetres using position feedback while the trip retains the drive. */
   public Command settleAt(Supplier<Pose2d> goal) {
+    return settleAt(goal, () -> false);
+  }
+
+  public Command settleAt(Supplier<Pose2d> goal, BooleanSupplier resumeTrip) {
     return new FunctionalCommand(
         () -> {
-          if (wanted == PATHER_TRIP) current = DRIVE_TO_POINT;
+          if (wanted == PATHER_TRIP && !resumeTrip.getAsBoolean()) current = DRIVE_TO_POINT;
         },
         () -> {
+          // WPILib checks isFinished after execute. A newly appended point must bypass
+          // this tick's slow settling request and preserve the follower's last output.
+          if (resumeTrip.getAsBoolean()) {
+            if (wanted == PATHER_TRIP) current = PATHER_TRIP;
+            return;
+          }
           if (current != DRIVE_TO_POINT || wanted != PATHER_TRIP) return;
           Pose2d pose = drive.getPose();
           Pose2d target = goal.get();
@@ -263,7 +273,7 @@ public final class DriveControl {
         interrupted -> {
           if (wanted == PATHER_TRIP) current = PATHER_TRIP;
         },
-        () -> wanted != PATHER_TRIP, drive);
+        () -> wanted != PATHER_TRIP || resumeTrip.getAsBoolean(), drive);
   }
 
   private void interruptRoute() {
