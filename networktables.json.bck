@@ -1,0 +1,26 @@
+[
+  {
+    "name": "/SmartDashboard/LEDs/Manual Pulse (us)",
+    "type": "double",
+    "value": 1805.0,
+    "properties": {
+      "persistent": true
+    }
+  },
+  {
+    "name": "/SmartDashboard/Auto/Test Start Anywhere",
+    "type": "boolean",
+    "value": true,
+    "properties": {
+      "persistent": true
+    }
+  },
+  {
+    "name": "/SmartDashboard/Auto/Last Selected",
+    "type": "string",
+    "value": "Rebuilt 1 Sweep",
+    "properties": {
+      "persistent": true
+    }
+  }
+]

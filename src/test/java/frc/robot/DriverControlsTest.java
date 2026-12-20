@@ -60,6 +60,8 @@ class DriverControlsTest {
     container.aimKp = Constants.Aim.KP;
     container.aimKd = Constants.Aim.KD;
     container.aimMaxTurnRate = defaultAimMaxTurnRate;
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+    DriverStationSim.setFmsAttached(false);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     step(25);
@@ -92,6 +94,195 @@ class DriverControlsTest {
     DriverStationSim.setEnabled(false); step(3);
     DriverStationSim.setEnabled(true); step(3);
     assertEquals("Brake", mode.get(), "no relock when it wasn't locked");
+  }
+
+  /** Red showing up in the same loop auto starts must not teleport the robot off its path start. */
+  @Test
+  void allianceChangeDuringAutoKeepsThePathStart() {
+    DriverStationSim.setEnabled(false);
+    DriverStationSim.setAutonomous(true);
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
+    step(2);
+    var auto = container.getAutonomousCommand();
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Red1);
+    CommandScheduler.getInstance().schedule(auto); // Robot.autonomousInit: resets to the path start
+    var start = drivebase().getPose();
+    step(1); // robotPeriodic sees the new alliance
+    var after = drivebase().getPose();
+    DriverStationSim.setEnabled(false);
+    DriverStationSim.setAutonomous(false);
+    CommandScheduler.getInstance().cancel(auto);
+    assertTrue(after.getTranslation().getDistance(start.getTranslation()) < 0.5,
+        "stayed at the path start " + start + " instead of jumping to the corner: " + after);
+  }
+
+  private static final edu.wpi.first.math.geometry.Pose2d BLUE_START =
+      new edu.wpi.first.math.geometry.Pose2d(4.43, 7.44,
+          edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-90));
+
+  /** Starts the chosen auto (Blue) with the robot at {@code at}; returns where it is at once. */
+  private static edu.wpi.first.math.geometry.Pose2d startAutoAt(
+      edu.wpi.first.math.geometry.Pose2d at, boolean testMode, boolean fms) {
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", testMode);
+    DriverStationSim.setFmsAttached(fms);
+    drivebase().resetOdometry(at);
+    step(2);
+    var auto = container.startAutoCommand();
+    CommandScheduler.getInstance().schedule(auto);
+    var pose = drivebase().getPose();
+    CommandScheduler.getInstance().cancel(auto);
+    return pose;
+  }
+
+  private static String startStatus() { return SmartDashboard.getString("Auto/Start Status", ""); }
+
+  @Test
+  void simAutoStartsOnThePathStartWhenTestModeIsOff() {
+    var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
+    var pose = startAutoAt(far, false, false);
+    assertTrue(pose.getTranslation().getDistance(BLUE_START.getTranslation()) < 0.05,
+        "placed on the path start, was " + pose);
+  }
+
+  @Test
+  void testModeLeavesTheRobotAndDrivesToTheStartWhenFarOff() {
+    var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
+    var pose = startAutoAt(far, true, false);
+    assertTrue(pose.getTranslation().getDistance(far.getTranslation()) < 0.05, "left at " + pose);
+    assertTrue(startStatus().contains("driving to the start"), startStatus());
+    assertTrue(SmartDashboard.getNumber("Auto/Start Offset (m)", 0) > 5, "offset shown");
+  }
+
+  @Test
+  void testModeJustRunsWhenWithinTheMargin() {
+    var near = new edu.wpi.first.math.geometry.Pose2d(4.43 + 0.3, 7.44,
+        edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-80));
+    var pose = startAutoAt(near, true, false);
+    assertTrue(pose.getTranslation().getDistance(near.getTranslation()) < 0.05, "left at " + pose);
+    assertTrue(startStatus().contains("running, rejoins the path"), startStatus());
+  }
+
+  @Test
+  void testModeStartsNoAutoWhenAutonomousBeginsAndTheButtonStartsIt() {
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
+    assertEquals(null, container.getAutonomousCommand(), "switch on: nothing runs at enable, you drive");
+    assertTrue(startStatus().contains("Run Auto From Here"), startStatus());
+    assertTrue(container.startAutoCommand() != null, "the button still starts it");
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+    assertTrue(container.getAutonomousCommand() != null, "switch off: autonomous runs it as usual");
+  }
+
+  /** Writes a throwaway auto (in the deploy folder, where PathPlanner looks) that runs {@code path}. */
+  private static java.io.File writeAuto(String name, String path, boolean resetOdom) throws Exception {
+    var file = new java.io.File(edu.wpi.first.wpilibj.Filesystem.getDeployDirectory(), "pathplanner/autos/" + name + ".auto");
+    java.nio.file.Files.writeString(file.toPath(), "{\"version\":\"2025.0\",\"command\":{\"type\":\"sequential\","
+        + "\"data\":{\"commands\":[{\"type\":\"path\",\"data\":{\"pathName\":\"" + path + "\"}}]}},"
+        + "\"resetOdom\":" + resetOdom + ",\"folder\":null,\"choreoAuto\":false}");
+    return file;
+  }
+
+  /** Enables in autonomous the way Robot does, with the robot at {@code at}; returns where it is at once. */
+  private static edu.wpi.first.math.geometry.Pose2d enableInAutoAt(edu.wpi.first.math.geometry.Pose2d at) {
+    drivebase().resetOdometry(at);
+    DriverStationSim.setEnabled(false);
+    DriverStationSim.setAutonomous(true);
+    step(2);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.notifyNewData();
+    edu.wpi.first.wpilibj.DriverStation.refreshData(); // so the scheduler sees "enabled" and initializes it now
+    var auto = container.getAutonomousCommand();
+    if (auto == null) {
+      auto = container.startAutoCommand(); // switch on: nothing runs at enable, so this is the button
+    }
+    CommandScheduler.getInstance().schedule(auto);
+    var pose = drivebase().getPose();
+    CommandScheduler.getInstance().cancel(auto);
+    DriverStationSim.setEnabled(false);
+    DriverStationSim.setAutonomous(false);
+    step(2);
+    DriverStationSim.setEnabled(true);
+    return pose;
+  }
+
+  @Test
+  void testModeNeverMovesTheRobotEvenWithResetOdometryChecked() throws Exception {
+    var checked = writeAuto("Temp Reset Checked", "Start Line y2.20", true);
+    try {
+      AutoScenarios.autoOverride = "Temp Reset Checked";
+      // Switch off: the sim puts the robot on the start (this also tells us the start).
+      SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+      var start = enableInAutoAt(new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
+      assertEquals(2.2, start.getY(), 0.1, "switch off: placed on the start, was " + start);
+      // Switch on, a little off the start and so inside the margin: PathPlanner's own reset would
+      // snap it onto the start as the auto begins; the switch must stop that.
+      SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
+      var near = new edu.wpi.first.math.geometry.Pose2d(start.getX() + 0.3, start.getY(), start.getRotation());
+      var pose = enableInAutoAt(near);
+      assertTrue(pose.getTranslation().getDistance(near.getTranslation()) < 0.05,
+          "switch on, box checked, near the start: stays where it is, was " + pose);
+      // Switch on, far away: stays too (and drives to the start).
+      var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
+      pose = enableInAutoAt(far);
+      assertTrue(pose.getTranslation().getDistance(far.getTranslation()) < 0.05,
+          "switch on, box checked, far away: stays where it is, was " + pose);
+    } finally {
+      AutoScenarios.autoOverride = null;
+      checked.delete();
+    }
+  }
+
+  @Test
+  void changingTheAutoWhileDisabledAppliesAtTheNextEnable() throws Exception {
+    var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
+    var low = writeAuto("Temp Change Low", "Start Line y2.20", true);
+    var high = writeAuto("Temp Change High", "Start Line y5.90", true);
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+    try {
+      AutoScenarios.autoOverride = "Temp Change Low";
+      var pose = enableInAutoAt(far);
+      assertEquals(2.2, pose.getY(), 0.1, "first auto's start, was " + pose);
+      AutoScenarios.autoOverride = "Temp Change High"; // changed while disabled
+      pose = enableInAutoAt(pose);
+      assertEquals(5.9, pose.getY(), 0.1, "the new auto's start, was " + pose);
+    } finally {
+      AutoScenarios.autoOverride = null;
+      low.delete();
+      high.delete();
+    }
+  }
+
+  @Test
+  void testSwitchIsSavedAcrossRestarts() {
+    assertTrue(edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+        .getEntry("/SmartDashboard/Auto/Test Start Anywhere").isPersistent());
+  }
+
+  @Test
+  void testModeIsIgnoredOnTheField() {
+    var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
+    // Real robot behavior with FMS attached: far off (>3 m) means the pose is wrong, so it
+    // is reset to the start. (The sim also places it on the start; both end up there.)
+    var pose = startAutoAt(far, true, true);
+    assertTrue(pose.getTranslation().getDistance(BLUE_START.getTranslation()) < 0.05,
+        "on the start, was " + pose);
+  }
+
+  @Test
+  void anAutoCanStartAgainAndFromTheDashboardButton() {
+    startAutoAt(BLUE_START, true, false);
+    startAutoAt(BLUE_START, true, false); // a fresh auto each time: no "already composed"
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
+    var button = (edu.wpi.first.wpilibj2.command.Command) edu.wpi.first.wpilibj.smartdashboard.SmartDashboard
+        .getData("Auto/Run Auto From Here");
+    CommandScheduler.getInstance().schedule(button);
+    step(2);
+    assertTrue(CommandScheduler.getInstance().isScheduled(button), "button starts the auto");
+    CommandScheduler.getInstance().cancel(button);
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+    CommandScheduler.getInstance().schedule(button);
+    step(2);
+    assertTrue(startStatus().contains("Turn on Test Start Anywhere"), startStatus());
   }
 
   static boolean agitating() { return SmartDashboard.getBoolean("TrapDoor/Agitating", false); }

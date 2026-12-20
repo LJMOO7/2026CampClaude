@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drive to point</title>
+<style>
+  :root { color-scheme: dark; --line: #344352; --muted: #afbfcc; --pin: #ffda59; --live: #55e5bb }
+  * { box-sizing: border-box }
+  body { margin: 0; background: #0d1219; color: #f1f6fa; font: 15px/1.45 system-ui, sans-serif }
+  main { width: min(100%, 1550px, max(720px, (100svh - 230px) * 2.05)); margin: auto; padding: 16px }
+  header, footer, .bar, .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+  header, footer, .bar { justify-content: space-between }
+  h1 { font-size: 22px; letter-spacing: -.03em; margin: 0 }
+  #connection { color: #ffb88c; font-size: 14px; font-weight: 600; margin-right: auto }
+  #connection::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor }
+  #freezeNote { color: var(--muted); font-size: 13px }
+  #freezeNote.frozen { color: #7fd0ff; font-weight: 700 }
+  #sim polyline { fill: none; stroke-linejoin: round; stroke-linecap: round }
+  #field.simming { cursor: cell; touch-action: none }
+  #field.simming #pin, #field.batching #pin, #field.batching #queue, #field.batching #route, #field.batching #next, #field.simming #queue, #field.simming #route, #field.simming #next { display: none } /* the real picked points, not the made-up trip's */
+  #connection.live, #status.driving { color: var(--live) }
+  select, button, kbd { background: #202d39; border: 1px solid #485a6b; border-radius: 7px; font: inherit; color: inherit; padding: 8px 12px }
+  select, button { cursor: pointer }
+  button:hover:enabled { background: #33465a }
+  button:disabled { opacity: .5; cursor: default }
+  kbd { padding: 2px 6px; font-size: .9em; font-weight: bold }
+  .bar { margin: 14px 0 10px; padding: 10px 15px; background: #192330; border-radius: 9px }
+  #status { font-weight: 600; overflow-wrap: anywhere; flex: 1 1 260px }
+  .bar[hidden] { display: none }
+  .tools { display: flex; gap: 6px }
+  button.on { background: #2f6b5a; border-color: var(--live) }
+  input { background: #202d39; border: 1px solid #485a6b; border-radius: 7px; font: inherit; color: inherit; padding: 8px 12px }
+  #fixSave { background: #2f6b5a; border-color: var(--live) }
+  #field.fixing { cursor: default }
+  #fix circle { cursor: grab; stroke: #0d1219; stroke-width: .03 }
+  #coords { font: 600 14px ui-monospace, monospace; color: var(--pin) }
+  #field { display: block; width: 100%; background: #16222c; touch-action: manipulation; cursor: crosshair; user-select: none }
+    footer { margin-top: 10px; color: var(--muted); font-size: 14px }
+  .legend { gap: 16px }
+  .legend b { color: #f2f8ff }
+  .legend span { color: var(--pin) }
+  .legend i { color: var(--live); font-style: normal }
+  @media (max-width: 580px) {
+    main { padding: 9px }
+    header, .bar { gap: 8px }
+    h1 { font-size: 18px }
+    select, button { font-size: 13px }
+    .bar { margin-top: 9px; padding: 8px }
+    #status { flex-basis: 100% }
+  }
+
+  .stack { display: flex; flex-direction: column; gap: 6px }
+  .stack button { width: 100% }
+  #stage { position: relative }
+  #fullscreen { position: absolute; top: 8px; right: 8px; z-index: 2; width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; background: #202d39cc }
+  #stage.full { position: fixed; inset: 0; z-index: 50; background: #0d1219; display: flex; align-items: center; justify-content: center }
+  #stage.full #field { width: 100%; height: 100%; max-height: 100dvh }
+  #stage:fullscreen { background: #0d1219; display: flex; align-items: center; justify-content: center }
+  #stage:fullscreen #field { width: 100%; height: 100% }
+  body.noscroll { overflow: hidden }
+  @media (pointer: coarse) {
+    select, button, input { min-height: 44px }
+    .tools { flex-wrap: wrap }
+    #stage #fullscreen { min-height: 44px }
+  }
+  /* phone held upright: everything stacks, buttons share the row, the long help text goes */
+  @media (max-width: 700px) and (orientation: portrait) {
+    main { width: 100%; padding: 8px }
+    header { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+    header h1 { grid-column: 1 / -1 }
+    #connection { grid-column: 1; margin: 0 }
+    .stack { grid-column: 2 }
+    header select { grid-column: 1 / -1; width: 100% }
+    .bar > button, .tools button { flex: 1 1 40% }
+    #coords { flex-basis: 100% }
+    footer > span:not(#inputs) { display: none }
+    .legend { gap: 10px; font-size: 13px }
+  }
+  /* phone on its side: the field fills the screen height, controls shrink into one strip */
+  @media (max-height: 500px) and (orientation: landscape) {
+    main { width: 100%; max-width: none; padding: 4px 8px }
+    header { gap: 6px; flex-wrap: nowrap }
+    h1 { font-size: 15px; white-space: nowrap }
+    #connection { font-size: 12px }
+    select, button, input { padding: 4px 8px; font-size: 12px; min-height: 36px }
+    .bar { margin: 4px 0; padding: 4px 8px; gap: 6px }
+    #status { flex-basis: 160px; font-size: 13px }
+    #field { max-height: calc(100dvh - 118px); margin: auto }
+    footer { display: none }
+  }
+
+  /* Dynamic Island, notch and home bar: keep the page and the field clear of them on every side */
+  body { padding: max(env(safe-area-inset-top), env(safe-area-inset-bottom)) max(env(safe-area-inset-left), env(safe-area-inset-right)) }
+  #stage.full, #stage:fullscreen { padding: max(env(safe-area-inset-top), env(safe-area-inset-bottom)) max(env(safe-area-inset-left), env(safe-area-inset-right)) }
+  #stage.full #field, #stage:fullscreen #field { height: 100%; width: 100%; max-height: none }
+  #stage.full #fullscreen, #stage:fullscreen #fullscreen { top: calc(max(env(safe-area-inset-top), env(safe-area-inset-bottom)) + 8px); right: calc(max(env(safe-area-inset-left), env(safe-area-inset-right)) + 8px) }
+
+  /* Full screen sized to the real screen (set from JS), and turned on its side when the phone is upright so the long field uses the full height */
+  #stage.full { inset: auto; top: 0; left: 0; width: calc(var(--vw, 100vw)); height: calc(var(--vh, 100dvh)) }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Drive to point</h1>
+    <span id="connection">Connecting…</span>
+    <span id="freezeNote" title="Press P on this page to freeze or resume the simulator"></span>
+    <span class="stack">
+      <button id="reload" type="button" title="Load the newest page from the robot">Reload website</button>
+      <button id="reconnect" type="button">Reconnect</button>
+    </span>
+    <select id="view" aria-label="Field orientation">
+      <option value="auto">Use alliance view</option>
+      <option value="blue">Blue on left</option>
+      <option value="red">Red on left</option>
+    </select>
+    <select id="game" aria-label="Field graphic"></select>
+  </header>
+  <div class="bar">
+    <div id="status" role="status">Waiting for robot data…</div>
+    <span id="coords"></span>
+    <button id="clear" disabled>Clear point</button>
+    <button id="fixStart" disabled title="Freeze this route, then drag it where it should have gone">Wrong path? Fix it</button>
+    <button id="simStart" disabled title="Drive this route in a simulator, highlight the bad parts and have them remade">Run simulator</button>
+  </div>
+  <div class="bar" id="batchBar" hidden>
+    <b>Training waves</b>
+    <span class="tools">
+      <button id="batchStart">Start</button>
+      <button id="batchStop">Stop</button>
+      <button id="batchClose">Close</button>
+    </span>
+    <span id="batchInfo">Up to 20 waves of 20 real trips, driven by the robot code at its normal speeds.</span>
+    <div id="batchTable" style="font-size:12px;line-height:1.5;margin-top:6px"></div>
+  </div>
+  <div class="bar" id="simBar" hidden>
+    <b id="simHelp">Run the simulator, then paint over the parts of the route that need work.</b>
+    <span class="tools">
+      <button id="simNew" title="Plan a different made-up trip">New path</button>
+      <button id="simRun">Run</button>
+      <button id="simBrush" class="on">Highlight</button>
+      <button id="simErase">Erase</button>
+      <button id="simSuggest" title="Highlight loops, barrier hits, missed targets and crooked stretches">Mark problems</button>
+      <button id="simClear">Clear marks</button>
+    </span>
+    <button id="simSave" disabled>Save improvements</button>
+    <button id="simClose">Close</button>
+    <span id="simInfo"></span>
+  </div>
+  <div class="bar" id="fixBar" hidden>
+    <b id="fixHelp">Drag the dots to move the line.</b>
+    <span class="tools">
+      <button id="toolDrag" class="on">Drag</button>
+      <button id="toolAdd">Add point</button>
+      <button id="toolDelete">Delete point</button>
+      <button id="fixReset">Reset</button>
+      <button id="fixTest">Test run</button>
+    </span>
+    <input id="fixNote" placeholder="Why? (optional)" size="26">
+    <button id="fixSave">Save correction</button>
+    <button id="fixCancel">Cancel</button>
+    <span id="fixSaved"></span>
+  </div>
+  <!-- All field geometry is in WPILib metres. The view transform also maps clicks back to the field. -->
+  <div id="stage">
+  <button id="fullscreen" type="button" aria-label="Full screen field" title="Full screen">⛶</button>
+  <svg id="field" viewBox="0 0 16.541 8.069" aria-label="Field map. Click or tap to select a destination.">
+    <defs>
+      <pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse">
+        <path d="M0 1 V0 H1" stroke="#35424e" stroke-width=".018" fill="none"/>
+      </pattern>
+      <pattern id="ramp" width=".13" height=".13" patternUnits="userSpaceOnUse">
+        <rect width=".13" height=".13" fill="#293643"/>
+        <path d="M.065 0 V.13" stroke="#435365" stroke-width=".038"/>
+      </pattern>
+      <g id="hub">
+        <rect x="-.595" y="1.6" width="1.19" height="1.8" fill="url(#ramp)"/>
+        <rect x="-.595" y="4.65" width="1.19" height="1.8" fill="url(#ramp)"/>
+        <rect x="-.673" y="1.28" width="1.346" height=".304" fill="#97a6b6"/>
+        <rect x="-.673" y="6.486" width="1.346" height=".304" fill="#97a6b6"/>
+        <rect x="-.597" y="3.4375" width="1.194" height="1.194" fill="#364655" stroke="currentColor" stroke-width=".05"/>
+        <circle cy="4.0345" r=".34" fill="#0e1821" stroke="#94a6b7" stroke-width=".04"/>
+      </g>
+    </defs>
+    <g id="world" transform="translate(0 8.069) scale(1 -1)">
+      <image id="fieldImage" visibility="hidden"/>
+      <g id="art">
+      <rect width="4.022" height="8.069" fill="#193755"/>
+      <rect x="12.519" width="4.022" height="8.069" fill="#47262f"/>
+      <rect width="16.541" height="8.069" fill="url(#grid)" stroke="#8695a7" stroke-width=".06"/>
+      <path d="M8.2705 0 V8.069" stroke="#6f8090" stroke-width=".022" stroke-dasharray=".12 .12"/>
+      <path d="M.04 0 V8.069 M4.022 0 V8.069" stroke="#589def" stroke-width=".05"/>
+      <path d="M16.501 0 V8.069 M12.519 0 V8.069" stroke="#fd7175" stroke-width=".05"/>
+      <use href="#hub" x="4.6255" color="#589def"/>
+      <use href="#hub" x="11.915" color="#fd7175"/>
+      <path d="M1.0668 3.4417 V4.6355 M15.4686 3.7211 V4.9149" stroke="#ccd6de" stroke-width=".062"/>
+      </g>
+      <g id="softBoxes" fill="#ff9f1a" fill-opacity=".3" stroke="#ffb347" stroke-width=".03"></g>
+      <g id="squareZones" pointer-events="none"></g>
+      <g id="hitboxes"></g>
+      <polyline id="next" stroke="#55e5bb" stroke-opacity=".8" stroke-width=".065" stroke-dasharray=".16 .14" stroke-linejoin="round" fill="none"/>
+      <polyline id="route" stroke="#55e5bb" stroke-width=".065" stroke-linejoin="round" fill="none"/>
+      <g id="fix" visibility="hidden">
+        <polyline id="fixPlanned" stroke="#ff8a5c" stroke-opacity=".75" stroke-width=".05" stroke-dasharray=".1 .1" stroke-linejoin="round" fill="none"/>
+        <polyline id="fixLine" stroke="#ffffff" stroke-width=".07" stroke-linejoin="round" fill="none"/>
+        <g id="fixHandles"></g>
+      </g>
+      <g id="sim" visibility="hidden" pointer-events="none">
+        <polyline id="simOrig" stroke="#ff8a5c" stroke-opacity=".75" stroke-width=".05" stroke-dasharray=".1 .1"/>
+        <polyline id="simLine" stroke="#ffffff" stroke-width=".07"/>
+        <g id="simMarks" stroke="#ff4fd8" stroke-opacity=".7" stroke-width=".3"></g>
+        <g id="simIssues"></g>
+        <g id="simTargets"></g>
+      </g>
+      <g id="batch" visibility="hidden" pointer-events="none" fill="none" stroke-linejoin="round"></g>
+      <g id="ghosts"></g>
+      <g id="robot" visibility="hidden">
+        <rect x="-.425" y="-.425" width=".85" height=".85" rx=".08" fill="#0d1219" stroke="white" stroke-width=".055"/>
+        <path d="M-.2 -.24 L.3 0 L-.2 .24 L-.08 0Z" fill="white"/>
+      </g>
+      <g id="queue" fill="#ffda59" fill-opacity=".08" stroke="#ffda59" stroke-opacity=".7" stroke-width=".05" stroke-dasharray=".14 .1"></g>
+      <g id="pin" visibility="hidden" stroke="#ffda59" stroke-width=".05" fill="none">
+        <rect x="-.425" y="-.425" width=".85" height=".85" rx=".08" fill="#ffda59" fill-opacity=".11"/>
+        <path d="M-.55 0 H-.2 M.2 0 H.55 M0 -.55 V-.2 M0 .2 V.55"/>
+        <circle r=".06" fill="#ffda59"/>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <footer>
+    <span id="inputs"></span>
+    <span>Press <kbd>P</kbd> to freeze or resume the simulator. Tap a destination any time. In teleop, tap <kbd>RB</kbd> on the driver controller to drive there. Plot more points while it drives to visit them in order. Tap <kbd>RB</kbd> again to skip the point it is heading to; move a stick to stop.</span>
+    <div class="legend"><b>▸ Robot</b><span>⊕ Target</span><i>━ Route</i><i>┅ Next</i></div>
+  </footer>
+</main>
+<script src="pather.js?v=70"></script>
+</body>
+</html>

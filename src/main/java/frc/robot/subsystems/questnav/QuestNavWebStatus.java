@@ -1,0 +1,121 @@
+package frc.robot.subsystems.questnav;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Tells whether the headset is seeing an AprilTag right now. The headset's NetworkTables data
+ * doesn't say, but its web page log (GET /api/logs) gets a "usable tag(s) detected" line for
+ * every frame that has a tag in it. Polled on a background thread, never from the robot loop.
+ */
+public class QuestNavWebStatus {
+  /** Newest tag-detection log time (headset clock, ms; 0 = none) and the distance (m) of its estimate. */
+  public record Reading(long newestTagMillis, double distanceMeters) {}
+
+  private static final Pattern DETECTED = Pattern.compile("(\\d+) usable tag");
+  private static final Pattern DISTANCE = Pattern.compile("dist=([0-9.]+)m");
+  // One log entry: {"Message":"...","StackTrace":"...","Type":"...","Timestamp":123}. Plain regex
+  // (not a JSON library or java.net.http) keeps this light enough for the roboRIO's small memory.
+  private static final Pattern ENTRY = Pattern.compile(
+      "\"Message\":\"((?:[^\"\\\\]|\\\\.)*)\",\"StackTrace\":\"(?:[^\"\\\\]|\\\\.)*\",\"Type\":\"[^\"]*\",\"Timestamp\":(\\d+)");
+  private static final int MAX_BYTES = 64 * 1024;
+
+  private final String url;
+  private final double staleSeconds;
+  private volatile boolean seeing = false;
+  private volatile double distanceMeters = 0;
+  private long lastSeenMillis = 0;
+  private long lastChangeNanos = 0;
+
+  public QuestNavWebStatus(String webUrl, double staleSeconds) {
+    this.url = webUrl + "/api/logs";
+    this.staleSeconds = staleSeconds;
+  }
+
+  /** Starts polling every {@code periodMillis}. Errors (headset off, no network) just mean "not seeing". */
+  public void start(long periodMillis) {
+    Thread thread = new Thread(() -> {
+      while (true) {
+        try {
+          update(parse(fetch()), System.nanoTime());
+        } catch (Exception e) {
+          update(new Reading(0, 0), System.nanoTime());
+        }
+        try {
+          Thread.sleep(periodMillis);
+        } catch (InterruptedException e) {
+          return;
+        }
+      }
+    }, "QuestNavWebStatus");
+    thread.setDaemon(true);
+    thread.start();
+  }
+
+  private String fetch() throws Exception {
+    HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+    connection.setConnectTimeout(700);
+    connection.setReadTimeout(900);
+    try (InputStream in = connection.getInputStream()) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[4096];
+      int n;
+      while ((n = in.read(buffer)) > 0 && out.size() < MAX_BYTES) {
+        out.write(buffer, 0, n);
+      }
+      return out.toString(StandardCharsets.UTF_8);
+    } finally {
+      connection.disconnect();
+    }
+  }
+
+  /** Seeing a tag = the newest detection in the log changed in the last staleSeconds. */
+  public synchronized void update(Reading reading, long nowNanos) {
+    if (reading.newestTagMillis() > 0 && reading.newestTagMillis() != lastSeenMillis) {
+      lastChangeNanos = nowNanos;
+      distanceMeters = reading.distanceMeters();
+    }
+    lastSeenMillis = reading.newestTagMillis();
+    seeing = lastChangeNanos != 0 && (nowNanos - lastChangeNanos) / 1e9 <= staleSeconds;
+    if (!seeing) {
+      distanceMeters = 0;
+    }
+  }
+
+  public boolean seeingTag() {
+    return seeing;
+  }
+
+  /** Distance (m) to the tag from the newest pose estimate, 0 when no tag is seen. */
+  public double tagDistanceMeters() {
+    return distanceMeters;
+  }
+
+  public static Reading parseForTest(String body) {
+    return parse(body);
+  }
+
+  static Reading parse(String body) {
+    long newest = 0;
+    double distance = 0;
+    Matcher entries = ENTRY.matcher(body);
+    while (entries.find()) {
+      String message = entries.group(1);
+      long time = Long.parseLong(entries.group(2));
+      Matcher m = DETECTED.matcher(message);
+      if (m.find() && Integer.parseInt(m.group(1)) > 0 && time >= newest) {
+        newest = time;
+      }
+      Matcher d = DISTANCE.matcher(message);
+      if (d.find() && time >= newest - 50) {
+        distance = Double.parseDouble(d.group(1));
+      }
+    }
+    return new Reading(newest, distance);
+  }
+}

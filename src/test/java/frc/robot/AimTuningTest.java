@@ -913,7 +913,10 @@ class AimTuningTest {
     Translation2d p0 = swerve.getSimulationDriveTrainPose().orElseThrow().getTranslation();
     double laneY = p0.getY() < 4.0345 ? 2.5 : 5.6;
     java.util.List<Translation2d> wps = new java.util.ArrayList<>();
-    if (p0.getY() < 1.3 && p0.getX() > 10.7 && p0.getX() < 13.1) wps.add(new Translation2d(13.4, p0.getY()));
+    // Both red trench walls are solid in the sim. Leave the trench before turning in.
+    if ((p0.getY() < 1.3 || p0.getY() > 6.79) && p0.getX() > 10.7 && p0.getX() < 13.1) {
+      wps.add(new Translation2d(13.4, p0.getY()));
+    }
     wps.add(null); // (current x, lane)
     wps.add(new Translation2d(14.54, laneY));
     wps.add(target);

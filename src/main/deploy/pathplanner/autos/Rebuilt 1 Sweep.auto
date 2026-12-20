@@ -9,11 +9,17 @@
           "data": {
             "pathName": "Rebuilt 1 Sweep"
           }
+        },
+        {
+          "type": "wait",
+          "data": {
+            "waitTime": 0.0
+          }
         }
       ]
     }
   },
-  "resetOdom": true,
+  "resetOdom": false,
   "folder": null,
   "choreoAuto": false
 }

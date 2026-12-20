@@ -81,6 +81,26 @@ test {
     // once per program, so run every test class in its own JVM.
     forkEvery = 1
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // The elastic layout may name another field; the tests are written for Rebuilt.
+    systemProperty 'field.game', 'Rebuilt (No Fuel)'
+    if (System.getenv('TRAINING')) {
+        // Training waves (tools/training/run.sh, or the path page's Run simulator button): hundreds of real
+        // trips driven by the real robot code in the simulator, spread over several JVMs at once.
+        // Easy on the machine: at most 20 trips a wave, a few JVMs at once, each with a capped heap.
+        int shards = Math.max(1, Math.min(20, Integer.parseInt(System.getenv('TRAIN_SHARDS') ?: '3')))
+        (0..<shards).each { include "**/TrainingShard${it}Test*" }
+        maxParallelForks = shards
+        maxHeapSize = '512m'
+        systemProperty 'training.shards', shards.toString()
+        ['training.wave', 'training.run', 'training.trips', 'training.seed', 'bezier.handle', 'bezier.maxLeg', 'bezier.hairpin', 'bezier.hairpinSpeed'].each { k ->
+            def v = System.getenv(k.toUpperCase().replace('.', '_'))
+            if (v != null) systemProperty k, v
+        }
+        outputs.upToDateWhen { false }
+        testLogging { events 'failed' }
+    } else {
+        exclude '**/TrainingShard*'
+    }
 }
 
 // Simulation configuration (e.g. environment variables).

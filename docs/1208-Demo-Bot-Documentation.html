@@ -209,7 +209,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <table>
     <tr><th>Mode</th><th>What happens</th></tr>
     <tr><td>Disabled</td><td class="wrap">Drive and steering motors brake, then coast after 10 s so the robot can be pushed by hand. Controller and keyboard input does nothing, and the dashboard doesn’t react to it (Trigger, Aiming and Overridden stay off). Any quick turn is cancelled, so enabling never starts a turn by itself. Letting go of the left trigger still closes the trap door. On the real robot, the heading is zeroed for your alliance when the Driver Station first says the alliance or it changes (see <a href="#start-robot">Run the real robot</a>).</td></tr>
-    <tr><td>Autonomous</td><td class="wrap">Motors brake. Resets the gyro for your alliance (and cancels any quick turn), then runs the PathPlanner auto <code>New Auto</code>. PathPlanner’s robot settings (<code>deploy/pathplanner/settings.json</code>) match the robot: NEO drive motors, 6.12:1 gearing, 4 in wheels, 40 A drive limit, modules at ±10.25 in, 15 ft/s top speed, 0.85 m bumpers, about 57.9 kg. Mass and moment of inertia are estimates until measured.</td></tr>
+    <tr><td>Autonomous</td><td class="wrap">Motors brake. Runs the selected PathPlanner auto. If a drive to the start is needed, a failed or timed-out correction stops the sequence. PathPlanner’s robot settings (<code>deploy/pathplanner/settings.json</code>) match the robot: NEO drive motors, 6.12:1 gearing, 4 in wheels, 40 A drive limit, modules at ±10.25 in, 15 ft/s top speed, 0.85 m bumpers, about 57.9 kg. Mass and moment of inertia are estimates until measured.</td></tr>
     <tr><td>Teleop and Test</td><td class="wrap">Motors brake. All the controls in section 2. The Tune Auto Aim and Tune Quick Turn buttons work only in Test mode.</td></tr>
   </table>
 </section>
@@ -226,7 +226,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
         <button type="button" data-role="driver" aria-pressed="true">Driver <span>port 0</span></button>
         <button type="button" data-role="operator" aria-pressed="false" id="operator">Operator <span>port 1</span></button>
       </div>
-      <p class="fig-note" data-for="driver">LB and RB aren’t used.</p>
+      <p class="fig-note" data-for="driver">LB toggles agitation. Hold RB to drive to the selected point.</p>
       <p class="fig-note" data-for="operator" hidden>Works only while the driver has it on (D-pad up), and the sticks only while the driver’s sticks are centered.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1000 462" role="img" aria-label="Game controller with each control labeled">
@@ -277,7 +277,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Start</td><td>Reset position <span class="tag">Sim only</span></td><td class="wrap">Puts the robot in the middle of your alliance zone, on the hub’s line, facing the hub (+ on a Switch controller). The robot moves to your alliance’s origin corner (not this spot) by itself when the sim starts and when you change alliance (Alliance Station in the Sim Controller Bridge).</td></tr>
       <tr><td>X</td><td>Fake vision reading <span class="tag">Sim only</span></td><td class="wrap">Pretends a camera saw the robot at (3 m, 3 m), 65°. Hold 0.6 s to remove every fake reading. A warning alert shows while fake readings are in.</td></tr>
       <tr><td>Back</td><td>Fix position by hand</td><td class="wrap">Press to turn on or off (− on a Switch controller). For when the robot’s position is lost and there are no AprilTags to correct it. While on, the wheels stay stopped and the sticks slide and turn only the robot’s position on the field. Line the robot on the <b>Field</b> tile up with where it really is (Y slow mode helps for small moves), then press Back again to drive normally from there. A <b>Pose-Only Driving</b> alert shows while it’s on. The robot must be enabled. Nothing blocks it: it goes through the hub, walls and other field elements. In the sim the robot drives with the normal physics (wheels, acceleration, momentum) and only stops colliding, until you press Back again.</td></tr>
-      <tr><td>LB, RB</td><td>Not used</td><td class="wrap"></td></tr>
+      <tr><td>Right bumper</td><td>Drive to point</td><td class="wrap">Hold in Teleop to drive to the picked point. Release to stop. See <a href="#f-pather">Drive to a point</a>.</td></tr>
     </table>
     <h4>Operator (port 1)</h4>
     <table>
@@ -298,7 +298,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
         <button type="button" data-role="driver" aria-pressed="true">No controller <span>keyboard drives</span></button>
         <button type="button" data-role="operator" aria-pressed="false">Controller connected <span>keyboard is operator</span></button>
       </div>
-      <p class="fig-note" data-for="driver">R and T (the bumpers) aren’t used. There’s no key for Start.</p>
+      <p class="fig-note" data-for="driver">R toggles agitation. Hold T to drive to the selected point. There’s no key for Start.</p>
       <p class="fig-note" data-for="operator" hidden>The controller drives; the keyboard gets the operator’s sticks and triggers.</p>
     </div>
     <svg class="diagram" viewBox="0 0 1160 452" role="img" aria-label="Keyboard with each used key labeled">
@@ -327,6 +327,14 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
 <section class="ch" id="features">
   <h2>3. How features behave</h2>
   <p class="lead">What to expect from each feature, including the edge cases that tend to surprise people.</p>
+
+  <h3 id="f-pather">Drive to a point</h3>
+  <ol>
+    <li>Choose a point in Elastic’s <b>Pather</b> tab, no website needed: pick a named <b>Spot</b> from the list (Red or Blue Trench 1 and 2, Bump 1 and 2, zones, hub sides), or type <b>X</b> and <b>Y</b> in metres and flip <b>Go to X Y</b>. <b>Clear point</b> removes it. For any spot on the field, open <a href="http://127.0.0.1:5800/pather.html">the field map</a> and click it (on the robot use its address in place of 127.0.0.1); keep it in a small window beside Elastic, it reconnects by itself. Elastic’s Field widget only displays; it cannot send clicks. You can pick a point in any mode, even disabled. A picked point never moves the robot and stays until you pick another or clear it.</li>
+    <li>Check the target and robot position on the page or Elastic’s Pather tab. RB is read from the driver controller, so Elastic or any other window can have focus. The browser does not receive drive keys.</li>
+    <li>In Teleop, press and hold <b>RB</b> (<kbd>T</kbd> on the driver keyboard). The robot holds its heading and stops at the point. The sticks are ignored while RB is held. Release RB to stop and drive normally. Starting again needs a new press, and picking a new point stops the trip too. An RB already held when the robot was enabled does nothing until it is released.</li>
+  </ol>
+  <p>The planner uses fixed field obstacles and the estimated pose. Watch for other robots and loose objects. If the route is blocked, release RB and choose a clearer point. Pose-only mode and X lock prevent starting a trip.</p>
 
   <h3 id="f-speed">Speed and slow mode</h3>
   <ul>

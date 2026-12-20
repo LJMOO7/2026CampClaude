@@ -70,6 +70,15 @@ public class Robot extends TimedRobot
     }
   }
 
+  /** In the sim, applies the keys pressed on the path picker page right before the Driver Station is read. */
+  @Override
+  protected void loopFunc()
+  {
+    DriverPather.applyPageKeys();
+    super.loopFunc();
+    DriverPather.publishPad();
+  }
+
   @Override
   public void robotPeriodic()
   {
@@ -105,6 +114,7 @@ public class Robot extends TimedRobot
   public void disabledInit()
   {
     m_robotContainer.setMotorBrake(true);
+    m_robotContainer.stopPathAutoAim();
     disabledTimer.reset();
     disabledTimer.start();
   }
@@ -142,6 +152,7 @@ public class Robot extends TimedRobot
   {
     // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
     m_robotContainer.setMotorBrake(true);
+    m_robotContainer.stopPathAutoAim();
     if (m_autonomousCommand != null)
     {
       m_autonomousCommand.cancel();

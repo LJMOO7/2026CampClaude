@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Auto start correction: scenario tests</title>
+<style>
+  :root { --bg:#14171c; --panel:#1d2229; --line:#2e3640; --text:#e6e9ee; --dim:#8b95a3;
+          --ok:#3fb950; --bad:#f85149; --warn:#d29922; --run:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:18px; align-items:baseline; flex-wrap:wrap; }
+  h1 { font-size:17px; margin:0; font-weight:600; }
+  #status { color:var(--dim); }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 520px; gap:14px; padding:14px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+  canvas { width:100%; display:block; border-radius:8px; }
+  #side { max-height: calc(100vh - 90px); overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--dim); font-weight:500; padding:6px 8px; position:sticky; top:0; background:var(--panel); }
+  td { padding:5px 8px; border-top:1px solid var(--line); white-space:nowrap; }
+  td.name { white-space:normal; }
+  tr.row { cursor:pointer; }
+  tr.row:hover { background:#252c35; }
+  tr.sel { background:#2a3340; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px; font-weight:600; color:#0b0e12; }
+  .OK { background:var(--ok); } .RUNNING { background:var(--run); } .SHARP { background:var(--warn); }
+  .TOUCHED,.WRONGWAY,.NOARRIVAL,.STALLED { background:var(--bad); } .STUTTER { background:var(--warn); } .SLOW { background:var(--warn); }
+  .bad { color:var(--bad); } .warn { color:var(--warn); }
+  #controls { padding:8px 12px; display:flex; gap:12px; align-items:center; color:var(--dim); font-size:13px; flex-wrap:wrap; }
+  button { background:#2a3340; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer; }
+  button:hover { background:#35404f; }
+  #detail { padding:10px 12px; border-top:1px solid var(--line); font-size:13px; color:var(--dim); min-height:64px; }
+  #detail b { color:var(--text); }
+  .legend span { margin-right:12px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Auto start correction: scenario tests</h1>
+  <span id="status">waiting for data…</span>
+  <span id="count"></span>
+</header>
+<main>
+  <section class="panel">
+    <canvas id="field"></canvas>
+    <div id="controls">
+      <button id="play">Replay selected</button>
+      <label title="Run the whole list again and again until you untick this"><input type="checkbox" id="keep"> Keep running tests</label>
+      <label title="Look at the field from the red end, so the blue alliance is on the right"><input type="checkbox" id="turn"> Blue on the right</label>
+      <label><input type="checkbox" id="all" checked> show every path</label>
+      <label><input type="checkbox" id="marks" checked> mark sharp moves</label>
+      <span class="legend">
+        <span><i class="dot" style="background:#3fb950"></i>OK</span>
+        <span><i class="dot" style="background:#d29922"></i>sharp / slow</span>
+        <span><i class="dot" style="background:#f85149"></i>failed</span>
+        <span><i class="dot" style="background:#58a6ff"></i>running</span>
+        <span>dashed = planned route</span><span>✕ sharpest turn &nbsp; ◆ biggest acceleration &nbsp; ★ auto start</span>
+      </span>
+    </div>
+    <div id="detail">Click a test to see it on the field.</div>
+  </section>
+  <section class="panel" id="side">
+    <table>
+      <thead><tr><th>#</th><th>Start</th><th>Result</th><th>m/s</th><th>Gap</th><th>Turn</th><th>Accel</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const cv = document.getElementById('field'), ctx = cv.getContext('2d');
+let data = null, selected = null, replayT = null, replayTimer = null;
+const colors = { OK:'#3fb950', RUNNING:'#58a6ff', SHARP:'#d29922', SLOW:'#d29922' };
+const colorOf = v => colors[v] || '#f85149';
+const cls = v => v.replace(/ /g, '');
+
+function size() {
+  const w = cv.parentElement.clientWidth, h = Math.round(w * (data ? data.fieldY / data.fieldX : 0.487));
+  const r = window.devicePixelRatio || 1;
+  if (cv.width !== w * r) { cv.width = w * r; cv.height = h * r; cv.style.height = h + 'px'; }
+  return r;
+}
+// Turned half a turn when 'blue on the right' is ticked (both axes flip, so headings stay right)
+let turned = localStorage.getItem('turned') !== '0';
+const sx = (x) => (turned ? data.fieldX - x : x) / data.fieldX * cv.width;
+const sy = (y) => cv.height - (turned ? data.fieldY - y : y) / data.fieldY * cv.height;   // field y up
+const sc = () => cv.width / data.fieldX;
+
+function drawField() {
+  const r = size();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, cv.width, cv.height);
+  // grid, every metre
+  ctx.strokeStyle = '#1c232c'; ctx.lineWidth = 1;
+  for (let x = 1; x < data.fieldX; x++) { ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), cv.height); ctx.stroke(); }
+  for (let y = 1; y < data.fieldY; y++) { ctx.beginPath(); ctx.moveTo(0, sy(y)); ctx.lineTo(cv.width, sy(y)); ctx.stroke(); }
+  // obstacles
+  data.boxes.forEach(([cx, cy, hx, hy]) => {
+    ctx.fillStyle = '#4a5666'; ctx.strokeStyle = '#7d8a9c'; ctx.lineWidth = 1.5 * r;
+    const bx = Math.min(sx(cx - hx), sx(cx + hx)), by = Math.min(sy(cy + hy), sy(cy - hy));
+    ctx.fillRect(bx, by, 2 * hx * sc(), 2 * hy * sc());
+    ctx.strokeRect(bx, by, 2 * hx * sc(), 2 * hy * sc());
+  });
+  // alliance walls: blue is at field x = 0, red at field x = fieldX
+  const band = 0.35 * sc();
+  [['BLUE ALLIANCE' + (data.alliance === 'blue' ? '  (YOU)' : ''), 0, '#1f6feb'], ['RED ALLIANCE' + (data.alliance === 'red' ? '  (YOU)' : ''), data.fieldX, '#da3633']].forEach(([label, fx, color]) => {
+    const edge = sx(fx), left = edge < cv.width / 2 ? 0 : cv.width - band;
+    ctx.fillStyle = color; ctx.fillRect(left, 0, band, cv.height);
+    ctx.save(); ctx.translate(left + band / 2, cv.height / 2); ctx.rotate(edge < cv.width / 2 ? -Math.PI / 2 : Math.PI / 2);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold ' + (13 * r) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 0); ctx.restore();
+  });
+  ctx.strokeStyle = '#7d8a9c'; ctx.lineWidth = 3 * r; ctx.strokeRect(0, 0, cv.width, cv.height);
+}
+
+function path(t, color, width, alpha) {
+  if (!t.length) return;
+  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width * (window.devicePixelRatio || 1);
+  ctx.lineJoin = 'round'; ctx.beginPath();
+  t.forEach((p, i) => i ? ctx.lineTo(sx(p[1]), sy(p[2])) : ctx.moveTo(sx(p[1]), sy(p[2])));
+  ctx.stroke(); ctx.globalAlpha = 1;
+}
+
+// 30 in x 30 in, bumpers included; the front edge is drawn heavier
+const ROBOT_SIDE = 0.762;
+function robot(x, y, color, heading) {
+  const r = window.devicePixelRatio || 1, h = ROBOT_SIDE / 2 * sc();
+  ctx.save(); ctx.translate(sx(x), sy(y)); ctx.rotate(-(heading || 0) + (turned ? Math.PI : 0));
+  ctx.fillStyle = color + '55'; ctx.strokeStyle = color; ctx.lineWidth = 2 * r;
+  ctx.fillRect(-h, -h, 2 * h, 2 * h); ctx.strokeRect(-h, -h, 2 * h, 2 * h);
+  ctx.lineWidth = 5 * r; ctx.beginPath(); ctx.moveTo(h, -h); ctx.lineTo(h, h); ctx.stroke();
+  ctx.restore();
+}
+
+function mark(p, kind, color) {
+  if (!p || (p[0] === 0 && p[1] === 0)) return;
+  const r = window.devicePixelRatio || 1, x = sx(p[0]), y = sy(p[1]), s = 7 * r;
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.5 * r;
+  ctx.beginPath();
+  if (kind === 'x') { ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s); ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s); ctx.stroke(); }
+  else { ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath(); ctx.fill(); }
+}
+
+function star(g) {
+  const r = window.devicePixelRatio || 1, x = sx(g[0]), y = sy(g[1]);
+  ctx.fillStyle = '#f2cc60'; ctx.font = (18 * r) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('★', x, y);
+}
+
+function sharp(e) { return e.verdict === 'SHARP' || e.turnDeg > data.limits.turnDeg || e.accel > data.limits.accel; }
+
+function draw() {
+  if (!data) return;
+  drawField();
+  const all = [...data.done]; if (data.current) all.push(data.current);
+  if (all.length) star(all[0].goal);
+  const showAll = document.getElementById('all').checked, marks = document.getElementById('marks').checked;
+  all.forEach((e, i) => {
+    const isSel = selected === i, c = colorOf(e.verdict);
+    if (showAll || isSel || e === data.current) path(e.trace, c, isSel ? 3.5 : 1.8, isSel || e === data.current ? 1 : 0.5);
+    if (isSel || e === data.current) {
+      (e.plans || []).forEach(pl => {
+        ctx.setLineDash([8, 6]); path(pl.map(q => [0, q[0], q[1]]), '#ffffff', 1.5, 0.8); ctx.setLineDash([]);
+      });
+    }
+    if (marks && (isSel || showAll) && e.finished) {
+      if (e.turnDeg > data.limits.turnDeg) mark(e.turnAt, 'x', '#ff7b72');
+      if (e.accel > data.limits.accel) mark(e.accelAt, 'd', '#ffa657');
+    }
+  });
+  // robot markers
+  all.forEach((e, i) => {
+    if (e.trace.length === 0) return;
+    if (selected === i && replayT !== null) {
+      const p = e.trace.find(q => q[0] >= replayT) || e.trace[e.trace.length - 1];
+      robot(p[1], p[2], '#ffffff', p[5]);
+    } else if (e === data.current) { const p = e.trace[e.trace.length - 1]; robot(p[1], p[2], '#58a6ff', p[5]); }
+    else if (selected === i) { const p = e.trace[e.trace.length - 1]; robot(p[1], p[2], colorOf(e.verdict), p[5]); }
+  });
+  if (data.current === null && selected === null && all.length) { /* nothing else */ }
+}
+
+function rows() {
+  const tb = document.getElementById('rows'); tb.innerHTML = '';
+  const all = [...data.done]; if (data.current) all.push(data.current);
+  all.forEach((e, i) => {
+    const tr = document.createElement('tr'); tr.className = 'row' + (selected === i ? ' sel' : '');
+    const fin = e.finished;
+    tr.innerHTML = `<td>${i + 1}</td><td class="name">${e.name}</td>
+      <td><span class="tag ${cls(e.verdict)}">${e.verdict}</span></td>
+      <td>${fin ? e.passSpeed.toFixed(1) : ''}</td>
+      <td>${fin && e.closest !== null ? e.closest.toFixed(2) : ''}</td>
+      <td class="${e.turnDeg > data.limits.turnDeg ? 'warn' : ''}">${e.turnDeg}°</td>
+      <td class="${e.accel > data.limits.accel ? 'warn' : ''}">${e.accel}</td>`;
+    tr.onclick = () => { selected = i; stopReplay(); detail(e); render(); };
+    tb.appendChild(tr);
+  });
+}
+
+function detail(e) {
+  document.getElementById('detail').innerHTML =
+    `<b>${e.name}</b> — start (${e.x.toFixed(1)}, ${e.y.toFixed(1)}), facing ${e.headingDeg}°<br>` +
+    `Result <b>${e.verdict}</b> · passes the start at ${e.passSpeed} m/s after ${e.seconds}s · closest to an obstacle ${e.closest === null ? 'n/a' : e.closest + ' m'}<br>` +
+    `Sharpest turn <b>${e.turnDeg}°</b> within 0.4 s (limit ${data.limits.turnDeg}°) · biggest acceleration <b>${e.accel} m/s²</b> (limit ${data.limits.accel})`;
+}
+
+function render() { draw(); rows(); }
+
+function stopReplay() { if (replayTimer) clearInterval(replayTimer); replayTimer = null; replayT = null; }
+document.getElementById('play').onclick = () => {
+  const all = [...data.done]; if (data.current) all.push(data.current);
+  if (selected === null || !all[selected]) return;
+  stopReplay(); replayT = 0; const end = all[selected].trace.at(-1)[0];
+  replayTimer = setInterval(() => { replayT += 0.04; if (replayT > end) stopReplay(); draw(); }, 40);
+};
+const keep = document.getElementById('keep');
+keep.onchange = async () => {
+  try { await fetch('control', { method: 'POST', body: JSON.stringify({ keepRunning: keep.checked }) }); }
+  catch (e) { keep.checked = !keep.checked; alert('Start the page with: python3 tools/scenario-report/serve.py'); }
+};
+fetch('control.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j) keep.checked = !!j.keepRunning; }).catch(() => {});
+document.getElementById('all').onchange = draw;
+document.getElementById('marks').onchange = draw;
+window.onresize = draw;
+
+async function poll() {
+  try {
+    const res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) {
+      data = await res.json();
+      const n = data.done.length;
+      document.getElementById('status').textContent = data.status;
+      const bad = data.done.filter(e => e.verdict !== 'OK').length;
+      document.getElementById('count').innerHTML = `${n}/${data.total} finished · <span class="${bad ? 'bad' : ''}">${bad} not OK</span>`;
+      if (selected === null && data.current) { /* follow the running test */ }
+      if (replayT === null) render(); else rows();
+    }
+  } catch (e) { document.getElementById('status').textContent = 'no data yet — run the scenarios'; }
+  setTimeout(poll, 500);
+}
+poll();
+document.getElementById('turn').checked = turned;
+document.getElementById('turn').onchange = (e) => { turned = e.target.checked; localStorage.setItem('turned', turned ? '1' : '0'); draw(); };
+</script>
+</body>
+</html>

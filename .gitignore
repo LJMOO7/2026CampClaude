@@ -189,3 +189,11 @@ tools/sim-controller-bridge/build/
 
 # Windows Sim Controller Bridge build output
 tools/sim-controller-bridge-windows/build/
+tools/scenario-report/data.json
+tools/scenario-report/data.json.tmp
+tools/scenario-report/control.json
+tools/scenario-report/results/
+
+# Training waves (tools/training)
+training/batch/
+training/batch-run.log

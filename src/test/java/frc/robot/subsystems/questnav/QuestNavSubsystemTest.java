@@ -34,6 +34,21 @@ class QuestNavSubsystemTest {
   }
 
   @Test
+  void aBackwardHeadsetSitsBehindTheRobotAndFacesTheWayItDoesNot() {
+    // Robot at (4, 2) facing field +x. The headset is mounted backward, behind the center.
+    Pose3d quest = QuestNavSubsystem.questPoseFromRobot(new Pose2d(4, 2, Rotation2d.kZero));
+    assertTrue(quest.getX() < 4, "headset is behind the robot's center");
+    assertEquals(2, quest.getY(), 1e-9);
+    assertEquals(180, Math.abs(quest.toPose2d().getRotation().getDegrees()), 1e-6);
+    // And a reading from the headset gives the robot's pose back, turned any way.
+    Pose2d robot = new Pose2d(7.3, 1.4, Rotation2d.fromDegrees(-112));
+    Pose2d back = QuestNavSubsystem.robotPoseFromQuest(QuestNavSubsystem.questPoseFromRobot(robot));
+    assertEquals(robot.getX(), back.getX(), 1e-9);
+    assertEquals(robot.getY(), back.getY(), 1e-9);
+    assertEquals(robot.getRotation().getDegrees(), back.getRotation().getDegrees(), 1e-6);
+  }
+
+  @Test
   void headsetSitsAtTheMountOffsetTurnedWithTheRobot() {
     var offset = Constants.QuestNav.ROBOT_TO_QUEST.getTranslation();
     // Facing 90 degrees (field +y), the headset's forward offset points along field +y.
@@ -106,32 +121,20 @@ class QuestNavSubsystemTest {
 
   @Test
   void nothingIsFusedWithTheToggleOff() {
-    for (int alignment = 0; alignment <= 4; alignment++) {
-      for (boolean connected : new boolean[] {true, false}) {
-        for (boolean initialized : new boolean[] {true, false}) {
-          assertFalse(QuestNavSubsystem.shouldFuse(false, connected, initialized, alignment));
-        }
+    for (boolean connected : new boolean[] {true, false}) {
+      for (boolean anchored : new boolean[] {true, false}) {
+        assertFalse(QuestNavSubsystem.shouldFuse(false, connected, anchored));
       }
     }
-    assertTrue(QuestNavSubsystem.shouldFuse(true, true, true, QuestNavSubsystem.ALIGNMENT_UNALIGNED));
-    assertFalse(QuestNavSubsystem.shouldFuse(true, true, false, QuestNavSubsystem.ALIGNMENT_UNALIGNED));
+    assertTrue(QuestNavSubsystem.shouldFuse(true, true, true));
+    assertFalse(QuestNavSubsystem.shouldFuse(true, true, false));
+    assertFalse(QuestNavSubsystem.shouldFuse(true, false, true));
   }
 
   @Test
-  void headsetIsTrustedLessThanWheelsAndPigeonUnlessTagsHoldIt() {
+  void headsetPositionIsTrustedMoreThanWheelsButItsHeadingBarelyAtAll() {
     double odometry = 0.1; // the pose estimator's default for wheels + gyro
-    assertTrue(Constants.QuestNav.STD_DEV_XY_TRACKING > odometry);
-    assertTrue(Constants.QuestNav.STD_DEV_HEADING_TRACKING > odometry);
-    assertTrue(Constants.QuestNav.STD_DEV_HEADING_TAG > odometry);
-    assertTrue(Constants.QuestNav.STD_DEV_XY_TAG < odometry);
-  }
-
-  @Test
-  void tagsAreTrustedMostOnlyWhenTheHeadsetIsConfident() {
-    double confident = QuestNavSubsystem.stdDevsFor(QuestNavSubsystem.ALIGNMENT_TAG_ALIGNED).get(0, 0);
-    for (int state : new int[] {QuestNavSubsystem.ALIGNMENT_UNALIGNED, QuestNavSubsystem.ALIGNMENT_POSE_RESET,
-        QuestNavSubsystem.ALIGNMENT_REALIGNING, QuestNavSubsystem.ALIGNMENT_UNKNOWN}) {
-      assertTrue(QuestNavSubsystem.stdDevsFor(state).get(0, 0) > confident);
-    }
+    assertTrue(Constants.QuestNav.STD_DEV_XY < odometry);
+    assertTrue(Constants.QuestNav.STD_DEV_HEADING > odometry);
   }
 }

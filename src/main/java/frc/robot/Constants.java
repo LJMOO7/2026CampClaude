@@ -17,6 +17,15 @@ public final class Constants {
   public static final class Field {
     public static final double LENGTH = 16.541; // meters, wall to wall
     public static final double WIDTH = 8.069; // meters, wall to wall
+    /**
+     * The Crescendo stage's three steel legs on each side, as maple-sim places them: {x, y,
+     * degrees}, each a square of STAGE_LEG_SIZE metres. Crescendo only: the sim, the route grid and
+     * obstacle avoidance treat them as solid.
+     */
+    public static final double[][] STAGE_LEGS = {
+        {3.4, 4.1, 0}, {5.62, 2.82, 30}, {5.62, 5.38, 60},
+        {13.14, 4.1, 0}, {10.92, 2.82, 60}, {10.92, 5.38, 30}};
+    public static final double STAGE_LEG_SIZE = 0.55; // the grey square pad at the end of each beam
     // Hub centers: the middle of each hub's 8 AprilTags (blue tags 18-21 and 24-27,
     // red tags 2-5 and 8-11) in WPILib's 2026-rebuilt-welded field layout.
     public static final Translation2d BLUE_HUB = new Translation2d(4.6255, 4.0345);
@@ -24,6 +33,135 @@ public final class Constants {
     // Alliance zone depth from your own alliance wall, in meters. Set to the hub's near
     // face (blue tags 25/26 at x = 4.022). CHECK against the game manual's ALLIANCE ZONE.
     public static final double ALLIANCE_ZONE_DEPTH = 4.022;
+  }
+
+  /**
+   * How far off the path's first point an auto may start and still just run (it then pulls
+   * itself back onto the path as it goes). Farther off, it drives to the start first.
+   */
+  /** Active obstacle avoidance while driving to an auto's start (see AvoidObstacles). */
+  public static final class Avoid {
+    /** Bumpered robot is 0.85 m square: half a side plus a little room. */
+    public static final double ROBOT_RADIUS_METERS = 0.46;
+    /** How hard the robot can brake, m/s^2 (less than it can do, to leave margin). */
+    public static final double BRAKE_DECEL = 5.0;
+    /** Ignore obstacles farther than this beyond the robot's radius. */
+    public static final double LOOK_RANGE_METERS = 3.0;
+    public static final double MAX_PUSH_OUT_MPS = 1.0;
+  }
+
+  public static final class AutoStart {
+    /**
+     * Extra room beyond the (heading-rotated) bumpers that a driver's point trip plans with. The
+     * route grid is already padded round every wall and field element, so this stays zero:
+     * more would shut the trench lanes and tower pockets, which a driver must be able to pick.
+     */
+    /** Speed and acceleration limits for a driver's trip to a picked point (see RouteDrive.plan). */
+    public static final double POINT_MAX_SPEED = 4.3;
+    public static final double POINT_MAX_ACCEL = 2.2;
+    public static final double POINT_MARGIN_METERS = 0.0;
+    /** A picked point is refused if the bumpers would poke this far into a wall or field element. */
+    public static final double POINT_MIN_GAP_METERS = -0.01;
+    public static final double MARGIN_METERS = 0.5;
+    public static final double MARGIN_DEGREES = 20;
+    /**
+     * Farther off than this is treated as a wrong pose (not a wrongly placed robot): the pose
+     * is reset to the start instead of driving across the field. Ignored in test mode.
+     */
+    public static final double MAX_CORRECTION_METERS = 3.0;
+    /**
+     * The correction drives to a point this far before the start, along the path's first
+     * heading, and goes through the start at JOIN_SPEED, so the auto carries on without a stop.
+     */
+    /** How far before and after a corner the route starts to curve. */
+    public static final double CORNER_METERS = 1.0;
+    /**
+     * The tower's uprights as thin walls (x1, y1, x2, y2), as the sim has them. The grid draws
+     * the whole tower as one block, but a robot beside an upright can only leave along it.
+     */
+    public static final double[][] TOWER_UPRIGHTS = new double[][] {
+      {1.05, 3.306, 1.05, 4.206},
+      {15.48, 3.882, 15.48, 4.782}
+    };
+
+    /** Leaving an obstacle, stay at least this far from an upright. */
+    public static final double UPRIGHT_CLEARANCE_METERS = 0.2;
+
+    /** Gives up on the drive to the start after this long. */
+    public static final double MAX_DRIVE_SECONDS = 12;
+    public static final double LEAD_IN_METERS = 2.0;
+    /** Sideways acceleration the robot may use going round a turn, and the slowest it goes. */
+    public static final double TURN_ACCEL = 6.0;
+    public static final double MIN_TURN_SPEED_MPS = 1.5;
+    /**
+     * The bumps (ramps) either side of each hub, {x min, y min, x max, y max}. A route is free to
+     * cross one when that is the shortest way; BUMP_COST is extra cost per metre on one (0: the first search ignores bumps; a second search with BOTH_BUMPS_COST then goes round them when that is under BUMP_DETOUR_RATIO times longer).
+     */
+    public static final double[][] BUMPS = new double[][] {
+        {4.03, 1.6, 5.22, 3.4}, {4.03, 4.65, 5.22, 6.45},
+        {11.32, 1.6, 12.51, 3.4}, {11.32, 4.65, 12.51, 6.45}};
+    /** The bumps on the current field (none off Rebuilt). */
+    public static double[][] bumps() {
+      return FieldGame.rebuilt() ? BUMPS : new double[0][];
+    }
+
+    /** The tower uprights on the current field (none off Rebuilt). */
+    public static double[][] towerUprights() {
+      return FieldGame.rebuilt() ? TOWER_UPRIGHTS : new double[0][];
+    }
+
+    public static final double BUMP_COST = 0.0;
+    /** A route round the bumps wins over one across them unless it is this many times longer. */
+    public static double BUMP_DETOUR_RATIO = 1.0;
+    /** Same, when the start and the target are both in a trench lane (y under the low bumps or over the high ones). */
+    public static double BUMP_DETOUR_RATIO_LANE = 1.0;
+    /** Extra cost per metre in a trench when the start and the target do not both line up with it (fitted to driver answers: about +3 m). */
+    public static double TRENCH_COST = 2.5;
+    /** Extra cost per metre on a bump on the far side of the field's middle from the straight line (fitted to driver answers). */
+    public static double WRONG_SIDE_BUMP_COST = 6.0;
+    public static final double FIELD_MID_Y = 4.03;
+    /** The yellow squaring zone: the bot must be square to the field inside it. Trench: this far past each bump's x range. */
+    public static final double TRENCH_ZONE_MARGIN_METERS = 0.4;
+    /** The yellow squaring zone at a tower: a rectangle from the wall to the upright (plus this much past it), this much wider than the hitbox at each end. */
+    public static final double TOWER_ZONE_METERS = 1.2, TOWER_ZONE_PAST_METERS = 0.0;
+    /** Top edge of the field, for drawing the zone. */
+    public static final double FIELD_MAX_Y = 8.07;
+    public static final double FIELD_MAX_X = 16.541;
+    public static final double TRENCH_LANE_MAX_Y = 1.6;
+    public static final double TRENCH_LANE_MIN_Y_HIGH = 6.45;
+    /** Extra cost per metre on a bump when the cheapest route would cross two bumps: it goes round one. */
+    public static final double BOTH_BUMPS_COST = 4.0;
+    /** A route that goes round a bump to use another must be this much shorter to be taken. */
+    public static final double BUMP_SWITCH_MARGIN_METERS = 0.5;
+    /** The middle of the field, side to side: which half of the field a robot or a bump is in. */
+    public static final double FIELD_MIDDLE_Y = 4.03;
+    /** Using a bump on the far side of the field from the robot costs this much extra (m). */
+    public static final double FAR_SIDE_BUMP_PENALTY_METERS = 1.5;
+    /** The last stretch before the start that stays dead straight (the start's lane). */
+    public static final double STRAIGHT_IN_METERS = 1.0;
+    /** The path never turns faster than this (about 65 degrees in 0.4 s). */
+    public static final double MAX_TURN_RATE_RAD_PER_S = 2.8;
+    /** Smoothing passes, the room (grid cells) a bend keeps from obstacles, and the point spacing. */
+    public static final int RELAX_ROUNDS = 80;
+    public static final int ARC_ROOM_CELLS = 4;
+    public static final double WAYPOINT_SPACING_METERS = 0.5;
+    /** A clear drive shorter than this to a start the robot is ahead of or beside goes straight there and stops. */
+    /** Going straight to the start and stopping on it costs about this much extra, in metres of driving. */
+    public static final double STOP_PENALTY_METERS = 2.0;
+    /** A turn of more than this over a metre of route costs this many metres a degree over. */
+    public static final double SHARP_FREE_DEGREES = 80;
+    public static final double SHARP_METERS_PER_DEGREE = 0.08;
+    public static final double SHORT_DRIVE_METERS = 3.0;
+    /** Cells of open ground (0.3 m each) round a start and its lead-in for it to count as in the open. */
+    public static final int OPEN_START_CELLS = 5;
+    /** How far past the lead-in, and out to the side, the turn round to come back at the start swings. */
+    public static final double SWING_BACK_METERS = 1.5;
+    public static final double SWING_SIDE_METERS = 2.0;
+    public static final double JOIN_SPEED_MPS = 3.8; // up to the path's top speed
+    /** The part of the path just past the start that the drive to the start stays out of. */
+    public static final double KEEP_OUT_NEAR_METERS = 0.2;
+    public static final double KEEP_OUT_FAR_METERS = 1.8;
+    public static final double KEEP_OUT_HALF_WIDTH_METERS = 0.7;
   }
 
   // Robot size with bumpers, in meters (front to back, side to side). Used to tell when
@@ -211,24 +349,56 @@ public final class Constants {
   public static final class QuestNav {
     // Where the headset sits on the robot, measured from the robot's center at floor level.
     // X forward, Y left, Z up, in meters. The rotation is which way the headset faces (yaw 0 =
-    // facing the robot's front). It is 26.5 in off the floor and about over the Pigeon, which
-    // is taken as the robot's center, so X and Y are 0.
-    public static final Transform3d ROBOT_TO_QUEST =
-        new Transform3d(0.0, 0.0, Units.inchesToMeters(26.5), new Rotation3d(0, 0, Units.degreesToRadians(0)));
+    // facing the robot's front). The headset is mounted BACKWARD, so yaw is 180 deg. It is 26.5 in
+    // off the floor. The Calibrate Mount spin (5 good runs) measured the headset 0.098 to 0.109 m
+    // forward of the robot's center in the headset's own forward direction, which points to the
+    // robot's rear, so X is -0.102 m; Y is within 8 mm of the centerline, so 0. Its roll -0.15 deg
+    // and pitch -20.9 deg are tilts in the headset's own frame (it looks up 21 deg), unchanged by
+    // which way it faces. The tilt matters: with the 26.5 in height, 21 deg of pitch moves the
+    // computed robot pose ~24 cm. If the headset is moved, rerun the spin.
+    public static final Transform3d ROBOT_TO_QUEST = new Transform3d(
+        -0.102, 0.0, Units.inchesToMeters(26.5),
+        new Rotation3d(Units.degreesToRadians(-0.15), Units.degreesToRadians(-20.9), Units.degreesToRadians(180)));
     // How much the pose estimate trusts the headset (smaller = trusted more): x and y in
-    // meters, heading in radians. The wheel + Pigeon odometry is about 0.1 for each, so:
-    // - while AprilTags are holding the headset to the field it is trusted more than the
-    //   wheels for position (the QuestNav docs' 2 cm), but never for heading (the Pigeon's is);
-    // - the rest of the time (its own tracking after the tags initialized it) it is trusted
-    //   less than the wheels and the Pigeon, so it only nudges the pose.
+    // meters, heading in radians. The wheel + Pigeon odometry is about 0.1 for each. The headset
+    // is used as odometry, started from the robot's pose at the last manual reset (or the first
+    // AprilTag it sees after that): its position is trusted a bit more than the wheels, and its
+    // heading not at all: the Pigeon's heading wins. (The pose estimator follows any heading
+    // reading with a std dev under about 1 rad almost completely, at the headset's frame rate, so
+    // fusing the headset's heading would make the field-relative driving follow it, not the
+    // Pigeon. A huge value ignores it; the headset's heading is only cross-checked.)
+    public static final double STD_DEV_XY = 0.05;
+    public static final double STD_DEV_HEADING = 1e6;
+    // While the headset really sees an AprilTag it is trusted fully: position like the QuestNav
+    // docs' 2 cm. Its heading is taken by the reset below (a heading std dev would be followed
+    // at every frame, see above), not fused.
     public static final double STD_DEV_XY_TAG = 0.02;
-    public static final double STD_DEV_XY_TRACKING = 0.5;
-    public static final double STD_DEV_HEADING_TAG = Units.degreesToRadians(20);
-    public static final double STD_DEV_HEADING_TRACKING = Units.degreesToRadians(60);
+    public static final double STD_DEV_HEADING_TAG = 1e6;
+    // The headset sees a tag and its pose is this far from the robot's (meters, degrees): the
+    // robot and headset are reset to the headset's pose. Closer than that, it is fused with
+    // tight trust. (A moving robot is a few cm and degrees off just from the reading's age.)
+    public static final double TAG_SNAP_METERS = 0.3;
+    public static final double TAG_SNAP_DEGREES = 15;
+    // Cross-check against the Pigeon: the headset's heading this far off (degrees) for this long
+    // (seconds) is ignored and flagged on the dashboard; after DISAGREE_REANCHOR_SECONDS the
+    // headset is reset to the robot's pose (the Pigeon is trusted more).
+    public static final double HEADING_DISAGREE_DEGREES = 20;
+    public static final double DISAGREE_SECONDS = 0.25;
+    public static final double DISAGREE_REANCHOR_SECONDS = 2.0;
+    // A jump this big (meters) between two consecutive headset poses is the headset snapping to
+    // an AprilTag (robots move centimeters between frames).
+    public static final double FRAME_JUMP_METERS = 0.5;
+    // Resets sent to the headset (after it jumped on its own) are at least this far apart (seconds).
+    public static final double REANCHOR_MIN_SECONDS = 0.5;
     // The headset's own MJPEG video (its QuestNav web page is http://10.12.8.200:5801). Shown as
     // the "QuestNav" camera on the dashboard. Change the IP if the headset's address changes;
     // empty = no camera.
-    public static final String CAMERA_STREAM_URL = "http://10.12.8.200:5801/video";
+    public static final String WEB_URL = "http://10.12.8.200:5801";
+    public static final String CAMERA_STREAM_URL = WEB_URL + "/video";
+    // "Seeing Tag" reads the headset's web log every TAG_POLL_MILLIS (ms) and stays on this long
+    // (seconds) after the last frame with a tag in it.
+    public static final long TAG_POLL_MILLIS = 500;
+    public static final double TAG_SEEN_SECONDS = 1.2;
     // Whether headset readings correct the robot's pose. Starts off so a wrong mount
     // measurement can't throw off driving; it can also be turned on from the dashboard
     // (QuestNav/Use For Pose) without redeploying.
@@ -241,7 +411,22 @@ public final class Constants {
     public static final double RESET_SETTLE_SECONDS = 0.25;
     // A reading this far (meters) outside the field walls is ignored as bad.
     public static final double FIELD_MARGIN = 0.25;
+    // A jump this big (meters) between two headset poses is read as the tags re-aligning it.
+    public static final double ALIGNMENT_JUMP_METERS = 1.0;
     // A warning is shown at or below this headset battery level (percent).
     public static final int LOW_BATTERY_PERCENT = 20;
+    // Mount calibration (dashboard QuestNav tab, Test mode): the robot spins in place this
+    // fast (degrees per second) for this many turns, and the headset's path gives its X/Y.
+    public static final double CALIBRATION_SPIN_DEG_PER_SEC = 45;
+    public static final double CALIBRATION_TURNS = 1.25;
+    // Gives up if the spin takes this long (seconds), e.g. the robot isn't turning.
+    public static final double CALIBRATION_TIMEOUT_SECONDS = 30;
+    // A jump this big (meters) between two headset poses during the spin means the tags
+    // re-aligned it; the spin can't be used.
+    public static final double CALIBRATION_MAX_STEP_METERS = 0.1;
+    // The headset's heading must have covered the full circle with no gap bigger than this (degrees).
+    public static final double CALIBRATION_MAX_GAP_DEGREES = 45;
+    // A fit this far off (meters, RMS) is reported as poor: re-run it.
+    public static final double CALIBRATION_MAX_RMS_METERS = 0.02;
   }
 }

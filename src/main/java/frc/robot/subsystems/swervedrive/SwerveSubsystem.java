@@ -4,6 +4,8 @@
 
 package frc.robot.subsystems.swervedrive;
 
+import frc.robot.FieldGame;
+
 import com.ctre.phoenix6.hardware.Pigeon2;
 import com.revrobotics.PersistMode;
 import com.revrobotics.REVLibError;
@@ -50,6 +52,7 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Config;
+import frc.robot.AvoidObstacles;
 import frc.robot.Constants;
 import java.io.File;
 import java.io.IOException;
@@ -98,11 +101,16 @@ public class SwerveSubsystem extends SubsystemBase {
     // the Elastic layout uses: INFO feeds the Swerve widget (/SmartDashboard/swerve), and
     // POSE adds the Field widget (/SmartDashboard/Field).
     SwerveDriveTelemetry.verbosity = RobotBase.isSimulation() ? TelemetryVerbosity.HIGH : TelemetryVerbosity.POSE;
+    if (RobotBase.isSimulation()) {
+      addMissingTrenchWall();
+      applySimField();
+    }
     try {
       swerveDrive = new SwerveParser(directory).createSwerveDrive(Constants.MAX_SPEED, startingPose);
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    if (RobotBase.isSimulation()) sizeSimRobot();
     swerveDrive.setHeadingCorrection(false); // Heading correction should only be used while controlling the robot via
                                              // angle.
     swerveDrive.setCosineCompensator(false);// !SwerveDriveTelemetry.isSimulation); // Disables cosine compensation for
@@ -298,6 +306,155 @@ public class SwerveSubsystem extends SubsystemBase {
   public void simulationPeriodic() {
   }
 
+  private static final java.util.List<org.dyn4j.dynamics.Body> stockObstacles = new java.util.ArrayList<>();
+  private static final java.util.List<org.dyn4j.dynamics.Body> fieldObstacles = new java.util.ArrayList<>();
+  private static boolean stockTaken;
+
+  /**
+   * Sim: make the arena's obstacles match the field in FieldGame (the one picked on the web page).
+   * Rebuilt keeps the arena's own hubs, trenches and towers; any other field swaps those out for
+   * the shapes in AvoidObstacles, so the robot hits exactly what the page draws.
+   */
+  @SuppressWarnings("unchecked")
+  /**
+   * Sim only: the sim's robot is smaller than the real bumpered robot (about 0.64 m, not 0.85),
+   * so it drove into the edges of obstacles. Make its collision shape the bumpered size.
+   */
+  private void sizeSimRobot() {
+    swerveDrive.getMapleSimDrive().ifPresent(sim -> {
+      var old = sim.getFixture(0);
+      var filter = old.getFilter();
+      double friction = old.getFriction(), restitution = old.getRestitution();
+      sim.removeAllFixtures();
+      var fixture = sim.addFixture(org.dyn4j.geometry.Geometry.createRectangle(
+          Constants.ROBOT_LENGTH_WITH_BUMPERS, Constants.ROBOT_WIDTH_WITH_BUMPERS));
+      fixture.setFilter(filter);
+      fixture.setFriction(friction);
+      fixture.setRestitution(restitution);
+    });
+  }
+
+  public static synchronized void applySimField() {
+    try {
+      var arena = swervelib.simulation.ironmaple.simulation.SimulatedArena.getInstance();
+      var field = swervelib.simulation.ironmaple.simulation.SimulatedArena.class.getDeclaredField("physicsWorld");
+      field.setAccessible(true);
+      var world = (org.dyn4j.world.World<org.dyn4j.dynamics.Body>) field.get(arena);
+      if (!stockTaken) { // first call: remember the arena's own fixed obstacles (not its border walls)
+        stockTaken = true;
+        for (var body : new java.util.ArrayList<>(world.getBodies())) {
+          boolean fixed = body.getMass().getType() == org.dyn4j.geometry.MassType.INFINITE;
+          boolean wall = body.getFixtures().stream().anyMatch(f -> f.getShape() instanceof org.dyn4j.geometry.Segment);
+          // The arena's tower uprights and trench walls are the wrong size or place: AvoidObstacles has them
+          // as measured off the field image, so they are added below instead.
+          var box = body.getFixture(0).getShape().createAABB(body.getTransform());
+          boolean upright = box.getWidth() < 0.1 && box.getHeight() > 0.5 && box.getHeight() < 1.5;
+          boolean trench = box.getWidth() > 1.0 && box.getHeight() < 0.4;
+          // A flat wall along the field's side is a Segment as wide as the field: not a trench wall, keep it.
+          if (!wall && (upright || trench)) world.removeBody(body);
+          else if (fixed && !wall) stockObstacles.add(body);
+        }
+      }
+      for (var body : fieldObstacles) world.removeBody(body);
+      fieldObstacles.clear();
+      for (var body : stockObstacles) {
+        if (FieldGame.rebuilt()) {
+          if (!world.containsBody(body)) world.addBody(body);
+        } else {
+          world.removeBody(body);
+        }
+      }
+      for (var box : AvoidObstacles.BOXES) {
+        if (FieldGame.rebuilt() && box.hy() > 0.5) continue; // Rebuilt keeps the arena's hubs
+        var obstacle = new org.dyn4j.dynamics.Body();
+        obstacle.setMass(org.dyn4j.geometry.MassType.INFINITE);
+        var fixture = obstacle.addFixture(org.dyn4j.geometry.Geometry.createRectangle(2 * box.hx(), 2 * box.hy()));
+        fixture.setFriction(0.6);
+        fixture.setRestitution(0.3);
+        obstacle.getTransform().setRotation(Math.toRadians(box.degrees()));
+        obstacle.getTransform().setTranslation(box.cx(), box.cy());
+        world.addBody(obstacle);
+        fieldObstacles.add(obstacle);
+      }
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      DriverStation.reportWarning("Couldn't set up the sim field: " + e, false);
+    }
+  }
+
+  /**
+   * Sim only: the sim's field has three of the four trench walls (its list repeats the blue
+   * bottom one instead of adding the red top one), so the robot could drive through the red
+   * top trench. Adds the missing wall, the same size as the others.
+   */
+  @SuppressWarnings("unchecked")
+  private static void addMissingTrenchWall() {
+    try {
+      var arena = swervelib.simulation.ironmaple.simulation.SimulatedArena.getInstance();
+      var field = swervelib.simulation.ironmaple.simulation.SimulatedArena.class.getDeclaredField("physicsWorld");
+      field.setAccessible(true);
+      var world = (org.dyn4j.world.World<org.dyn4j.dynamics.Body>) field.get(arena);
+      double x = 8.27 + Units.inchesToMeters(120.0) + Units.inchesToMeters(47.0 / 2);
+      double y = 4.035 + Units.inchesToMeters(73.0) + Units.inchesToMeters(47.0 / 2) + Units.inchesToMeters(6);
+      for (var body : world.getBodies()) {
+        var at = body.getTransform().getTranslation();
+        if (Math.abs(at.x - x) < 0.05 && Math.abs(at.y - y) < 0.05) {
+          return; // already there
+        }
+      }
+      var wall = new org.dyn4j.dynamics.Body();
+      wall.setMass(org.dyn4j.geometry.MassType.INFINITE);
+      var fixture = wall.addFixture(org.dyn4j.geometry.Geometry.createRectangle(
+          Units.inchesToMeters(53), Units.inchesToMeters(12)));
+      fixture.setFriction(0.6);
+      fixture.setRestitution(0.3);
+      wall.getTransform().setTranslation(x, y);
+      world.addBody(wall);
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      DriverStation.reportWarning("Couldn't add the missing sim trench wall: " + e, false);
+    }
+  }
+
+  private volatile boolean avoidObstacles = false;
+
+  /** Takes the part of {@code robotRelative} that heads into an obstacle out of it. */
+  /** For the sim report: what the path follower asked for last loop, and how far avoidance moved it. */
+  private volatile double lastCommandedSpeed;
+  private volatile double lastAvoidChange;
+
+  public double getLastCommandedSpeed() {
+    return lastCommandedSpeed;
+  }
+
+  public double getLastAvoidChange() {
+    return lastAvoidChange;
+  }
+
+  private ChassisSpeeds avoid(ChassisSpeeds robotRelative) {
+    Pose2d pose = getPose();
+    ChassisSpeeds field = ChassisSpeeds.fromRobotRelativeSpeeds(robotRelative, pose.getRotation());
+    // A path follower that has fallen behind asks for far more than the robot can do; judge the
+    // obstacles by what the robot will actually do.
+    Translation2d wanted = new Translation2d(field.vxMetersPerSecond, field.vyMetersPerSecond);
+    double top = swerveDrive.getMaximumChassisVelocity();
+    if (wanted.getNorm() > top) {
+      wanted = wanted.times(top / wanted.getNorm());
+    }
+    var safe = AvoidObstacles.adjust(pose.getTranslation(), wanted);
+    lastCommandedSpeed = Math.hypot(field.vxMetersPerSecond, field.vyMetersPerSecond);
+    lastAvoidChange = safe.minus(wanted).getNorm();
+    return ChassisSpeeds.fromFieldRelativeSpeeds(
+        new ChassisSpeeds(safe.getX(), safe.getY(), field.omegaRadiansPerSecond), pose.getRotation());
+  }
+
+  /** Sim only: stops the simulated robot dead, so a teleport doesn't carry the old speed. */
+  public void zeroSimVelocity() {
+    if (RobotBase.isSimulation()) {
+      swerveDrive.getMapleSimDrive().ifPresent(sim -> sim.setRobotSpeeds(new ChassisSpeeds()));
+      simRamped = new ChassisSpeeds();
+      swerveDrive.setChassisSpeeds(new ChassisSpeeds());
+    }
+  }
+
   public void setupPathPlanner() {
     RobotConfig config;
     try {
@@ -307,11 +464,21 @@ public class SwerveSubsystem extends SubsystemBase {
       // Configure AutoBuilder last
       AutoBuilder.configure(
           this::getPose,
-          this::resetOdometry,
+          pose -> {
+            if (pathPlannerMayResetPose) {
+              resetOdometry(pose);
+            }
+          },
           this::getRobotVelocity,
           // ChassisSpeeds supplier. MUST BE ROBOT RELATIVE
           (speedsRobotRelative, moduleFeedForwards) -> {
-            if (enableFeedforward) {
+            if (avoidObstacles) {
+              speedsRobotRelative = avoid(speedsRobotRelative);
+            }
+            speedsRobotRelative = frc.robot.Traffic.giveWay(speedsRobotRelative, getPose());
+            // The original wheel forces may still push into the wall after a braking
+            // correction. In that case follow just the adjusted velocity setpoints.
+            if (enableFeedforward && !(avoidObstacles && lastAvoidChange > 1e-3) && frc.robot.Traffic.others.isEmpty()) {
               swerveDrive.drive(
                   speedsRobotRelative,
                   swerveDrive.kinematics.toSwerveModuleStates(speedsRobotRelative),
@@ -353,16 +520,31 @@ public class SwerveSubsystem extends SubsystemBase {
     return new PathPlannerAuto(pathName);
   }
 
-  public Command driveToPose(Pose2d pose) {
-    PathConstraints constraints = new PathConstraints(
-        swerveDrive.getMaximumChassisVelocity(), 4.0,
+  private PathConstraints driveConstraints() {
+    return new PathConstraints(
+        swerveDrive.getMaximumChassisVelocity(), 5.0,
         swerveDrive.getMaximumChassisAngularVelocity(), Units.degreesToRadians(720));
+  }
 
+  public Command driveToPose(Pose2d pose) {
     return AutoBuilder.pathfindToPose(
         pose,
-        constraints,
+        driveConstraints(),
         edu.wpi.first.units.Units.MetersPerSecond.of(0) // Goal end velocity in meters/sec
     );
+  }
+
+  /** The limits for driving to an auto's start. */
+  public PathConstraints startConstraints() {
+    return driveConstraints();
+  }
+
+  /** Follows {@code path} exactly as given (it is in field coordinates; not flipped). */
+  public Command followPath(com.pathplanner.lib.path.PathPlannerPath path) {
+    // With active avoidance while it drives (a safety net on top of the planned route).
+    return AutoBuilder.followPath(path)
+        .beforeStarting(() -> avoidObstacles = true)
+        .finallyDo(() -> avoidObstacles = false);
   }
 
   /**
@@ -575,8 +757,12 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /** Turns pose-only driving on or off. */
   public void setPoseOnly(boolean on) {
+    boolean wasOn = poseOnly;
     poseOnly = on;
     poseOnlyTurnRate = 0;
+    if (wasOn && !on && RobotBase.isReal()) {
+      poseWasReset(); // the hand-placed position is final now: tell the headset once
+    }
     swerveDrive.getMapleSimDrive().ifPresent(sim -> {
       // Sensor fixtures still move with the physics but get no collision response, so
       // field elements don't block the robot. Back to solid when pose-only ends (the
@@ -603,8 +789,8 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /**
    * Real robot only: moves the position by one loop (20 ms) of the field-relative speeds,
-   * with the wheels stopped so the robot doesn't drive. Sets the pose (resetOdometry); only
-   * the code's position moves, and odometry carries on from there.
+   * with the wheels stopped so the robot doesn't drive. Sets the pose without telling the
+   * headset every loop (setPoseOnly(false) does, once); only the code's position moves.
    */
   private void drivePoseOnly(ChassisSpeeds fieldSpeeds) {
     double dt = 0.02;
@@ -616,10 +802,12 @@ public class SwerveSubsystem extends SubsystemBase {
       return; // sticks centered: leave the pose alone
     }
     Pose2d p = getPose();
-    resetOdometry(new Pose2d(
+    swerveDrive.resetOdometry(new Pose2d(
         p.getX() + fieldSpeeds.vxMetersPerSecond * dt,
         p.getY() + fieldSpeeds.vyMetersPerSecond * dt,
         p.getRotation().plus(Rotation2d.fromRadians(fieldSpeeds.omegaRadiansPerSecond * dt))));
+    fakeVisionShift = Pose2d.kZero;
+    simPoseOffset = Pose2d.kZero;
   }
 
   /**
@@ -662,6 +850,16 @@ public class SwerveSubsystem extends SubsystemBase {
    *
    * @param initialHolonomicPose The pose to set the odometry to
    */
+  private boolean pathPlannerMayResetPose = true;
+
+  /**
+   * Whether an auto's own Reset Odometry (PathPlanner sets the pose to the first point as the
+   * auto begins) takes effect. Off while testing from anywhere, so nothing moves the robot.
+   */
+  public void setPathPlannerMayResetPose(boolean allowed) {
+    pathPlannerMayResetPose = allowed;
+  }
+
   public void resetOdometry(Pose2d initialHolonomicPose) {
     swerveDrive.resetOdometry(initialHolonomicPose);
     // A reset sets the pose outright (and in the sim moves the sim robot there): no fakes
