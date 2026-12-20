@@ -22,12 +22,14 @@ jobs:
         env:
           TURN_PROBE: '1'
         run: ./gradlew --no-daemon build --console=plain
+      - name: Test field picker cache, offline behavior and download failures
+        run: python3 -m unittest discover -s src/test/python -v
       - name: Check the field picker page downloads before deploy and the simulator
         run: |
           ./gradlew --no-daemon -m deploy --console=plain | grep -q ':fetchFieldPicker'
           ./gradlew --no-daemon -m simulateJava --console=plain | grep -q ':fetchFieldPicker'
           ./gradlew --no-daemon fetchFieldPicker --console=plain
-          test -f src/main/deploy/pather.html && test -f src/main/deploy/pather-fields/fields.json
+          test -f src/main/deploy/pather.html && test -f src/main/deploy/pather.js && test -f src/main/deploy/pather-fields/fields.json
       - name: Run route training tests
         env:
           TRAINING: '1'

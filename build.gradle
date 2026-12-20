@@ -141,48 +141,5 @@ tasks.withType(JavaCompile) {
     options.encoding = 'UTF-8'
 }
 
-// The field picker page (LJMOO7/field-picker) isn't kept in this repo. Deploys and the simulator download
-// the commit pinned here into src/main/deploy/ (ignored by Git), so the robot still serves it on port 5800.
-// To ship a newer page: push it to field-picker, then put its commit here.
-def fieldPickerCommit = 'ce658a7b6667ab2b62cc97811e19f262bc5076c4'
-tasks.register('fetchFieldPicker') {
-    group = 'deploy'
-    description = 'Downloads the pinned field picker page into src/main/deploy/.'
-    def deployDir = file('src/main/deploy')
-    def stamp = new File(deployDir, 'field-picker.version')
-    def zip = layout.buildDirectory.file("field-picker/${fieldPickerCommit}.zip").get().asFile
-    doLast {
-        def current = stamp.exists() ? stamp.text.trim() : ''
-        def haveCopy = new File(deployDir, 'pather.html').exists()
-        if (current.contains('local copy')) {
-            logger.lifecycle("Using your local field picker copy (${current}). Delete src/main/deploy/field-picker.version to go back to ${fieldPickerCommit.take(7)}.")
-            return
-        }
-        if (current == "LJMOO7/field-picker ${fieldPickerCommit}") return
-        try {
-            zip.parentFile.mkdirs()
-            new URL("https://codeload.github.com/LJMOO7/field-picker/zip/${fieldPickerCommit}").withInputStream { input ->
-                zip.withOutputStream { it << input }
-            }
-        } catch (Exception e) {
-            zip.delete()
-            logger.warn("warning: couldn't download the field picker page (${e.message}). " +
-                (haveCopy ? "Keeping the copy that's already here${current ? ' (' + current + ')' : ''}." : 'The robot will run without it until a build with internet access.'))
-            return
-        }
-        delete new File(deployDir, 'pather-fields'), new File(deployDir, 'pather.html'), new File(deployDir, 'pather.js')
-        copy {
-            from(zipTree(zip)) {
-                include '*/pather.html', '*/pather.js', '*/pather-fields/**'
-                eachFile { it.path = it.path.substring(it.path.indexOf('/') + 1) }
-            }
-            includeEmptyDirs = false
-            into deployDir
-        }
-        stamp.text = "LJMOO7/field-picker ${fieldPickerCommit}\n"
-        logger.lifecycle("Field picker ${fieldPickerCommit.take(7)} is in src/main/deploy/.")
-    }
-}
-tasks.matching { it.name.startsWith('deploy') || it.name.startsWith('simulate') }.configureEach {
-    if (it.name != 'fetchFieldPicker') dependsOn 'fetchFieldPicker'
-}
+// Downloads and validates the separately maintained field picker before deploy/simulation.
+apply from: 'gradle/field-picker.gradle'
