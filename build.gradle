@@ -54,6 +54,8 @@ def includeDesktopSupport = false
 // Also defines JUnit 5.
 dependencies {
     annotationProcessor wpi.java.deps.wpilibAnnotations()
+    def akit = new groovy.json.JsonSlurper().parse(file('vendordeps/AdvantageKit.json'))
+    annotationProcessor "org.littletonrobotics.akit:akit-autolog:${akit.version}"
     implementation wpi.java.deps.wpilib()
     implementation wpi.java.vendor.java()
 
@@ -65,9 +67,11 @@ dependencies {
 
     nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)
     nativeDebug wpi.java.vendor.jniDebug(wpi.platforms.desktop)
+    nativeDebug wpi.java.vendor.jniDebug(wpi.platforms.desktop)
     simulationDebug wpi.sim.enableDebug()
 
     nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)
+    nativeRelease wpi.java.vendor.jniRelease(wpi.platforms.desktop)
     nativeRelease wpi.java.vendor.jniRelease(wpi.platforms.desktop)
     simulationRelease wpi.sim.enableRelease()
 
@@ -103,11 +107,14 @@ test {
     }
 }
 
-// Simulation configuration (e.g. environment variables).
-wpi.sim.addGui().defaultEnabled = true
-wpi.sim.addDriverstation()
-// WebSocket server (ws://localhost:3300/wpilibws) so Sim Controller Bridge (tools/sim-controller-bridge) can feed controllers and the keyboard into the sim. Sim only.
-wpi.sim.addWebsocketsServer().defaultEnabled = true
+// AdvantageKit supplies Driver Station data in replay, so HAL extensions must be disabled.
+def liveSimulation = !System.getenv('AKIT_LOG_PATH') && !providers.gradleProperty('headlessSim').isPresent()
+if (liveSimulation) {
+    wpi.sim.addGui().defaultEnabled = true
+    wpi.sim.addDriverstation()
+    // The controller bridge feeds gamepads and the keyboard through this server.
+    wpi.sim.addWebsocketsServer().defaultEnabled = true
+}
 
 // Setting up my Jar File. In this case, adding all libraries into the main jar ('fat jar')
 // in order to make them all available at runtime. Also adding the manifest so WPILib

@@ -10,12 +10,10 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
-import edu.wpi.first.networktables.GenericSubscriber;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Alert.AlertType;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
@@ -24,8 +22,7 @@ import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import frc.robot.Constants;
-import gg.questnav.questnav.PoseFrame;
-import gg.questnav.questnav.QuestNav;
+import org.littletonrobotics.junction.Logger;
 
 /**
  * QuestNav: reads the robot's field position from a Meta Quest headset mounted on the robot
@@ -54,7 +51,8 @@ public class QuestNavSubsystem extends SubsystemBase {
   private static final Matrix<N3, N1> STD_DEVS = VecBuilder.fill(
       Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_HEADING);
 
-  private final QuestNav questNav = new QuestNav();
+  private final QuestNavIO io;
+  private final QuestNavIOInputsAutoLogged inputs = new QuestNavIOInputsAutoLogged();
   private final VisionMeasurementConsumer measurements;
   // The robot's own pose estimate (its heading is the Pigeon's) and a way to reset it. Both may
   // be null (the headset is then just fused, with no cross-check and no tag reset).
@@ -80,9 +78,6 @@ public class QuestNavSubsystem extends SubsystemBase {
   private double lastConnectedTime = 0;
 
   private final Field2d questField = new Field2d();
-  private final QuestNavWebStatus webStatus =
-      new QuestNavWebStatus(Constants.QuestNav.WEB_URL, Constants.QuestNav.TAG_SEEN_SECONDS);
-
   // This headset version doesn't report whether the tags aligned it, so the dashboard shows
   // what the robot can see: a pose reset it sent, or the pose jumping by more than
   // Constants.QuestNav.ALIGNMENT_JUMP_METERS (the headset applies an accepted tag fix as a jump).
@@ -91,10 +86,6 @@ public class QuestNavSubsystem extends SubsystemBase {
 
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
-
-  // The headset's raw frame data. The library ignores its alignment_state field (6), so read it here.
-  private final GenericSubscriber frameData = NetworkTableInstance.getDefault()
-      .getTopic("/QuestNav/frameData").genericSubscribe();
 
   // Real robot only: the sim has no headset.
   private final Alert disconnectedAlert = new Alert(
@@ -123,21 +114,9 @@ public class QuestNavSubsystem extends SubsystemBase {
     SmartDashboard.putBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
     SmartDashboard.putData("QuestNav Field", questField);
     publishCamera("QuestNav", Constants.QuestNav.CAMERA_STREAM_URL);
-    if (RobotBase.isReal()) {
-      webStatus.start(Constants.QuestNav.TAG_POLL_MILLIS);
-    }
-    questNav.onLowBattery(Constants.QuestNav.LOW_BATTERY_PERCENT,
-        level -> {
-          // The library reports 0% before any headset has ever connected; don't warn about that.
-          if (questNav.isConnected()) {
-            DriverStation.reportWarning("QuestNav battery low: " + level + "%", false);
-          }
-        });
-    // The library already reports "QuestNav command failed!" to the Driver Station; keep the
-    // headset's reason (and the pose we sent) on the dashboard and in the console too.
     SmartDashboard.putString(COMMAND_ERROR_KEY, "none");
-    questNav.onCommandFailure(response -> {
-      String text = response.getErrorMessage() + " (pose sent: " + lastPoseSent + ")";
+    io = Logger.hasReplaySource() ? new QuestNavIO() {} : new QuestNavIONetworkTables(error -> {
+      String text = error + " (pose sent: " + lastPoseSent + ")";
       SmartDashboard.putString(COMMAND_ERROR_KEY, text);
       System.out.println("[QuestNav] command failed: " + text);
     });
@@ -245,17 +224,15 @@ public class QuestNavSubsystem extends SubsystemBase {
 
   @Override
   public void periodic() {
-    // Required every loop by QuestNav: handles command replies and its callbacks.
-    questNav.commandPeriodic();
-
-    boolean connected = questNav.isConnected();
-    boolean tracking = questNav.isTracking();
-    int battery = connected ? questNav.getBatteryPercent().orElse(-1) : -1;
-    boolean useForPose = SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
-
-    int reportedAlignment = connected ? alignmentState(frameData.getRaw(new byte[0])) : ALIGNMENT_UNKNOWN;
+    io.updateInputs(inputs);
+    Logger.processInputs("QuestNav", inputs);
+    boolean connected = inputs.connected;
+    boolean tracking = inputs.tracking;
+    int battery = inputs.batteryPercent;
+    boolean useForPose = inputs.useForPose;
+    int reportedAlignment = inputs.alignment;
     int alignment = reportedAlignment != ALIGNMENT_UNKNOWN || !connected ? reportedAlignment : inferredAlignment;
-    boolean seeingTag = connected && webStatus.seeingTag();
+    boolean seeingTag = inputs.seeingTag;
     double now = Timer.getFPGATimestamp();
     if (!useForPose) {
       anchored = false; // switching it on again starts the headset from the robot's pose then
@@ -276,14 +253,16 @@ public class QuestNavSubsystem extends SubsystemBase {
     boolean fusing = shouldFuse(useForPose, connected, anchored);
 
     // Always read the frames, so old ones don't pile up while fusion is off.
-    for (PoseFrame frame : questNav.getAllUnreadPoseFrames()) {
-      if (!frame.isTracking() || frame.dataTimestamp() < ignoreReadingsBefore) {
+    for (int i = 0; i < inputs.poses.length; i++) {
+      Pose3d questPose = inputs.poses[i];
+      double timestamp = inputs.timestamps[i];
+      if (!inputs.trackingFrames[i] || timestamp < ignoreReadingsBefore) {
         continue;
       }
-      lastQuestPose = frame.questPose3d().toPose2d();
-      lastQuestRotation = frame.questPose3d().getRotation();
-      lastQuestPoseTime = frame.dataTimestamp();
-      Pose2d fromQuest = robotPoseFromQuest(frame.questPose3d());
+      lastQuestPose = questPose.toPose2d();
+      lastQuestRotation = questPose.getRotation();
+      lastQuestPoseTime = timestamp;
+      Pose2d fromQuest = robotPoseFromQuest(questPose);
       if (isAlignmentJump(previousFramePose, fromQuest)) {
         inferredAlignment = ALIGNMENT_TAG_ALIGNED;
       }
@@ -296,14 +275,14 @@ public class QuestNavSubsystem extends SubsystemBase {
         continue;
       }
       if (robotPose == null || resetRobotPose == null) {
-        measurements.accept(fromQuest, frame.dataTimestamp(), STD_DEVS);
+        measurements.accept(fromQuest, timestamp, STD_DEVS);
         continue;
       }
       var decision = gate.decide(fromQuest, reportedAlignment, seeingTag, robotPose.get(), now);
       disagrees = decision.disagrees();
       switch (decision.kind()) {
-        case FUSE -> measurements.accept(fromQuest, frame.dataTimestamp(), STD_DEVS);
-        case FUSE_TAG -> measurements.accept(fromQuest, frame.dataTimestamp(), STD_DEVS_TAG);
+        case FUSE -> measurements.accept(fromQuest, timestamp, STD_DEVS);
+        case FUSE_TAG -> measurements.accept(fromQuest, timestamp, STD_DEVS_TAG);
         case SKIP -> { }
         case TAG_RESET -> {
           // The headset snapped to a tag the camera really sees: trusted fully, so the robot
@@ -351,14 +330,17 @@ public class QuestNavSubsystem extends SubsystemBase {
     }
     SmartDashboard.putBoolean("QuestNav/Disagrees With Pigeon", disagrees);
     disagreeAlert.set(disagrees);
-    SmartDashboard.putNumber("QuestNav/Tag Distance (m)", seeingTag ? webStatus.tagDistanceMeters() : 0);
+    Logger.recordOutput("QuestNav/FusingPose", fusing);
+    Logger.recordOutput("QuestNav/HeadingDisagrees", disagrees);
+    if (lastRobotPose != null) Logger.recordOutput("QuestNav/RobotPose", lastRobotPose);
+    SmartDashboard.putNumber("QuestNav/Tag Distance (m)", inputs.tagDistanceMeters);
     SmartDashboard.putString("QuestNav/Alignment",
         alignmentName(alignment) + (reportedAlignment == ALIGNMENT_UNKNOWN && connected ? " (inferred)" : ""));
     // Blank (not -1) while disconnected or unreported, so the dashboard shows nothing.
     SmartDashboard.putString("QuestNav/Battery %", battery >= 0 ? Integer.toString(battery) : "");
     // The library keeps counting up the time since the last frame while disconnected.
     SmartDashboard.putNumber("QuestNav/Latency (ms)",
-        connected ? Math.round(questNav.getLatency() * 10) / 10.0 : 0);
+        Math.round(inputs.latencyMilliseconds * 10) / 10.0);
   }
 
   /**
@@ -371,7 +353,9 @@ public class QuestNavSubsystem extends SubsystemBase {
       return; // our own reset to a tag: the headset is already there
     }
     gate.manualReset();
-    if (!SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE)) {
+    boolean useForPose = Logger.hasReplaySource() ? inputs.useForPose
+        : SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
+    if (!useForPose) {
       anchored = false;
       return; // toggle off: leave the headset alone, so its own pose can be checked
     }
@@ -387,7 +371,7 @@ public class QuestNavSubsystem extends SubsystemBase {
     previousFramePose = null;
     inferredAlignment = ALIGNMENT_POSE_RESET;
     lastPoseSent = questPoseFromRobot(robotPose);
-    questNav.setPose(lastPoseSent);
+    io.setPose(lastPoseSent);
     lastAnchorTime = Timer.getFPGATimestamp();
     ignoreReadingsBefore = lastAnchorTime + Constants.QuestNav.RESET_SETTLE_SECONDS;
     gate.anchored();
@@ -395,11 +379,11 @@ public class QuestNavSubsystem extends SubsystemBase {
   }
 
   public boolean isConnected() {
-    return questNav.isConnected();
+    return inputs.connected;
   }
 
   public boolean isTracking() {
-    return questNav.isTracking();
+    return inputs.tracking;
   }
 
   /** The headset's own latest pose (the headset itself, not the robot), or null before the first one. */
@@ -418,7 +402,7 @@ public class QuestNavSubsystem extends SubsystemBase {
    * its changes mean anything: after a reset or a tag snap it is on the headset's own scale.
    */
   public double getHeadsetHeadingRadians() {
-    if (lastQuestPose == null || !questNav.isConnected() || !questNav.isTracking()
+    if (lastQuestPose == null || !isConnected() || !isTracking()
         || Timer.getFPGATimestamp() - lastQuestPoseTime > 0.25) {
       return Double.NaN;
     }

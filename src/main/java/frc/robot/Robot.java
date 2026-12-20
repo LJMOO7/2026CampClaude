@@ -12,19 +12,24 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotController;
-import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.PageKeyboard;
+import org.littletonrobotics.junction.LogFileUtil;
+import org.littletonrobotics.junction.LoggedRobot;
+import org.littletonrobotics.junction.Logger;
+import org.littletonrobotics.junction.networktables.NT4Publisher;
+import org.littletonrobotics.junction.wpilog.WPILOGReader;
+import org.littletonrobotics.junction.wpilog.WPILOGWriter;
 
-public class Robot extends TimedRobot {
+public class Robot extends LoggedRobot {
   private static Robot instance;
   private Command m_autonomousCommand;
 
   private RobotContainer m_robotContainer;
-  private final PageKeyboard pageKeyboard = isSimulation() ? new PageKeyboard() : null;
+  private final PageKeyboard pageKeyboard;
 
   private Timer disabledTimer;
   private static final long LOOP_BUDGET_NS = 20_000_000;
@@ -48,9 +53,23 @@ public class Robot extends TimedRobot {
 
   public Robot() {
     instance = this;
+    Logger.recordMetadata("ProjectName", "Team 1208 Demo Robot");
+    String replayPath = isSimulation() ? System.getenv("AKIT_LOG_PATH") : null;
+    if (replayPath != null && !replayPath.isBlank()) {
+      setUseTiming(false);
+      Logger.setReplaySource(new WPILOGReader(replayPath));
+      Logger.addDataReceiver(new WPILOGWriter(LogFileUtil.addPathSuffix(replayPath, "_replay")));
+    } else {
+      Logger.addDataReceiver(new WPILOGWriter());
+      Logger.addDataReceiver(new NT4Publisher());
+    }
+    Logger.start();
+    pageKeyboard = isSimulation() && !Logger.hasReplaySource() ? new PageKeyboard() : null;
     // Serve the deploy folder so Elastic can load the team's dashboard layout
     // (src/main/deploy/elastic-layout.json): in Elastic, File > Download From Robot.
-    WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
+    if (!Logger.hasReplaySource()) {
+      WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
+    }
   }
 
   public static Robot getInstance() {

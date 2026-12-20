@@ -18,3 +18,15 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite and `node --test src/test/js/pather-keyboard.test.mjs` for the browser keyboard tests.
 
 See the [team documentation](docs/1208-Demo-Bot-Documentation.html) for controller mappings, simulator setup, and the Elastic dashboard.
+
+## Match logs and replay
+
+On the roboRIO, AdvantageKit writes WPILOG files to a FAT32 USB drive at `/U/logs` and publishes live telemetry to NetworkTables. Normal simulation writes to `logs/` and keeps the simulator and controller bridge available. Logs include YAGSL module positions and states, robot-relative velocity, gyro yaw and turn rate, and timestamped QuestNav frames with their tracking and alignment status.
+
+Copy a match log to your computer and replay it with the WPILib JDK.
+
+```sh
+AKIT_LOG_PATH=/absolute/path/to/match.wpilog ./gradlew simulateJava
+```
+
+Replay uses the recorded Driver Station data, wheel positions, gyro readings, and QuestNav frames. It rebuilds the drive pose estimate and runs the QuestNav fusion decisions again. Open the resulting `*_replay.wpilog` in AdvantageScope and compare the `RealOutputs` and `ReplayOutputs` trees. The replay estimator runs at the logged robot-loop rate. YAGSL can sample odometry faster on the robot.

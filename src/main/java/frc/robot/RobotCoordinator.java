@@ -5,8 +5,6 @@
 package frc.robot;
 
 import static edu.wpi.first.units.Units.RadiansPerSecond;
-
-import static edu.wpi.first.units.Units.RadiansPerSecond;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.auto.NamedCommands;
 import com.pathplanner.lib.commands.PathPlannerAuto;
@@ -50,6 +48,9 @@ import java.io.File;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.littletonrobotics.junction.AutoLog;
+import org.littletonrobotics.junction.Logger;
+import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 import swervelib.SwerveInputStream;
 
 /** Coordinates driver intent, subsystem requests, and autonomous behavior. */
@@ -440,11 +441,7 @@ final class RobotCoordinator {
   private double gyroTurnRate = 0;
 
   private void updateTurnRate() {
-    var swerve = drivebase.getSwerveDrive();
-    var sim = swerve.getMapleSimDrive();
-    gyroTurnRate = sim.isPresent()
-        ? sim.get().getGyroSimulation().getMeasuredAngularVelocity().in(RadiansPerSecond)
-        : swerve.getGyro().getYawAngularVelocity().in(RadiansPerSecond);
+    gyroTurnRate = drivebase.getGyroYawRateRadiansPerSecond();
     if (drivebase.poseOnlyStopsWheels()) {
       // Pose-only driving on the real robot: the robot (and its gyro) stays still
       // while the
@@ -499,13 +496,13 @@ final class RobotCoordinator {
    * your alliance zone) the turning is automatic. The sticks still drive.
    */
   Supplier<ChassisSpeeds> driveWithHubAim = () -> {
-    if (RobotBase.isSimulation() && DriverStation.isTeleopEnabled()
+    if (drivebase.isPhysicsSimulation() && DriverStation.isTeleopEnabled()
         && (driverIsDriving() ? !simDriverReady : operatorEnabled && operatorIsDriving() && !simOperatorReady)) {
       return new ChassisSpeeds();
     }
     ChassisSpeeds speeds = driveAngularVelocity.get();
     double holdNow = Timer.getFPGATimestamp();
-    this.headingHold.track(drivebase.getSwerveDrive().getYaw().getRadians(), questNav.getHeadsetHeadingRadians(),
+    this.headingHold.track(drivebase.getGyroYawRadians(), questNav.getHeadsetHeadingRadians(),
         holdNow);
     if (aimingAtHub()) {
       this.headingHold.release(holdNow);
@@ -866,7 +863,7 @@ final class RobotCoordinator {
    * since by then the robot faces wherever it was driven.
    */
   void followAllianceChange() {
-    followAllianceChange(RobotBase.isSimulation());
+    followAllianceChange(drivebase.isPhysicsSimulation());
   }
 
   /**
@@ -1509,6 +1506,13 @@ final class RobotCoordinator {
   private static final String TEST_START_KEY = "Auto/Test Start Anywhere";
   private static final String LAST_AUTO_KEY = "Auto/Last Selected";
   private static final String KEEP_RUNNING_KEY = "Auto/Keep Running Scenarios";
+  @AutoLog
+  public static class AutoSelectionInputs {
+    public String selectedAuto = NO_AUTO;
+    public boolean testStartAnywhere;
+  }
+
+  private final AutoSelectionInputsAutoLogged autoInputs = new AutoSelectionInputsAutoLogged();
   private SendableChooser<String> autoChooser;
   private final DriverPather pather = new DriverPather(drivebase, driverXbox.getHID(),
       () -> {
@@ -1554,13 +1558,24 @@ final class RobotCoordinator {
     // Safe to leave on: it does nothing when FMS is attached.
     SmartDashboard.setDefaultBoolean(TEST_START_KEY, false);
     SmartDashboard.setPersistent(TEST_START_KEY);
+    Logger.registerDashboardInput(new LoggedNetworkInput() {
+      @Override
+      public void periodic() {
+        if (!Logger.hasReplaySource()) {
+          String selection = autoChooser.getSelected();
+          autoInputs.selectedAuto = selection == null ? NO_AUTO : selection;
+          autoInputs.testStartAnywhere = SmartDashboard.getBoolean(TEST_START_KEY, false);
+        }
+        Logger.processInputs("Auto", autoInputs);
+      }
+    });
     SmartDashboard.putData("Auto/Run Auto From Here", Commands.either(
         startAutoCommand(),
         Commands.runOnce(() -> SmartDashboard.putString("Auto/Start Status",
             "Turn on Test Start Anywhere first (and not on the field).")),
         this::testStartEnabled).withName("Run Auto From Here"));
     SmartDashboard.putString("Auto/Start Status", "Waiting for the auto to start");
-    if (RobotBase.isSimulation()) {
+    if (drivebase.isPhysicsSimulation()) {
       SmartDashboard.putData("Auto/Run Scenarios", scenarioCommand());
       SmartDashboard.putString("Auto/Scenario", "Press Run Scenarios to watch the hard starts");
     }
@@ -1619,7 +1634,9 @@ final class RobotCoordinator {
    * attached).
    */
   private boolean testStartEnabled() {
-    return !DriverStation.isFMSAttached() && SmartDashboard.getBoolean(TEST_START_KEY, false);
+    boolean testing = Logger.hasReplaySource()
+        ? autoInputs.testStartAnywhere : SmartDashboard.getBoolean(TEST_START_KEY, false);
+    return !DriverStation.isFMSAttached() && testing;
   }
 
   /**
@@ -1661,7 +1678,7 @@ final class RobotCoordinator {
    * auto's).
    */
   private Rotation2d travelOf(String autoName) throws Exception {
-    if (RobotBase.isSimulation() && AutoScenarios.goal != null) {
+    if (drivebase.isPhysicsSimulation() && AutoScenarios.goal != null) {
       return Rotation2d.fromDegrees(AutoScenarios.goal.travelDeg());
     }
     var first = PathPlannerAuto.getPathGroupFromAutoFile(autoName).get(0);
@@ -1824,10 +1841,10 @@ final class RobotCoordinator {
    * starts instead).
    */
   String selectedAuto() {
-    if (RobotBase.isSimulation() && AutoScenarios.autoOverride != null) {
+    if (drivebase.isPhysicsSimulation() && AutoScenarios.autoOverride != null) {
       return AutoScenarios.autoOverride;
     }
-    return autoChooser.getSelected();
+    return Logger.hasReplaySource() ? autoInputs.selectedAuto : autoChooser.getSelected();
   }
 
   private Command buildAuto() {
@@ -1855,7 +1872,7 @@ final class RobotCoordinator {
     // the test switch
     // off, the robot is also placed on the start as a person would.
     boolean boxChecked = AutoStart.resetsOdometry(name);
-    if (!testing && (boxChecked || RobotBase.isSimulation())) {
+    if (!testing && (boxChecked || drivebase.isPhysicsSimulation())) {
       drivebase.resetOdometry(start);
       drivebase.zeroSimVelocity();
       headingWasReset();
@@ -1933,7 +1950,7 @@ final class RobotCoordinator {
   private final Command agitate = trapdoor.agitate(this::trapdoorHeld);
 
   void startAgitate() {
-    agitate.schedule();
+    CommandScheduler.getInstance().schedule(agitate);
   }
 
   void stopAgitate() {
@@ -1967,7 +1984,7 @@ final class RobotCoordinator {
   void restoreXLock() {
     if (relockOnEnable) {
       relockOnEnable = false;
-      xLock.schedule();
+      CommandScheduler.getInstance().schedule(xLock);
     }
   }
 

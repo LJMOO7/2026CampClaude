@@ -48,7 +48,7 @@ public class RobotContainer {
     var driverXbox = coordinator.driverXbox;
     var buttons = CommandScheduler.getInstance().getDefaultButtonLoop();
     drivebase.setDefaultCommand(coordinator.driverDriveCommand());
-    if (Robot.isSimulation()) {
+    if (drivebase.isPhysicsSimulation()) {
       buttons.bind(coordinator::updateSimDriveInputs);
       // Start (+ on a Switch controller): put the robot in the middle of your
       // alliance zone,

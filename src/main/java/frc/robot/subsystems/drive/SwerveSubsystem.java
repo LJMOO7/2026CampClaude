@@ -6,7 +6,6 @@ package frc.robot.subsystems.drive;
 
 import static edu.wpi.first.units.Units.Meter;
 
-import com.ctre.phoenix6.hardware.Pigeon2;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.commands.PathPlannerAuto;
 import com.pathplanner.lib.commands.PathfindingCommand;
@@ -25,6 +24,7 @@ import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.controller.SimpleMotorFeedforward;
+import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Transform2d;
@@ -64,6 +64,7 @@ import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import org.json.simple.parser.ParseException;
+import org.littletonrobotics.junction.Logger;
 import swervelib.SwerveDrive;
 import swervelib.SwerveDriveTest;
 import swervelib.SwerveModule;
@@ -77,6 +78,13 @@ import swervelib.telemetry.SwerveDriveTelemetry;
 public class SwerveSubsystem extends SubsystemBase {
 
   private final SwerveDrive swerveDrive;
+  private final boolean replay = Logger.hasReplaySource();
+  private final DriveIO driveIO;
+  private final GyroIO gyroIO;
+  private final DriveIOInputsAutoLogged driveInputs = new DriveIOInputsAutoLogged();
+  private final GyroIOInputsAutoLogged gyroInputs = new GyroIOInputsAutoLogged();
+  private SwerveDrivePoseEstimator replayEstimator;
+  private Pose2d replayInitialPose;
   private RobotConfig pathConfig;
   private final PathHeadingController pathController = new PathHeadingController(
       new PIDConstants(5.0, 0.0, 0.0), new PIDConstants(5.0, 0.0, 0.0));
@@ -113,6 +121,11 @@ public class SwerveSubsystem extends SubsystemBase {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    driveIO = replay ? inputs -> {} : DriveIO.yagSl(swerveDrive);
+    gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
+    if (replay) {
+      swerveDrive.stopOdometryThread();
+    }
     if (RobotBase.isSimulation()) sizeSimRobot();
     swerveDrive.setHeadingCorrection(false); // Heading correction should only be used while controlling the robot via
                                              // angle.
@@ -147,6 +160,11 @@ public class SwerveSubsystem extends SubsystemBase {
         new Pose2d(new Translation2d(Meter.of(2), Meter.of(0)),
 
             Rotation2d.fromDegrees(0)));
+    driveIO = replay ? inputs -> {} : DriveIO.yagSl(swerveDrive);
+    gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
+    if (replay) {
+      swerveDrive.stopOdometryThread();
+    }
     maximumChassisLinearVelocity = swerveDrive.getMaximumChassisVelocity();
     maximumChassisAngularVelocity = swerveDrive.getMaximumChassisAngularVelocity();
   }
@@ -191,7 +209,19 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /** True when the Pigeon 2 gyro isn't talking (the same check as the Gyro Disconnected alert). */
   public boolean isGyroDisconnected() {
-    return swerveDrive.getGyro().getIMU() instanceof Pigeon2 pigeon && !pigeon.isConnected();
+    return !gyroInputs.connected;
+  }
+
+  public double getGyroYawRadians() {
+    return gyroInputs.rotation.getZ();
+  }
+
+  public double getGyroYawRateRadiansPerSecond() {
+    return gyroInputs.yawRateRadiansPerSecond;
+  }
+
+  public boolean isPhysicsSimulation() {
+    return RobotBase.isSimulation() && !replay;
   }
 
   public void setFastSpeed() {
@@ -282,7 +312,24 @@ public class SwerveSubsystem extends SubsystemBase {
       swerveDrive.updateOdometry();
       vision.updatePoseEstimation(swerveDrive);
     }
-    followSimPose();
+    if (!replay) {
+      followSimPose();
+    }
+    driveIO.updateInputs(driveInputs);
+    gyroIO.updateInputs(gyroInputs);
+    Logger.processInputs("Drive", driveInputs);
+    Logger.processInputs("Gyro", gyroInputs);
+    if (replay && driveInputs.modulePositions.length == swerveDrive.getModules().length) {
+      var yaw = Rotation2d.fromRadians(gyroInputs.rawYawRadians);
+      if (replayEstimator == null) {
+        replayEstimator = new SwerveDrivePoseEstimator(swerveDrive.kinematics, yaw, driveInputs.modulePositions,
+            replayInitialPose == null ? driveInputs.estimatedPose : replayInitialPose);
+      }
+      replayEstimator.updateWithTime(Timer.getFPGATimestamp(), yaw, driveInputs.modulePositions);
+    }
+    Logger.recordOutput("Drive/Pose", getPose());
+    Logger.recordOutput("Drive/WantedState", wantedState);
+    Logger.recordOutput("Drive/CurrentState", currentState);
     posePublisher.set(getPose());
     gyroAlert.set(isGyroDisconnected());
     // Current top speed in feet per second: the fast or slow mode speed, which the
@@ -297,7 +344,7 @@ public class SwerveSubsystem extends SubsystemBase {
     publishedMaxSpeed = Math.round(Units.metersToFeet(swerveDrive.getMaximumChassisVelocity()) * 100) / 100.0;
     SmartDashboard.putNumber(MAX_SPEED_KEY, publishedMaxSpeed);
     // How fast the robot is actually moving (any direction, not turning), in feet per second.
-    ChassisSpeeds velocity = swerveDrive.getRobotVelocity();
+    ChassisSpeeds velocity = getRobotVelocity();
     SmartDashboard.putNumber("swerve/Speed (ft per s)",
         Math.round(Units.metersToFeet(Math.hypot(velocity.vxMetersPerSecond, velocity.vyMetersPerSecond)) * 100) / 100.0);
     // How fast the robot is actually turning (either direction), in degrees per second.
@@ -486,6 +533,7 @@ public class SwerveSubsystem extends SubsystemBase {
             if (avoidObstacles) {
               speedsRobotRelative = avoid(speedsRobotRelative);
             }
+            Logger.recordOutput("Drive/RobotRelativeRequest", speedsRobotRelative);
             // The original wheel forces may still push into the wall after a braking
             // correction. In that case follow just the adjusted velocity setpoints.
             if (enableFeedforward && !(avoidObstacles && lastAvoidChange > 1e-3) && Traffic.others.isEmpty()) {
@@ -744,6 +792,7 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   public void driveFieldOriented(ChassisSpeeds velocity) {
+    Logger.recordOutput("Drive/FieldRelativeRequest", velocity);
     swerveDrive.driveFieldOriented(velocity);
   }
 
@@ -753,7 +802,7 @@ public class SwerveSubsystem extends SubsystemBase {
         drivePoseOnly(velocity.get());
         return;
       }
-      swerveDrive.driveFieldOriented(simRamp(velocity.get()));
+      driveFieldOriented(simRamp(velocity.get()));
     });
   }
 
@@ -794,7 +843,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /** Pose-only driving is on and this is the real robot: the wheels stay stopped. */
   public boolean poseOnlyStopsWheels() {
-    return poseOnly && RobotBase.isReal();
+    return poseOnly && !isPhysicsSimulation();
   }
 
   /** Pose-only driving: the turn rate (rad/s) the estimate is turning at, in place of the gyro's. */
@@ -817,7 +866,7 @@ public class SwerveSubsystem extends SubsystemBase {
       return; // sticks centered: leave the pose alone
     }
     Pose2d p = getPose();
-    swerveDrive.resetOdometry(new Pose2d(
+    resetEstimator(new Pose2d(
         p.getX() + fieldSpeeds.vxMetersPerSecond * dt,
         p.getY() + fieldSpeeds.vyMetersPerSecond * dt,
         p.getRotation().plus(Rotation2d.fromRadians(fieldSpeeds.omegaRadiansPerSecond * dt))));
@@ -876,7 +925,11 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   public void resetOdometry(Pose2d initialHolonomicPose) {
-    swerveDrive.resetOdometry(initialHolonomicPose);
+    if (replay) {
+      resetEstimator(initialHolonomicPose);
+    } else {
+      swerveDrive.resetOdometry(initialHolonomicPose);
+    }
     // A reset sets the pose outright (and in the sim moves the sim robot there): no fakes
     // or offsets left in it.
     fakeVisionShift = Pose2d.kZero;
@@ -907,7 +960,11 @@ public class SwerveSubsystem extends SubsystemBase {
    * pose estimate. {@code timestampSeconds} is when it was measured (FPGA time).
    */
   public void addVisionMeasurement(Pose2d pose, double timestampSeconds, Matrix<N3, N1> stdDevs) {
-    swerveDrive.addVisionMeasurement(pose, timestampSeconds, stdDevs);
+    if (replayEstimator != null) {
+      replayEstimator.addVisionMeasurement(pose, timestampSeconds, stdDevs);
+    } else if (!replay) {
+      swerveDrive.addVisionMeasurement(pose, timestampSeconds, stdDevs);
+    }
   }
 
   /**
@@ -918,7 +975,7 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void setPoseKeepingSimRobot(Pose2d pose) {
     var real = swerveDrive.getSimulationDriveTrainPose();
-    if (real.isEmpty()) {
+    if (real.isEmpty() || replay) {
       resetOdometry(pose);
       return;
     }
@@ -930,6 +987,14 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /** Sets only the code's pose estimate (not the sim robot). */
   private void resetEstimator(Pose2d pose) {
+    if (replay) {
+      if (replayEstimator == null) {
+        replayInitialPose = pose;
+      } else {
+        replayEstimator.resetPosition(Rotation2d.fromRadians(gyroInputs.rawYawRadians), driveInputs.modulePositions, pose);
+      }
+      return;
+    }
     if (odometryLock == null) {
       try {
         var f = SwerveDrive.class.getDeclaredField("odometryLock");
@@ -948,7 +1013,9 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   public Pose2d getPose() {
-    return swerveDrive.getPose();
+    if (!replay) return swerveDrive.getPose();
+    if (replayEstimator != null) return replayEstimator.getEstimatedPosition();
+    return replayInitialPose == null ? driveInputs.estimatedPose : replayInitialPose;
   }
 
   public void setChassisSpeeds(ChassisSpeeds chassisSpeeds) {
@@ -964,6 +1031,10 @@ public class SwerveSubsystem extends SubsystemBase {
    * facing toward 0.
    */
   public void zeroGyro() {
+    if (replay) {
+      resetOdometry(new Pose2d(getPose().getTranslation(), Rotation2d.kZero));
+      return;
+    }
     swerveDrive.zeroGyro();
     poseWasReset();
   }
@@ -987,7 +1058,7 @@ public class SwerveSubsystem extends SubsystemBase {
    */
   public void zeroGyroWithAlliance() {
     var simPose = swerveDrive.getSimulationDriveTrainPose();
-    if (simPose.isPresent()) {
+    if (simPose.isPresent() && !replay) {
       // Sim: nobody can point the sim robot away from the wall by hand, so turn it there
       // in place (resetOdometry moves the sim robot too), keeping where it is.
       resetOdometry(new Pose2d(simPose.get().getTranslation(),
@@ -1177,11 +1248,12 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   public ChassisSpeeds getFieldVelocity() {
-    return swerveDrive.getFieldVelocity();
+    return replay ? ChassisSpeeds.fromRobotRelativeSpeeds(getRobotVelocity(), getHeading())
+        : swerveDrive.getFieldVelocity();
   }
 
   public ChassisSpeeds getRobotVelocity() {
-    return swerveDrive.getRobotVelocity();
+    return replay ? driveInputs.robotVelocity : swerveDrive.getRobotVelocity();
   }
 
   public void lock() {
