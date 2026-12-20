@@ -14,7 +14,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field picker page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
-The robot’s application and test source is Java. Gradle wrappers, vendor JSON, PathPlanner assets, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below.
+The robot’s application and test source is Java. Gradle wrappers, vendor JSON, PathPlanner assets, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below. GitHub’s language breakdown is configured in `.gitattributes` to count Java source; it may lag behind a push while GitHub recalculates its cached statistics.
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite.
 
