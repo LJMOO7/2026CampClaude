@@ -1576,7 +1576,8 @@ public class RobotContainer {
     // startAutoCommand).
     autoChooser = new SendableChooser<>();
     autoChooser.addOption(NO_AUTO, NO_AUTO);
-    for (String name : AutoBuilder.getAllAutoNames()) {
+    var autoNames = AutoBuilder.getAllAutoNames();
+    for (String name : autoNames) {
       autoChooser.addOption(name, name);
       if (RobotBase.isReal() && drivebase.pathConfig() != null) {
         // Load the paths and their ideal trajectories before the periodic loop starts.
@@ -1590,11 +1591,11 @@ public class RobotContainer {
         }
       }
     }
-    // Starts on "None": no auto, remembered or built in, runs or moves the robot at
-    // startup. Pick one on the dashboard.
-    String defaultAuto = NO_AUTO;
-    SmartDashboard.setDefaultString(LAST_AUTO_KEY, defaultAuto);
+    // Fresh installations start on None. Restore a valid choice saved by the dashboard.
+    String defaultAuto = AutoStart.rememberedAuto(
+        SmartDashboard.getString(LAST_AUTO_KEY, NO_AUTO), autoNames, NO_AUTO, NO_AUTO);
     SmartDashboard.putString(LAST_AUTO_KEY, defaultAuto);
+    SmartDashboard.setPersistent(LAST_AUTO_KEY);
     autoChooser.setDefaultOption(defaultAuto, defaultAuto);
     autoChooser.onChange(name -> SmartDashboard.putString(LAST_AUTO_KEY, name));
     SmartDashboard.putData("Auto Chooser", autoChooser);

@@ -36,6 +36,8 @@ class DriverControlsTest {
     DriverStationSim.setTest(false);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.notifyNewData();
+    // Select the auto whose start the tests below assert against.
+    SmartDashboard.putString("Auto/Last Selected", "Rebuilt 1 Sweep");
     container = new RobotContainer();
     driver = new XboxControllerSim(0);
     driver.setPOV(-1); // D-pad released (sim defaults to 0 = up, which toggles the operator off)
