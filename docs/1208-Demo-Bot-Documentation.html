@@ -637,7 +637,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
   <h3 id="ci">Build and CI</h3>
   <ul>
     <li><code>./gradlew build</code> builds the robot and runs the standard Java tests. They cover drive and mechanism states, autonomous selection and recovery, pose fallback, QuestNav gating, route planning, and simulated controller input. Set <code>TURN_PROBE=1</code> to include the optional max-turn diagnostic.</li>
-    <li><code>node --test src/test/js/*.test.mjs</code> runs the browser field-map keyboard tests.</li>
+    <li>The browser field-map keyboard tests live with the page in <a href="https://github.com/LJMOO7/field-picker">LJMOO7/field-picker</a> (<code>node --test tests/*.test.mjs</code>).</li>
     <li><a href="../.github/workflows/ci.yml">GitHub Actions CI</a> runs on every push and pull request. It builds with Java 17, runs the Java and browser tests, and runs all 20 route-training shards as a separate Gradle test invocation.</li>
   </ul>
 </section>
@@ -692,7 +692,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td><a href="../src/main/java/frc/robot/subsystems/questnav"><code>subsystems/questnav/</code></a></td><td class="wrap">Headset IO, mount pose, calibration, tag and tracking gates, and web status. PhotonVision code is under <code>subsystems/vision/</code> and remains inactive.</td></tr>
     <tr><td><a href="../src/main/java/frc/robot/pathing"><code>pathing/</code></a></td><td class="wrap">Driver pather, auto start rules, route generation and following, and obstacle clearance.</td></tr>
     <tr><td><a href="../src/main/java/frc/robot/Constants.java"><code>Constants.java</code></a></td><td class="wrap">Robot dimensions, field geometry, subsystem settings, and tuning constants.</td></tr>
-    <tr><td><a href="../src/main/deploy"><code>src/main/deploy/</code></a></td><td class="wrap">YAGSL config in <code>swerve/neo/</code>, PathPlanner autos and paths, the field picker, and Elastic layouts.</td></tr>
+    <tr><td><a href="../src/main/deploy"><code>src/main/deploy/</code></a></td><td class="wrap">YAGSL config in <code>swerve/neo/</code>, PathPlanner autos and paths, a synced copy of the field picker (edit it in <a href="https://github.com/LJMOO7/field-picker">LJMOO7/field-picker</a>), and Elastic layouts.</td></tr>
     <tr><td><a href="../src/test"><code>src/test/</code></a></td><td class="wrap">Java unit and physics integration tests, route-training shards, and browser keyboard tests.</td></tr>
     <tr><td><a href="https://github.com/LJMOO7/sim-controller-bridge/tree/main/macos"><code>sim-controller-bridge/macos/</code></a></td><td class="wrap">The bridge app for macOS (separate repository).</td></tr>
     <tr><td><a href="https://github.com/LJMOO7/sim-controller-bridge/tree/main/windows"><code>sim-controller-bridge/windows/</code></a></td><td class="wrap">The bridge app for Windows (separate repository; built with <code>windows/build.sh</code>).</td></tr>

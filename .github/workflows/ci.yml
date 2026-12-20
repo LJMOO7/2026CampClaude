@@ -18,15 +18,10 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
       - name: Build and run Java tests
         env:
           TURN_PROBE: '1'
         run: ./gradlew --no-daemon build --console=plain
-      - name: Run browser keyboard tests
-        run: node --test src/test/js/*.test.mjs
       - name: Run route training tests
         env:
           TRAINING: '1'
