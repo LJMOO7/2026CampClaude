@@ -22,8 +22,16 @@ jobs:
         env:
           TURN_PROBE: '1'
         run: ./gradlew --no-daemon build --console=plain
+      - name: Check out external deployment test tools
+        uses: actions/checkout@v6
+        with:
+          repository: LJMOO7/robot-sim-tools
+          ref: 582b4da6c54b9b4ac07493fe47e35970ed0f8fba
+          path: build/ci/robot-sim-tools
       - name: Test field picker cache, offline behavior and download failures
-        run: python3 -m unittest discover -s src/test/python -v
+        env:
+          ROBOT_CHECKOUT: ${{ github.workspace }}
+        run: python3 -m unittest discover -s build/ci/robot-sim-tools/tests -v
       - name: Check the field picker page downloads before deploy and the simulator
         run: |
           ./gradlew --no-daemon -m deploy --console=plain | grep -q ':fetchFieldPicker'

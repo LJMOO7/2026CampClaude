@@ -14,11 +14,13 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field picker page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
+The robot’s application and test source is Java. Gradle wrappers, vendor JSON, PathPlanner assets, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below.
+
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite.
 
 The [team guide](https://github.com/LJMOO7/1208-robot-documentation) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools, including the [CI and test guide](https://github.com/LJMOO7/1208-robot-documentation/blob/main/index.html#ci).
 
-The scenario report page and route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). **Run Scenarios** in the simulator writes its report to `logs/scenario-report/`, and training waves write to `training/batch/`; both are ignored by Git.
+The scenario report page and route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). **Run Scenarios** in the simulator writes its report to `logs/scenario-report/`, and training waves write to `training/batch/`; both are ignored by Git. The Python field-picker deployment regression harness also lives in that tools repo (`tests/test_field_picker.py`). Robot CI checks out a pinned tools commit and runs it against this project; the robot checkout itself needs no Python source.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
 
