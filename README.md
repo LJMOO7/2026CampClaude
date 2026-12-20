@@ -11,7 +11,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field picker |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
 | [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
-| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs, Elastic layouts, and a synced copy of the field picker page served by the robot |
+| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field picker page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite.
@@ -29,7 +29,7 @@ These used to live here and now have their own repos:
 | Repo | What it holds |
 | --- | --- |
 | [sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge) | macOS and Windows apps that feed controllers and the keyboard into the simulator |
-| [field-picker](https://github.com/LJMOO7/field-picker) | The field picker page; the robot serves a synced copy from `src/main/deploy/` |
+| [field-picker](https://github.com/LJMOO7/field-picker) | The field picker page; deploys download the pinned commit into `src/main/deploy/` |
 | [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | The scenario report page and route training scripts |
 | [1208-robot-documentation](https://github.com/LJMOO7/1208-robot-documentation) | The team guide |
 
@@ -41,9 +41,11 @@ Run `./gradlew simulateJava` here, turn off the simulator GUI’s Driver Station
 
 ## Field picker page
 
-The field picker page lives in [LJMOO7/field-picker](https://github.com/LJMOO7/field-picker), with its browser keyboard tests. The robot serves a copy from `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`) on port 5800, so it still deploys without the other checkout. `field-picker.version` records which commit the copy came from.
+The field picker page lives in [LJMOO7/field-picker](https://github.com/LJMOO7/field-picker), with its browser keyboard tests, and isn't stored here. `build.gradle` pins a field-picker commit (`fieldPickerCommit`). `./gradlew fetchFieldPicker` downloads that commit into `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`, ignored by Git), and every deploy and simulator run does it first, so the robot keeps serving the page on port 5800.
 
-Don't edit the copy here. Make changes in the field-picker repo, then run `./sync-to-robot.sh ../2026CampClaude` there and commit the result in this repo. `./sync-to-robot.sh --check ../2026CampClaude` reports whether the copy is out of date. The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
+Without internet, a deploy keeps the copy from the last download, or goes ahead without the page if there has never been one. Before an event, deploy, start the simulator or run `./gradlew fetchFieldPicker` once with internet. To ship a newer page, push it to field-picker, then put its commit in `fieldPickerCommit`. To try an unpushed change in the simulator, run `./sync-to-robot.sh ../2026CampClaude` from field-picker; delete `src/main/deploy/field-picker.version` to go back to the pinned commit.
+
+The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
 
 ## Match logs and replay
 

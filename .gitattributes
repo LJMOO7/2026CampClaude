@@ -1,5 +1,0 @@
-# The field picker page's source lives in LJMOO7/field-picker. The robot only serves this synced copy,
-# so it doesn't count toward this repo's languages on GitHub.
-src/main/deploy/pather.html linguist-vendored
-src/main/deploy/pather.js linguist-vendored
-src/main/deploy/pather-fields/** linguist-vendored

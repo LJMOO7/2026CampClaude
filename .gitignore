@@ -192,3 +192,9 @@ compile_commands.json
 # Training waves (training/run.sh in LJMOO7/robot-sim-tools); scenario reports go under logs/
 training/batch/
 training/batch-run.log
+
+# Field picker page, downloaded by ./gradlew fetchFieldPicker (runs before deploy and the simulator)
+src/main/deploy/pather.html
+src/main/deploy/pather.js
+src/main/deploy/pather-fields/
+src/main/deploy/field-picker.version
