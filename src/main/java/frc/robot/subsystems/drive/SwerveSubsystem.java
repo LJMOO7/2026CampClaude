@@ -500,7 +500,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   /** Sim only: stops the simulated robot dead, so a teleport doesn't carry the old speed. */
   public void zeroSimVelocity() {
-    if (RobotBase.isSimulation()) {
+    if (isPhysicsSimulation()) {
       swerveDrive.getMapleSimDrive().ifPresent(sim -> sim.setRobotSpeeds(new ChassisSpeeds()));
       simRamped = new ChassisSpeeds();
       swerveDrive.setChassisSpeeds(new ChassisSpeeds());

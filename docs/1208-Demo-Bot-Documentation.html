@@ -279,6 +279,19 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Back</td><td>Fix position by hand</td><td class="wrap">Press to turn on or off (− on a Switch controller). For when the robot’s position is lost and there are no AprilTags to correct it. While on, the wheels stay stopped and the sticks slide and turn only the robot’s position on the field. Line the robot on the <b>Field</b> tile up with where it really is (Y slow mode helps for small moves), then press Back again to drive normally from there. A <b>Pose-Only Driving</b> alert shows while it’s on. The robot must be enabled. Nothing blocks it: it goes through the hub, walls and other field elements. In the sim the robot drives with the normal physics (wheels, acceleration, momentum) and only stops colliding, until you press Back again.</td></tr>
       <tr><td>Right bumper</td><td>Drive to point</td><td class="wrap">Tap in Teleop to start. Tap again to skip a point. Move a stick to stop. See <a href="#f-pather">Drive to a point</a>.</td></tr>
     </table>
+  <h3 id="manual-pose-fallback">Manual pose fallback</h3>
+  <p>When QuestNav is unavailable or its pose is untrusted, place the robot at a marked REBUILT preset with its front facing away from your alliance wall. Enable <code>Drive/Manual Pose Fallback</code> in SmartDashboard or add that boolean topic as a switch in Elastic. In enabled teleop, stop, center both controllers’ sticks, and tap the corresponding D-pad direction. Check <code>Drive/Manual Pose Status</code> for the result and confirm the robot’s position on the Field tile.</p>
+  <table>
+    <thead><tr><th>D-pad</th><th>Preset</th><th>Blue field position from the origin (m)</th></tr></thead>
+    <tbody>
+      <tr><td>Up</td><td>Zone center</td><td>(2.011, 4.0345)</td></tr>
+      <tr><td>Right</td><td>Right lane</td><td>(2.011, 1.50)</td></tr>
+      <tr><td>Down</td><td>Center near hub</td><td>(3.10, 4.0345)</td></tr>
+      <tr><td>Left</td><td>Left lane</td><td>(2.011, 6.569)</td></tr>
+    </tbody>
+  </table>
+  <p>Coordinates are for the center of the robot. Red presets are rotated 180° around the field center. The simulator moves the simulated robot to the selected preset. On the field, the preset updates odometry while the robot stays in place. <code>QuestNav/Pose Trusted</code> indicates when the headset has supplied a recent, accepted pose. Turn the fallback switch off and release the D-pad to restore speed adjustment, quick turn, and operator toggle.</p>
+
     <h4>Operator (port 1)</h4>
     <table>
       <tr><th>Input</th><th>Action</th><th>Details</th></tr>

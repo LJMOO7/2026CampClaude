@@ -19,6 +19,8 @@ Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK
 
 See the [team documentation](docs/1208-Demo-Bot-Documentation.html) for controller mappings, simulator setup, and the Elastic dashboard.
 
+The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
+
 ## Match logs and replay
 
 On the roboRIO, AdvantageKit writes WPILOG files to a FAT32 USB drive at `/U/logs` and publishes live telemetry to NetworkTables. Normal simulation writes to `logs/` and keeps the simulator and controller bridge available. Logs include YAGSL module positions and states, robot-relative velocity, gyro yaw and turn rate, and timestamped QuestNav frames with their tracking and alignment status.

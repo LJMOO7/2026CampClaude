@@ -61,6 +61,8 @@ public class QuestNavSubsystem extends SubsystemBase {
   private final QuestPoseGate gate = new QuestPoseGate();
   private boolean tagResetInProgress = false;
   private boolean disagrees = false;
+  private double lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
+  private static final double MAX_TRUSTED_FRAME_AGE = 0.25;
   private double lastAnchorTime = Double.NEGATIVE_INFINITY;
 
   // Readings older than this (FPGA seconds) were sent before the headset took the last reset.
@@ -108,6 +110,11 @@ public class QuestNavSubsystem extends SubsystemBase {
    */
   public QuestNavSubsystem(VisionMeasurementConsumer measurements, Supplier<Pose2d> robotPose,
       Consumer<Pose2d> resetRobotPose) {
+    this(measurements, robotPose, resetRobotPose, null);
+  }
+
+  QuestNavSubsystem(VisionMeasurementConsumer measurements, Supplier<Pose2d> robotPose,
+      Consumer<Pose2d> resetRobotPose, QuestNavIO inputIO) {
     this.measurements = measurements;
     this.robotPose = robotPose;
     this.resetRobotPose = resetRobotPose;
@@ -115,7 +122,14 @@ public class QuestNavSubsystem extends SubsystemBase {
     SmartDashboard.putData("QuestNav Field", questField);
     publishCamera("QuestNav", Constants.QuestNav.CAMERA_STREAM_URL);
     SmartDashboard.putString(COMMAND_ERROR_KEY, "none");
-    io = Logger.hasReplaySource() ? new QuestNavIO() {} : new QuestNavIONetworkTables(error -> {
+    io = inputIO != null ? inputIO : createIO();
+  }
+
+  private QuestNavIO createIO() {
+    if (Logger.hasReplaySource()) {
+      return new QuestNavIO() {};
+    }
+    return new QuestNavIONetworkTables(error -> {
       String text = error + " (pose sent: " + lastPoseSent + ")";
       SmartDashboard.putString(COMMAND_ERROR_KEY, text);
       System.out.println("[QuestNav] command failed: " + text);
@@ -251,12 +265,16 @@ public class QuestNavSubsystem extends SubsystemBase {
       anchorHeadset(robotPose.get());
     }
     boolean fusing = shouldFuse(useForPose, connected, anchored);
+    if (!fusing || !tracking) {
+      lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
+    }
 
     // Always read the frames, so old ones don't pile up while fusion is off.
     for (int i = 0; i < inputs.poses.length; i++) {
       Pose3d questPose = inputs.poses[i];
       double timestamp = inputs.timestamps[i];
       if (!inputs.trackingFrames[i] || timestamp < ignoreReadingsBefore) {
+        lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
         continue;
       }
       lastQuestPose = questPose.toPose2d();
@@ -268,6 +286,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       }
       previousFramePose = fromQuest;
       if (!isOnField(fromQuest)) {
+        lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
         continue;
       }
       lastRobotPose = fromQuest;
@@ -275,11 +294,16 @@ public class QuestNavSubsystem extends SubsystemBase {
         continue;
       }
       if (robotPose == null || resetRobotPose == null) {
+        lastTrustedFrameTime = timestamp;
         measurements.accept(fromQuest, timestamp, STD_DEVS);
         continue;
       }
       var decision = gate.decide(fromQuest, reportedAlignment, seeingTag, robotPose.get(), now);
       disagrees = decision.disagrees();
+      lastTrustedFrameTime = switch (decision.kind()) {
+        case FUSE, FUSE_TAG, TAG_RESET -> timestamp;
+        case SKIP, REANCHOR -> Double.NEGATIVE_INFINITY;
+      };
       switch (decision.kind()) {
         case FUSE -> measurements.accept(fromQuest, timestamp, STD_DEVS);
         case FUSE_TAG -> measurements.accept(fromQuest, timestamp, STD_DEVS_TAG);
@@ -332,6 +356,8 @@ public class QuestNavSubsystem extends SubsystemBase {
     disagreeAlert.set(disagrees);
     Logger.recordOutput("QuestNav/FusingPose", fusing);
     Logger.recordOutput("QuestNav/HeadingDisagrees", disagrees);
+    SmartDashboard.putBoolean("QuestNav/Pose Trusted", isPoseTrusted());
+    Logger.recordOutput("QuestNav/PoseTrusted", isPoseTrusted());
     if (lastRobotPose != null) Logger.recordOutput("QuestNav/RobotPose", lastRobotPose);
     SmartDashboard.putNumber("QuestNav/Tag Distance (m)", inputs.tagDistanceMeters);
     SmartDashboard.putString("QuestNav/Alignment",
@@ -352,6 +378,7 @@ public class QuestNavSubsystem extends SubsystemBase {
     if (tagResetInProgress) {
       return; // our own reset to a tag: the headset is already there
     }
+    lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
     gate.manualReset();
     boolean useForPose = Logger.hasReplaySource() ? inputs.useForPose
         : SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
@@ -367,6 +394,7 @@ public class QuestNavSubsystem extends SubsystemBase {
    * by the mount offset). Readings from before it catches up are ignored for a moment.
    */
   private void anchorHeadset(Pose2d robotPose) {
+    lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
     lastRobotPose = null;
     previousFramePose = null;
     inferredAlignment = ALIGNMENT_POSE_RESET;
@@ -376,6 +404,14 @@ public class QuestNavSubsystem extends SubsystemBase {
     ignoreReadingsBefore = lastAnchorTime + Constants.QuestNav.RESET_SETTLE_SECONDS;
     gate.anchored();
     anchored = true;
+  }
+
+  /** True while the headset is supplying fresh pose measurements accepted by the fusion gate. */
+  public boolean isPoseTrusted() {
+    double age = Timer.getFPGATimestamp() - lastTrustedFrameTime;
+    return inputs.useForPose && inputs.connected && inputs.tracking && anchored
+        && inputs.alignment != ALIGNMENT_UNALIGNED && inputs.alignment != ALIGNMENT_REALIGNING
+        && age >= 0 && age <= MAX_TRUSTED_FRAME_AGE;
   }
 
   public boolean isConnected() {

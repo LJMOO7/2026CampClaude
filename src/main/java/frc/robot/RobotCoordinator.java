@@ -87,6 +87,22 @@ final class RobotCoordinator {
   // Whether the operator controller does anything (driving and trapdoor).
   // Toggled by the driver's D-pad up.
   boolean operatorEnabled = true;
+
+  private final ManualPoseFallback manualPoseFallback = new ManualPoseFallback(
+      drivebase, questNav::isPoseTrusted, () -> driverIsDriving() || (operatorEnabled && operatorIsDriving()),
+      () -> {
+        headingWasReset();
+        stopPathAutoAim();
+      });
+
+  void pollManualPoseFallback() {
+    manualPoseFallback.poll(driverXbox.getHID().getPOV());
+  }
+
+  boolean normalDpadAvailable() {
+    return manualPoseFallback.normalDpadAvailable();
+  }
+
   private boolean simDriverReady;
   private boolean simOperatorReady;
 

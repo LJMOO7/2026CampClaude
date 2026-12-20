@@ -64,6 +64,7 @@ class DriverControlsTest {
     container.coordinator.aimKd = Constants.Aim.KD;
     container.coordinator.aimMaxTurnRate = defaultAimMaxTurnRate;
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
+    SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, false);
     DriverStationSim.setFmsAttached(false);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
@@ -77,6 +78,87 @@ class DriverControlsTest {
       DriverStationSim.notifyNewData();
       edu.wpi.first.wpilibj.DriverStation.refreshData();
       CommandScheduler.getInstance().run();
+    }
+  }
+
+  @Test
+  void dpadFallbackPlacesTheRobotAndPreservesTheNormalBindingsWhenTurnedOff() {
+    step(20);
+    var original = drivebase().getPose();
+    double speed = maxSpeed();
+    boolean operator = opEnabled();
+
+    SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, true);
+    step(1);
+    driver.setPOV(0);
+    step(3);
+    var expected = ManualPoseFallback.Spot.ZONE_CENTER.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+    assertTrue(original.getTranslation().getDistance(expected.getTranslation()) > 0.25);
+    assertTrue(drivebase().getPose().getTranslation().getDistance(expected.getTranslation()) < 0.05);
+    assertEquals(operator, opEnabled(), "D-pad up selected a pose without toggling operator control");
+
+    driver.setPOV(-1);
+    step(1);
+    driver.setPOV(270);
+    step(3);
+    expected = ManualPoseFallback.Spot.LEFT_LANE.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+    assertTrue(drivebase().getPose().getTranslation().getDistance(expected.getTranslation()) < 0.05);
+    assertEquals(speed, maxSpeed(), 1e-9);
+
+    SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, false);
+    step(3);
+    assertEquals(speed, maxSpeed(), 1e-9,
+        "exiting while holding D-pad left does not change speed");
+    driver.setPOV(-1);
+    step(1);
+    driver.setPOV(270);
+    step(3);
+    double adjusted = maxSpeed();
+    SmartDashboard.putNumber("swerve/Max Speed (ft per s)", speed);
+    assertTrue(adjusted < speed);
+  }
+
+  @Test
+  void fallbackRequiresAStoppedRobotAndRejectsTrustedQuestNav() {
+    var start = drivebase().getPose();
+    SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, true);
+    DriverStationSim.setEnabled(false);
+    step(2);
+    driver.setPOV(180);
+    step(2);
+    assertTrue(SmartDashboard.getString(ManualPoseFallback.STATUS_KEY, "").contains("enabled teleop"));
+    DriverStationSim.setEnabled(true);
+    step(3);
+    assertTrue(drivebase().getPose().getTranslation().getDistance(start.getTranslation()) < 0.05,
+        "holding the preset through enable does not apply it");
+
+    driver.setPOV(-1);
+    driver.setLeftY(0.8);
+    step(2);
+    driver.setPOV(90);
+    step(2);
+    assertTrue(SmartDashboard.getString(ManualPoseFallback.STATUS_KEY, "").contains("Stop the robot"));
+
+    var trustedFallback = new ManualPoseFallback(drivebase(), () -> true, () -> false,
+        () -> org.junit.jupiter.api.Assertions.fail("trusted QuestNav blocks the manual reset"));
+    SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, true);
+    trustedFallback.poll(-1);
+    trustedFallback.poll(0);
+    assertTrue(SmartDashboard.getString(ManualPoseFallback.STATUS_KEY, "").contains("trusted pose"));
+  }
+
+  @Test
+  void fallbackPresetsMirrorAcrossTheFieldAndClearTheObstacles() {
+    for (var spot : ManualPoseFallback.Spot.values()) {
+      var blue = spot.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+      var red = spot.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Red);
+      assertEquals(Constants.Field.LENGTH, blue.getX() + red.getX(), 1e-9);
+      assertEquals(Constants.Field.WIDTH, blue.getY() + red.getY(), 1e-9);
+      assertEquals(180.0, red.getRotation().minus(blue.getRotation()).getDegrees(), 1e-9);
+      assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(blue.getTranslation(), blue.getRotation()),
+          spot + " fits on blue");
+      assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(red.getTranslation(), red.getRotation()),
+          spot + " fits on red");
     }
   }
 

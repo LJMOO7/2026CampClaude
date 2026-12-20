@@ -89,6 +89,7 @@ public class RobotContainer {
       driverXbox.rightBumper(testLoop).onTrue(Commands.none());
     }
     {
+      teleopLoop.bind(coordinator::pollManualPoseFallback);
       driverXbox.y(teleopLoop).onTrue(Commands.runOnce(coordinator::toggleSlowSpeed));
 
       // D-pad down: turn to the next field heading of 0, 90, 180 or 270 degrees.
@@ -100,7 +101,7 @@ public class RobotContainer {
       // Down-left and down-right count too: a quick press often lands on a diagonal.
       new Trigger(teleopLoop, () -> {
         int pov = driverXbox.getHID().getPOV();
-        return pov == 135 || pov == 180 || pov == 225;
+        return coordinator.normalDpadAvailable() && (pov == 135 || pov == 180 || pov == 225);
       }).onTrue(Commands.runOnce(coordinator::quickTurnPressed));
 
       // D-pad left/right: top speed down/up to the next whole TOP_SPEED_STEP_FEET (1
@@ -108,9 +109,11 @@ public class RobotContainer {
       // Hold to keep stepping: after TOP_SPEED_REPEAT_DELAY, every
       // TOP_SPEED_REPEAT_SECONDS.
       // Shown as Max Speed on the dashboard.
-      driverXbox.pov(0, 270, teleopLoop).whileTrue(RobotCoordinator.repeatWhileHeld(
+      driverXbox.pov(0, 270, teleopLoop).and(coordinator::normalDpadAvailable)
+          .whileTrue(RobotCoordinator.repeatWhileHeld(
           () -> drivebase.adjustTopSpeed(-Constants.TOP_SPEED_STEP_FEET)));
-      driverXbox.pov(0, 90, teleopLoop).whileTrue(RobotCoordinator.repeatWhileHeld(
+      driverXbox.pov(0, 90, teleopLoop).and(coordinator::normalDpadAvailable)
+          .whileTrue(RobotCoordinator.repeatWhileHeld(
           () -> drivebase.adjustTopSpeed(Constants.TOP_SPEED_STEP_FEET)));
 
       // Left trigger (driver, or operator when enabled) runs the trapdoor:
@@ -153,7 +156,7 @@ public class RobotContainer {
       // up with). No keyboard key.
       driverXbox.back(teleopLoop).onTrue(Commands.runOnce(coordinator::togglePoseOnly));
       // Toggle the whole operator controller on/off (driving and trapdoor).
-      driverXbox.pov(0, 0, teleopLoop).onTrue(Commands.runOnce(coordinator::toggleOperator));
+      driverXbox.pov(0, 0, teleopLoop).and(coordinator::normalDpadAvailable).onTrue(Commands.runOnce(coordinator::toggleOperator));
       // Defense lock (toggle): turn the wheels into an X and hold them so other
       // robots
       // can't push this one. Press again to unlock: the wheels straighten and the

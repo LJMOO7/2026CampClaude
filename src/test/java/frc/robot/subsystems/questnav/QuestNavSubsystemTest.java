@@ -87,6 +87,57 @@ class QuestNavSubsystemTest {
   }
 
   @Test
+  void trustRequiresAFreshAcceptedFrameAndClearsWhenTrackingIsLost() {
+    SimHooks.pauseTiming();
+    var pose = new Pose2d(2, 4, Rotation2d.kZero);
+    class TestHeadset implements QuestNavIO {
+      boolean deliverFrame;
+      boolean tracking = true;
+      boolean useForPose = true;
+
+      @Override
+      public void updateInputs(QuestNavIOInputs inputs) {
+        inputs.connected = true;
+        inputs.tracking = tracking;
+        inputs.useForPose = useForPose;
+        inputs.poses = deliverFrame ? new Pose3d[] {QuestNavSubsystem.questPoseFromRobot(pose)} : new Pose3d[0];
+        inputs.timestamps = deliverFrame
+            ? new double[] {edu.wpi.first.wpilibj.Timer.getFPGATimestamp()} : new double[0];
+        inputs.trackingFrames = deliverFrame ? new boolean[] {tracking} : new boolean[0];
+      }
+    }
+    var headset = new TestHeadset();
+    var quest = new QuestNavSubsystem((measurement, time, deviations) -> {}, () -> pose, ignored -> {}, headset);
+    try {
+      quest.periodic();
+      assertFalse(quest.isPoseTrusted(), "anchoring alone is insufficient");
+      SimHooks.stepTiming(Constants.QuestNav.RESET_SETTLE_SECONDS + 0.02);
+
+      headset.deliverFrame = true;
+      quest.periodic();
+      assertTrue(quest.isPoseTrusted());
+      headset.deliverFrame = false;
+      SimHooks.stepTiming(0.26);
+      quest.periodic();
+      assertFalse(quest.isPoseTrusted(), "no recent frame");
+
+      headset.deliverFrame = true;
+      quest.periodic();
+      assertTrue(quest.isPoseTrusted());
+      headset.tracking = false;
+      quest.periodic();
+      assertFalse(quest.isPoseTrusted());
+      headset.tracking = true;
+      headset.useForPose = false;
+      quest.periodic();
+      assertFalse(quest.isPoseTrusted());
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+      SimHooks.resumeTiming();
+    }
+  }
+
+  @Test
   void cameraIsPublishedOnlyWhenAStreamUrlIsSet() {
     var table = NetworkTableInstance.getDefault().getTable("CameraPublisher");
     assertNull(QuestNavSubsystem.publishCamera("QuestNavTest", ""));
