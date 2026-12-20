@@ -57,6 +57,13 @@ class DriverPatherTest {
 
   static void step(int ticks) {
     for (int i = 0; i < ticks; i++) {
+      // Freeze simulated time until the route submitted by the previous tick is ready.
+      // A fixed sleep lets fast computers advance the robot past the hand-off while a
+      // slow planner is still working. Wait for completion, not a wall-clock budget.
+      while (RouteDrive.PLANNING.get() > 0) {
+        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        assertFalse(Thread.currentThread().isInterrupted(), "interrupted waiting for route planner");
+      }
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
@@ -630,8 +637,6 @@ class DriverPatherTest {
         requests.set(new double[] {5.3 + added * 0.82, 0.75});
         added++;
       }
-      // Let the planner run concurrently with the drive loop as new points come in.
-      Thread.sleep(10);
       step(1);
       var pose = drive.getPose();
       var speed = drive.getFieldVelocity().vxMetersPerSecond;
