@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
  * Training data: many random multi-target trips driven by the real robot code (controls, scheduler,
  * RouteDrive, path follower and maple-sim drivetrain) at its normal speeds. Each shard runs in its own JVM, so
  * several run at once. Every trip is written as one JSON line with the plan, the driven path and what was
- * wrong with it, for tools/training/analyze.py to criticise.
+ * wrong with it, for training/analyze.py in LJMOO7/robot-sim-tools to criticise.
  */
 abstract class TrainingBase {
   private static XboxControllerSim pad;

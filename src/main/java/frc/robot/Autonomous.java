@@ -184,13 +184,13 @@ final class Autonomous {
     var run = new AutoScenarios.Run();
     var lines = new java.util.ArrayList<String>();
     var report = new java.util.ArrayList<java.util.Map<String, Object>>();
-    var reportFile = java.nio.file.Path.of("tools", "scenario-report", "data.json");
+    var reportFile = java.nio.file.Path.of("logs", "scenario-report", "data.json");
     boolean[] previousToggle = { false };
     int[] scenarioCycles = { 0 };
     int[] pass = { 0 };
     String[] currentLabel = { "" };
     boolean[] stop = { false };
-    var controlFile = java.nio.file.Path.of("tools", "scenario-report", "control.json");
+    var controlFile = java.nio.file.Path.of("logs", "scenario-report", "control.json");
     var steps = new java.util.ArrayList<Command>();
     SmartDashboard.putBoolean(KEEP_RUNNING_KEY, SmartDashboard.getBoolean(KEEP_RUNNING_KEY, false));
     steps.add(Commands.runOnce(() -> {
@@ -275,7 +275,7 @@ final class Autonomous {
       long bad = lines.stream().filter(l -> !l.contains(": OK ")).count();
       boolean again = AutoScenarios.keepRunning(controlFile, SmartDashboard.getBoolean(KEEP_RUNNING_KEY, false));
       stop[0] = !again;
-      AutoScenarios.saveResults(java.nio.file.Path.of("tools", "scenario-report", "results"), pass[0], report);
+      AutoScenarios.saveResults(java.nio.file.Path.of("logs", "scenario-report", "results"), pass[0], report);
       String done = "Pass " + pass[0] + " done: " + (lines.size() - bad) + " ok, " + bad
           + " not ok of " + lines.size() + (again ? " (running again)" : "");
       SmartDashboard.putString("Auto/Scenario", done);

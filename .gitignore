@@ -189,11 +189,6 @@ compile_commands.json
 # Eclipse generated file for annotation processors
 .factorypath
 
-tools/scenario-report/data.json
-tools/scenario-report/data.json.tmp
-tools/scenario-report/control.json
-tools/scenario-report/results/
-
-# Training waves (tools/training)
+# Training waves (training/run.sh in LJMOO7/robot-sim-tools); scenario reports go under logs/
 training/batch/
 training/batch-run.log
