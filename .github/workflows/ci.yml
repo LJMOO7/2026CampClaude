@@ -1,0 +1,35 @@
+name: Robot CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build and run Java tests
+        env:
+          TURN_PROBE: '1'
+        run: ./gradlew --no-daemon build --console=plain
+      - name: Run browser keyboard tests
+        run: node --test src/test/js/*.test.mjs
+      - name: Run route training tests
+        env:
+          TRAINING: '1'
+          TRAIN_SHARDS: '20'
+          TRAINING_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: ./gradlew --no-daemon test --max-workers=20 --console=plain
