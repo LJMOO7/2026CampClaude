@@ -3,14 +3,14 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 // To ship a newer page, push field-picker and pin its commit here.
-def fieldPickerCommit = 'ce658a7b6667ab2b62cc97811e19f262bc5076c4'
+def fieldPickerCommit = '8f99072216fff8d63c1f6e3b3327b02a0e47afc4'
 tasks.register('fetchFieldPicker') {
     group = 'deploy'
-    description = 'Fetches and validates the pinned field picker, preserving the last working copy.'
+    description = 'Fetches and validates the pinned field pather, preserving the last working copy.'
     doLast {
         def deployDir = file('src/main/deploy')
         def stamp = new File(deployDir, 'field-picker.version')
-        def expected = "LJMOO7/field-picker ${fieldPickerCommit}"
+        def expected = "LJMOO7/field-pather ${fieldPickerCommit}"
         def current = stamp.exists() ? stamp.text.trim() : ''
         def work = layout.buildDirectory.dir('field-picker').get().asFile
         def archive = new File(work, "${fieldPickerCommit}.zip")
@@ -32,8 +32,8 @@ tasks.register('fetchFieldPicker') {
             } catch (Exception ignored) { return false }
         }
         if (current.contains('local copy')) {
-            if (!complete(deployDir)) throw new GradleException('Local field picker is incomplete. Run sync-to-robot.sh again or delete field-picker.version to restore the pinned version.')
-            logger.lifecycle("Using your local field picker copy (${current}).")
+            if (!complete(deployDir)) throw new GradleException('Local field pather is incomplete. Run sync-to-robot.sh again or delete field-picker.version to restore the pinned version.')
+            logger.lifecycle("Using your local field pather copy (${current}).")
             return
         }
         if (current == expected && complete(deployDir)) return
@@ -48,16 +48,16 @@ tasks.register('fetchFieldPicker') {
                 includeEmptyDirs = false
                 into staged
             }
-            if (!complete(staged)) throw new GradleException('Field picker archive is missing required page files, field metadata or images.')
+            if (!complete(staged)) throw new GradleException('Field Pather archive is missing required page files, field metadata or images.')
         }
         boolean ready = false
         if (archive.isFile()) {
             try { unpack(archive); ready = true }
-            catch (Exception e) { logger.warn("Cached field picker archive is unusable: ${e.message}") }
+            catch (Exception e) { logger.warn("Cached field pather archive is unusable: ${e.message}") }
         }
         if (!ready && !gradle.startParameter.offline) {
             try {
-                def connection = new URL("https://codeload.github.com/LJMOO7/field-picker/zip/${fieldPickerCommit}").openConnection()
+                def connection = new URL("https://codeload.github.com/LJMOO7/field-pather/zip/${fieldPickerCommit}").openConnection()
                 connection.connectTimeout = 5000
                 connection.readTimeout = 5000
                 connection.getInputStream().withCloseable { input ->
@@ -67,16 +67,16 @@ tasks.register('fetchFieldPicker') {
                 Files.move(download.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 ready = true
             } catch (Exception e) {
-                logger.warn("Could not fetch a valid field picker: ${e.message}")
+                logger.warn("Could not fetch a valid field pather: ${e.message}")
             } finally { delete download }
         }
         if (!ready) {
             delete staged
             if (complete(deployDir)) {
-                logger.warn("Keeping the existing complete field picker (${current ?: 'unversioned'}).")
+                logger.warn("Keeping the existing complete field pather (${current ?: 'unversioned'}).")
                 return
             }
-            throw new GradleException('No complete field picker is available. Run ./gradlew fetchFieldPicker with internet access before deploying or starting the simulator.')
+            throw new GradleException('No complete field pather is available. Run ./gradlew fetchFieldPicker with internet access before deploying or starting the simulator.')
         }
         new File(staged, 'field-picker.version').text = expected + '\n'
         // Validate before touching deploy assets. Roll back every installed file if a move fails.
@@ -102,13 +102,19 @@ tasks.register('fetchFieldPicker') {
             installed.each { delete new File(deployDir, it) }
             saved.each { Files.move(new File(backup, it).toPath(), new File(deployDir, it).toPath()) }
             delete backup
-            throw new GradleException('Installing the field picker failed; restored the previous copy.', e)
+            throw new GradleException('Installing the field pather failed; restored the previous copy.', e)
         } finally {
             delete staged
         }
         delete backup
-        logger.lifecycle("Field picker ${fieldPickerCommit.take(7)} is in src/main/deploy/.")
+        logger.lifecycle("Field Pather ${fieldPickerCommit.take(7)} is in src/main/deploy/.")
     }
+}
+// Keep the old task name available to existing scripts and external regression tests.
+tasks.register('fetchFieldPather') {
+    group = 'deploy'
+    description = 'Fetches the pinned Field Pather page (alias of fetchFieldPicker).'
+    dependsOn 'fetchFieldPicker'
 }
 tasks.matching { it.name.startsWith('deploy') || it.name.startsWith('simulate') }.configureEach {
     dependsOn 'fetchFieldPicker'

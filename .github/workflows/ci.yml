@@ -26,17 +26,17 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: LJMOO7/robot-sim-tools
-          ref: 582b4da6c54b9b4ac07493fe47e35970ed0f8fba
+          ref: 142034ac7572516eab7c1576bbebf2e5713d769f
           path: build/ci/robot-sim-tools
-      - name: Test field picker cache, offline behavior and download failures
+      - name: Test Field Pather cache, offline behavior and download failures
         env:
           ROBOT_CHECKOUT: ${{ github.workspace }}
         run: python3 -m unittest discover -s build/ci/robot-sim-tools/tests -v
-      - name: Check the field picker page downloads before deploy and the simulator
+      - name: Check the Field Pather page downloads before deploy and the simulator
         run: |
           ./gradlew --no-daemon -m deploy --console=plain | grep -q ':fetchFieldPicker'
           ./gradlew --no-daemon -m simulateJava --console=plain | grep -q ':fetchFieldPicker'
-          ./gradlew --no-daemon fetchFieldPicker --console=plain
+          ./gradlew --no-daemon fetchFieldPather --console=plain
           test -f src/main/deploy/pather.html && test -f src/main/deploy/pather.js && test -f src/main/deploy/pather-fields/fields.json
       - name: Run route training tests
         env:

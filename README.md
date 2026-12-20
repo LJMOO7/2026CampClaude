@@ -8,10 +8,10 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | --- | --- |
 | [`frc.robot`](src/main/java/frc/robot) | Robot lifecycle, controller bindings, subsystem coordination, manual pose fallback, and shared constants |
 | [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
-| [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field picker |
+| [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field pather |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
 | [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
-| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field picker page is downloaded here at deploy time) |
+| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
 The robot’s application and test source is Java. Gradle wrappers, vendor JSON, PathPlanner assets, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below. GitHub’s language breakdown is configured in `.gitattributes` to count Java source; it may lag behind a push while GitHub recalculates its cached statistics.
@@ -31,7 +31,7 @@ These used to live here and now have their own repos:
 | Repo | What it holds |
 | --- | --- |
 | [sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge) | macOS and Windows apps that feed controllers and the keyboard into the simulator |
-| [field-picker](https://github.com/LJMOO7/field-picker) | The field picker page; deploys download the pinned commit into `src/main/deploy/` |
+| [field-pather](https://github.com/LJMOO7/field-pather) | The field pather page; deploys download the pinned commit into `src/main/deploy/` |
 | [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | The scenario report page and route training scripts |
 | [1208-robot-documentation](https://github.com/LJMOO7/1208-robot-documentation) | The team guide |
 
@@ -39,13 +39,13 @@ These used to live here and now have their own repos:
 
 The macOS and Windows apps live in [LJMOO7/sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge). Clone that repository separately and follow its build instructions (`macos/build-app.sh` or `windows/build.sh`). Existing installed apps and saved settings continue to work.
 
-Run `./gradlew simulateJava` here, turn off the simulator GUI’s Driver Station (**DS → Turn off DS**), then open the bridge. The endpoint remains `ws://localhost:3300/wpilibws`; driver and operator remain joystick 0 and 1. Keep sticks centered when enabling. The robot’s WebSocket server remains in this repository. Building or deploying the robot does not require the bridge checkout.
+Run `./gradlew simulateJava` here, turn off the simulator GUI’s Driver Station (**DS → Turn off DS**), then open the bridge. The endpoint remains `ws://localhost:3300/wpilibws`; driver and operator remain joystick 0 and 1. Keep sticks centered when enabling. A focused, idle Field Pather page leaves physical controller inputs available, including RB to start/skip points; holding driving keys takes keyboard control. The robot’s WebSocket server remains in this repository. Building or deploying the robot does not require the bridge checkout.
 
-## Field picker page
+## Field Pather page
 
-The field picker page lives in [LJMOO7/field-picker](https://github.com/LJMOO7/field-picker), with its browser keyboard tests, and isn't stored here. `gradle/field-picker.gradle` pins a field-picker commit (`fieldPickerCommit`). `./gradlew fetchFieldPicker` downloads that commit into `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`, ignored by Git), and every deploy and simulator run does it first, so the robot keeps serving the page on port 5800.
+The field pather page lives in [LJMOO7/field-pather](https://github.com/LJMOO7/field-pather), with its browser keyboard tests, and isn't stored here. `gradle/field-picker.gradle` pins a field-picker commit (`fieldPickerCommit`). `./gradlew fetchFieldPather` downloads that commit into `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`, ignored by Git), and every deploy and simulator run does it first, so the robot keeps serving the page on port 5800.
 
-Without internet, a deploy uses a complete existing copy or restores it from the validated archive cache. With `--offline`, no download is attempted. If neither is available, deployment or simulator startup fails with instructions to fetch the page online; it never silently deploys a missing page. Downloads have five-second connection and read timeouts, and invalid downloads preserve the working copy. Before an event, deploy, start the simulator or run `./gradlew fetchFieldPicker` once with internet. To ship a newer page, push it to field-picker, then put its commit in `fieldPickerCommit` in `gradle/field-picker.gradle`. To try an unpushed change in the simulator, run `./sync-to-robot.sh ../2026CampClaude` from field-picker; delete `src/main/deploy/field-picker.version` to go back to the pinned commit.
+Without internet, a deploy uses a complete existing copy or restores it from the validated archive cache. With `--offline`, no download is attempted. If neither is available, deployment or simulator startup fails with instructions to fetch the page online; it never silently deploys a missing page. Downloads have five-second connection and read timeouts, and invalid downloads preserve the working copy. Before an event, deploy, start the simulator or run `./gradlew fetchFieldPather` once with internet. To ship a newer page, push it to field-picker, then put its commit in `fieldPickerCommit` in `gradle/field-picker.gradle`. To try an unpushed change in the simulator, run `./sync-to-robot.sh ../2026CampClaude` from field-picker; delete `src/main/deploy/field-picker.version` to go back to the pinned commit.
 
 The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
 
