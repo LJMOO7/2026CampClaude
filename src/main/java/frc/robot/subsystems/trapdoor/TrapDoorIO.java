@@ -13,11 +13,6 @@ interface TrapDoorIO {
     public double currentAmps;
     public double temperatureCelsius;
     public boolean hasFault;
-    public boolean isOpen;
-    public boolean isAgitating;
-    public double setpoint;
-    public String wantedState = "CLOSED";
-    public String currentState = "CLOSED";
   }
 
   void updateInputs(TrapDoorIOInputs inputs);

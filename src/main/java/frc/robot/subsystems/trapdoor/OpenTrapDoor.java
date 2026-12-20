@@ -113,15 +113,15 @@ public class OpenTrapDoor extends SubsystemBase {
     // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
     // Open = told to go anywhere but closed, so it stays true while agitating.
     io.updateInputs(inputs);
-    inputs.isOpen = isOpen();
-    inputs.isAgitating = isAgitating();
-    inputs.setpoint = m_setpoint;
-    inputs.wantedState = wantedState.name();
-    inputs.currentState = currentState.name();
     Logger.processInputs("TrapDoor", inputs);
-    SmartDashboard.putBoolean("TrapDoor/Open", inputs.isOpen);
-    SmartDashboard.putBoolean("TrapDoor/Agitating", inputs.isAgitating);
-    SmartDashboard.putNumber("TrapDoor/Setpoint", inputs.setpoint);
+    Logger.recordOutput("TrapDoor/Open", isOpen());
+    Logger.recordOutput("TrapDoor/Agitating", isAgitating());
+    Logger.recordOutput("TrapDoor/Setpoint", m_setpoint);
+    Logger.recordOutput("TrapDoor/WantedState", wantedState.name());
+    Logger.recordOutput("TrapDoor/CurrentState", currentState.name());
+    SmartDashboard.putBoolean("TrapDoor/Open", isOpen());
+    SmartDashboard.putBoolean("TrapDoor/Agitating", isAgitating());
+    SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
     SmartDashboard.putNumber("TrapDoor/Position", inputs.position);
     m_faultAlert.set(inputs.hasFault);
     double temperature = inputs.temperatureCelsius;
