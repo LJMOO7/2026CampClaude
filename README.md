@@ -16,7 +16,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite.
 
-The [team guide](https://github.com/LJMOO7/1208-team-guide) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools, including the [CI and test guide](https://github.com/LJMOO7/1208-team-guide/blob/main/index.html#ci).
+The [team guide](https://github.com/LJMOO7/1208-robot-documentation) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools, including the [CI and test guide](https://github.com/LJMOO7/1208-robot-documentation/blob/main/index.html#ci).
 
 The scenario report page and route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). **Run Scenarios** in the simulator writes its report to `logs/scenario-report/`, and training waves write to `training/batch/`; both are ignored by Git.
 
