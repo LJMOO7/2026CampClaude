@@ -22,6 +22,17 @@ The scenario report page and route training scripts live in [LJMOO7/robot-sim-to
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
 
+## Related repositories
+
+These used to live here and now have their own repos:
+
+| Repo | What it holds |
+| --- | --- |
+| [sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge) | macOS and Windows apps that feed controllers and the keyboard into the simulator |
+| [field-picker](https://github.com/LJMOO7/field-picker) | The field picker page; the robot serves a synced copy from `src/main/deploy/` |
+| [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | The scenario report page and route training scripts |
+| [1208-robot-documentation](https://github.com/LJMOO7/1208-robot-documentation) | The team guide |
+
 ## Simulator controller bridge
 
 The macOS and Windows apps live in [LJMOO7/sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge). Clone that repository separately and follow its build instructions (`macos/build-app.sh` or `windows/build.sh`). Existing installed apps and saved settings continue to work.
