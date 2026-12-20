@@ -1,0 +1,4 @@
+# Companion app, web and Python tooling sources live in their own repositories.
+# Show the robot's Java source in GitHub's language breakdown, not build metadata.
+* linguist-detectable=false
+*.java linguist-detectable=true
