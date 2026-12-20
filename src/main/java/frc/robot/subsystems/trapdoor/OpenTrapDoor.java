@@ -5,6 +5,7 @@
 package frc.robot.subsystems.trapdoor;
 
 import edu.wpi.first.math.filter.Debouncer;
+import org.littletonrobotics.junction.Logger;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
@@ -15,24 +16,25 @@ import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
 import java.util.function.BooleanSupplier;
 
-import com.revrobotics.AbsoluteEncoder;
 import com.revrobotics.PersistMode;
 import com.revrobotics.ResetMode;
 import com.revrobotics.spark.ClosedLoopSlot;
 import com.revrobotics.spark.FeedbackSensor;
-import com.revrobotics.spark.SparkBase.ControlType;
-import com.revrobotics.spark.SparkClosedLoopController;
-import com.revrobotics.spark.SparkLowLevel.MotorType;
+import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
-import com.revrobotics.spark.SparkMax;
 
 public class OpenTrapDoor extends SubsystemBase {
-  private SparkMax spark2 = new SparkMax(Constants.TrapDoor.motorCanId, MotorType.kBrushless);
+  private final boolean replay = Logger.hasReplaySource();
+  private final TrapDoorIO io;
+  private final TrapDoorIOInputsAutoLogged inputs = new TrapDoorIOInputsAutoLogged();
+  private SparkMax spark2;
   SparkMaxConfig spark2Config = new SparkMaxConfig();
-  private final SparkClosedLoopController m_controller = spark2.getClosedLoopController();
+
 
   public OpenTrapDoor() {
+    if (!replay) spark2 = new com.revrobotics.spark.SparkMax(Constants.TrapDoor.motorCanId,
+        com.revrobotics.spark.SparkLowLevel.MotorType.kBrushless);
     spark2Config.smartCurrentLimit(50).idleMode(IdleMode.kCoast).inverted(true);
     spark2Config.absoluteEncoder.setSparkMaxDataPortConfig().zeroCentered(true);
     spark2Config.encoder
@@ -52,11 +54,13 @@ public class OpenTrapDoor extends SubsystemBase {
         .maxAcceleration(Constants.TrapDoor.kArmMaxAcceleration)
         .cruiseVelocity(Constants.TrapDoor.kArmMaxSpeed)
         .allowedProfileError(Constants.TrapDoor.kArmMaxError);
-    spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+    if (!replay) spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+    io = replay ? new TrapDoorIO() {
+      public void updateInputs(TrapDoorIO.TrapDoorIOInputs inputs) {}
+      public void setPosition(double position) {}
+    } : TrapDoorIO.sparkMax(spark2, spark2.getAbsoluteEncoder());
     reachSetpoint(Constants.TrapDoor.kClosedPosition);
   }
-
-  private final AbsoluteEncoder m_encoder = spark2.getAbsoluteEncoder();
 
   // Last position the trapdoor was told to go to, shown on the dashboard.
   private double m_setpoint = Constants.TrapDoor.kClosedPosition;
@@ -108,15 +112,22 @@ public class OpenTrapDoor extends SubsystemBase {
     }
     // Dashboard values for watching the trapdoor (AdvantageScope, Elastic, sim GUI).
     // Open = told to go anywhere but closed, so it stays true while agitating.
-    SmartDashboard.putBoolean("TrapDoor/Open", m_setpoint != Constants.TrapDoor.kClosedPosition);
-    SmartDashboard.putBoolean("TrapDoor/Agitating", isAgitating());
-    SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
-    SmartDashboard.putNumber("TrapDoor/Position", m_encoder.getPosition());
-    m_faultAlert.set(spark2.hasActiveFault());
-    double temperature = spark2.getMotorTemperature();
+    io.updateInputs(inputs);
+    inputs.isOpen = isOpen();
+    inputs.isAgitating = isAgitating();
+    inputs.setpoint = m_setpoint;
+    inputs.wantedState = wantedState.name();
+    inputs.currentState = currentState.name();
+    Logger.processInputs("TrapDoor", inputs);
+    SmartDashboard.putBoolean("TrapDoor/Open", inputs.isOpen);
+    SmartDashboard.putBoolean("TrapDoor/Agitating", inputs.isAgitating);
+    SmartDashboard.putNumber("TrapDoor/Setpoint", inputs.setpoint);
+    SmartDashboard.putNumber("TrapDoor/Position", inputs.position);
+    m_faultAlert.set(inputs.hasFault);
+    double temperature = inputs.temperatureCelsius;
     m_hot = temperature > HOT_ON_CELSIUS || (m_hot && temperature >= HOT_OFF_CELSIUS);
     m_hotAlert.set(m_hot);
-    if (m_stallDebounce.calculate(spark2.getOutputCurrent() > 35)) {
+    if (m_stallDebounce.calculate(inputs.currentAmps > 35)) {
       m_lastStallTime = Timer.getFPGATimestamp();
     }
     m_stallAlert.set(Timer.getFPGATimestamp() - m_lastStallTime < 5);
@@ -136,7 +147,7 @@ public class OpenTrapDoor extends SubsystemBase {
 
   private void applySetpoint(double setPoint) {
     m_setpoint = setPoint;
-    m_controller.setSetpoint(setPoint, ControlType.kPosition);
+    io.setPosition(setPoint);
   }
 
   /**

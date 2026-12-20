@@ -23,7 +23,7 @@ The Auto Chooser restores the last valid selection at startup. A fresh robot or 
 
 ## Match logs and replay
 
-On the roboRIO, AdvantageKit writes WPILOG files to a FAT32 USB drive at `/U/logs` and publishes live telemetry to NetworkTables. Normal simulation writes to `logs/` and keeps the simulator and controller bridge available. Logs include YAGSL module positions and states, robot-relative velocity, gyro yaw and turn rate, and timestamped QuestNav frames with their tracking and alignment status.
+On the roboRIO, AdvantageKit writes WPILOG files to a FAT32 USB drive at `/U/logs` and publishes live telemetry to NetworkTables. Normal simulation writes to `logs/` and keeps the simulator and controller bridge available. Logs include YAGSL module positions and states, robot-relative velocity, gyro yaw and turn rate, timestamped QuestNav frames and tracking status, trapdoor sensor/command data, and the LED state, effect, priority and RGB output.
 
 Copy a match log to your computer and replay it with the WPILib JDK.
 
@@ -31,4 +31,4 @@ Copy a match log to your computer and replay it with the WPILib JDK.
 AKIT_LOG_PATH=/absolute/path/to/match.wpilog ./gradlew simulateJava
 ```
 
-Replay uses the recorded Driver Station data, wheel positions, gyro readings, and QuestNav frames. It rebuilds the drive pose estimate and runs the QuestNav fusion decisions again. Open the resulting `*_replay.wpilog` in AdvantageScope and compare the `RealOutputs` and `ReplayOutputs` trees. The replay estimator runs at the logged robot-loop rate. YAGSL can sample odometry faster on the robot.
+Replay uses the recorded Driver Station data, wheel positions, gyro readings, and QuestNav frames. It rebuilds the drive pose estimate and runs the QuestNav fusion decisions again. Trapdoor and LED IO avoid opening hardware during replay and consume their logged input snapshots. Open the resulting `*_replay.wpilog` in AdvantageScope and compare the `RealOutputs` and `ReplayOutputs` trees. The replay estimator runs at the logged robot-loop rate. YAGSL can sample odometry faster on the robot.

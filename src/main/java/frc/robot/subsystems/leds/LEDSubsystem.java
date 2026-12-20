@@ -2,13 +2,13 @@ package frc.robot.subsystems.leds;
 
 import static edu.wpi.first.units.Units.Percent;
 
-import edu.wpi.first.wpilibj.AddressableLED;
 import edu.wpi.first.wpilibj.AddressableLEDBuffer;
 import edu.wpi.first.wpilibj.LEDPattern;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.util.Color;
+import org.littletonrobotics.junction.Logger;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
@@ -38,8 +38,9 @@ public class LEDSubsystem extends SubsystemBase {
   private static final String NORMAL = "Normal (robot state)";
   private static final String OFF = "Off";
 
-  private final AddressableLED strip;
-  private final AddressableLEDBuffer buffer;
+  private final LEDIO io;
+  private final boolean replay = Logger.hasReplaySource();
+  private final int ledLength;
   // State -> time (FPGA seconds) it stops; +infinity until cleared. IDLE is implied.
   private final EnumMap<LEDState, Double> activeUntil = new EnumMap<>(LEDState.class);
   private final SendableChooser<String> testEffect = new SendableChooser<>();
@@ -50,18 +51,18 @@ public class LEDSubsystem extends SubsystemBase {
   private LEDEffect sent = null;
   private LEDState currentState;
   private LEDEffect shownEffect = null;
+  private final LEDIOInputsAutoLogged inputs = new LEDIOInputsAutoLogged();
+  private final AddressableLEDBuffer buffer;
 
   public LEDSubsystem() {
     this(LEDs.PWM_PORT, LEDs.LENGTH);
   }
 
   LEDSubsystem(int pwmPort, int length) {
-    strip = new AddressableLED(pwmPort);
-    strip.setColorOrder(LEDs.COLOR_ORDER);
-    buffer = new AddressableLEDBuffer(length);
-    strip.setLength(length);
-    strip.setData(buffer);
-    strip.start();
+    io = replay ? LEDIO.replay() : LEDIO.addressable(pwmPort, length);
+    ledLength = length;
+    inputs.rgb = new int[length * 3];
+    buffer = replay ? null : new AddressableLEDBuffer(length);
     for (LEDEffect effect : LEDEffect.values()) {
       dimmed.put(effect, effect.pattern().atBrightness(Percent.of(LEDs.BRIGHTNESS * 100)));
     }
@@ -161,14 +162,18 @@ public class LEDSubsystem extends SubsystemBase {
     return sent;
   }
 
-  /** The color last written to one LED, after brightness (for tests). */
-  public Color ledColor(int index) {
-    return buffer.getLED(index);
+  LEDIOInputsAutoLogged loggedInputs() {
+    return inputs;
   }
 
-  int length() {
-    return buffer.getLength();
+  /** The color last written to one LED, after brightness (for tests). */
+  public Color ledColor(int index) {
+    var c = inputs.rgb;
+    int base = index * 3;
+    return new Color(c[base] / 255.0, c[base + 1] / 255.0, c[base + 2] / 255.0);
   }
+
+  int length() { return ledLength; }
 
   @Override
   public void periodic() {
@@ -183,8 +188,22 @@ public class LEDSubsystem extends SubsystemBase {
     LEDState next = wantedState();
     LEDEffect effect = effectFor(next);
     // Drawn every loop so animations move; the roboRIO keeps sending the last data.
-    dimmed.get(effect).applyTo(buffer);
-    strip.setData(buffer);
+    if (!replay) {
+      dimmed.get(effect).applyTo(buffer);
+      for (int i = 0; i < buffer.getLength(); i++) {
+        var color = buffer.getLED(i);
+        inputs.rgb[i * 3] = (int) Math.round(color.red * 255);
+        inputs.rgb[i * 3 + 1] = (int) Math.round(color.green * 255);
+        inputs.rgb[i * 3 + 2] = (int) Math.round(color.blue * 255);
+      }
+    }
+    inputs.wantedState = next.name();
+    inputs.currentState = next.name();
+    inputs.effect = effect.name();
+    inputs.priority = off ? "NONE" : next.priority.name();
+    inputs.off = off;
+    Logger.processInputs("LEDs", inputs);
+    io.update(next, effect, off, inputs.rgb);
     sent = effect;
     if (next != currentState) {
       currentState = next;

@@ -138,6 +138,17 @@ class LEDSubsystemTest {
   }
 
   @Test
+  void ioSnapshotTracksTheStateEffectAndOutputColors() {
+    leds.request(LEDState.FAULT);
+    update();
+    assertEquals("FAULT", leds.loggedInputs().wantedState);
+    assertEquals("FAULT", leds.loggedInputs().currentState);
+    assertEquals("STROBE_RED", leds.loggedInputs().effect);
+    assertTrue(leds.loggedInputs().rgb.length >= LENGTH * 3);
+    assertEquals(leds.ledColor(0).red, leds.loggedInputs().rgb[0] / 255.0, 1.0 / 255.0);
+  }
+
+  @Test
   void strobeTurnsOnAndOff() {
     leds.request(LEDState.FAULT);
     boolean sawOn = false, sawOff = false;
