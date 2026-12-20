@@ -18,6 +18,7 @@ import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
+import frc.robot.subsystems.vision.Vision;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -35,7 +36,7 @@ final class DriveOdometry {
   private final GyroIOInputsAutoLogged gyroInputs = new GyroIOInputsAutoLogged();
   private SwerveDrivePoseEstimator replayEstimator;
   private Pose2d replayInitialPose;
-  private java.util.concurrent.locks.Lock odometryLock;
+  private double lastSimUpdate = Double.NaN;
 
   // Alert (Elastic "Alerts" tile) when the Pigeon 2 gyro stops talking.
   private final Alert gyroAlert = new Alert(
@@ -52,15 +53,27 @@ final class DriveOdometry {
     this.simulation = simulation;
     driveIO = replay ? inputs -> {} : DriveIO.yagSl(swerveDrive);
     gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
-    if (replay) {
+    if (RobotBase.isSimulation()) {
+      // In sim, resetOdometry also teleports the MapleSim chassis. Stop YAGSL's notifier
+      // once so the scheduler can safely reset just the public estimator when needed.
+      // YAGSL then uses five physics substeps per manual 20 ms update. Replay uses none.
       swerveDrive.stopOdometryThread();
     }
   }
 
-  void periodic() {
-    if (!replay) {
-      simulation.followSimPose();
+  void periodic(Vision vision) {
+    if (isPhysicsSimulation()) {
+      // Training can poll the scheduler several times while simulation time is frozen.
+      double now = Timer.getFPGATimestamp();
+      if (now != lastSimUpdate) {
+        swerveDrive.updateOdometry();
+        lastSimUpdate = now;
+      }
+    } else if (!replay && vision != null) {
+      swerveDrive.updateOdometry();
     }
+    if (!replay && vision != null) vision.updatePoseEstimation(swerveDrive);
+    if (isPhysicsSimulation()) simulation.followSimPose();
     driveIO.updateInputs(driveInputs);
     gyroIO.updateInputs(gyroInputs);
     Logger.processInputs("Drive", driveInputs);
@@ -164,20 +177,13 @@ final class DriveOdometry {
       }
       return;
     }
-    if (odometryLock == null) {
-      try {
-        var f = SwerveDrive.class.getDeclaredField("odometryLock");
-        f.setAccessible(true);
-        odometryLock = (java.util.concurrent.locks.Lock) f.get(swerveDrive);
-      } catch (ReflectiveOperationException e) {
-        throw new IllegalStateException("Couldn't reach YAGSL's odometry lock", e);
-      }
-    }
-    odometryLock.lock();
-    try {
+    if (isPhysicsSimulation()) {
+      // All estimator writes now run on the scheduler thread. Preserve simulated ground
+      // truth and velocity during drift correction, fake vision and pose-offset tests.
       swerveDrive.swerveDrivePoseEstimator.resetPosition(swerveDrive.getYaw(), swerveDrive.getModulePositions(), pose);
-    } finally {
-      odometryLock.unlock();
+    } else {
+      // On hardware YAGSL owns its odometry thread and synchronizes this public reset.
+      swerveDrive.resetOdometry(pose);
     }
   }
 

@@ -163,12 +163,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   @Override
   public void periodic() {
-    // When vision is enabled we must manually update odometry in SwerveDrive
-    if (visionDriveTest) {
-      swerveDrive.updateOdometry();
-      vision.updatePoseEstimation(swerveDrive);
-    }
-    odometry.periodic();
+    odometry.periodic(visionDriveTest ? vision : null);
     Logger.recordOutput("Drive/WantedState", wantedState());
     Logger.recordOutput("Drive/CurrentState", currentState());
     speeds.publish(getRobotVelocity());

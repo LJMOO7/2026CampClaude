@@ -128,7 +128,6 @@ abstract class TrainingBase {
         .publish(PubSubOption.keepDuplicates(true));
     pad = new XboxControllerSim(0);
     drive = robot.drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
   }
 
   private static void step(int ticks) {
@@ -143,7 +142,6 @@ abstract class TrainingBase {
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
       scheduler.run();
-      drive.getSwerveDrive().updateOdometry();
     }
   }
 

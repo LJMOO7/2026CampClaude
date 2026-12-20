@@ -53,7 +53,6 @@ class DriverPatherTest {
         .publish(PubSubOption.keepDuplicates(true));
     pad = new XboxControllerSim(0);
     drive = robot.drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
   }
 
   static void step(int ticks) {
@@ -66,7 +65,6 @@ class DriverPatherTest {
       long nanos = System.nanoTime() - start;
       schedulerTime.accept(nanos);
       if (nanos >= 20_000_000) schedulerOverruns++;
-      drive.getSwerveDrive().updateOdometry();
     }
   }
 

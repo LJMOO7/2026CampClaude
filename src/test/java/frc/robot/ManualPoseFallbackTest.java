@@ -37,7 +37,6 @@ class ManualPoseFallbackTest {
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
     drive = new RobotContainer().drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
     drive.onPoseReset(resets::add);
     pad = new XboxControllerSim(0);
     SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, true);
@@ -49,7 +48,6 @@ class ManualPoseFallbackTest {
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
       CommandScheduler.getInstance().run();
-      drive.getSwerveDrive().updateOdometry();
     }
   }
 

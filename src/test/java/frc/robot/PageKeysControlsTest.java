@@ -61,7 +61,6 @@ class PageKeysControlsTest {
     container = new RobotContainer();
     pageKeyboard = new PageKeyboard();
     drive = container.drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
     var nt = NetworkTableInstance.getDefault();
     keys = nt.getStringTopic("/SmartDashboard/Pather/Keys").publish(PubSubOption.keepDuplicates(true));
     pickPoint = nt.getDoubleArrayTopic("/SmartDashboard/Pather/Request").publish(PubSubOption.keepDuplicates(true));
@@ -108,7 +107,6 @@ class PageKeysControlsTest {
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
       CommandScheduler.getInstance().run();
-      drive.getSwerveDrive().updateOdometry();
     }
   }
 

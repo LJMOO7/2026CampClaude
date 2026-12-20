@@ -40,7 +40,6 @@ class OperatorOverrideTest {
     DriverStationSim.notifyNewData();
     container = new RobotContainer();
     drive = container.drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
     driver = new XboxControllerSim(0);
     operator = new XboxControllerSim(1);
     // A simulated controller's D-pad starts pointing up, and the driver's D-pad up turns the
@@ -69,7 +68,6 @@ class OperatorOverrideTest {
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
     CommandScheduler.getInstance().run();
-    drive.getSwerveDrive().updateOdometry();
   }
 
   static double aimErrorDeg() {

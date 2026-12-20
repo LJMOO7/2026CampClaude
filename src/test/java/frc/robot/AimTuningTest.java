@@ -49,7 +49,6 @@ class AimTuningTest {
     turnSettings = container.drivebase().control().settings();
     drive = container.drivebase();
     swerve = drive.getSwerveDrive();
-    swerve.stopOdometryThread(); // step the physics ourselves, deterministically
     driver = new XboxControllerSim(0);
     defaultAimMaxTurnRate = turnSettings.aimMaxTurnRate;
   }
@@ -105,7 +104,6 @@ class AimTuningTest {
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
     CommandScheduler.getInstance().run();
-    swerve.updateOdometry();
   }
 
   /** Aim error (deg) measured from where the robot is now. */

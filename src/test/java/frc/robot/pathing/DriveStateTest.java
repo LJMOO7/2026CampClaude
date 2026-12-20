@@ -42,7 +42,6 @@ class DriveStateTest {
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     DriverStationSim.notifyNewData();
     drive = new RobotContainer().drivebase();
-    drive.getSwerveDrive().stopOdometryThread();
     pad = new XboxControllerSim(0);
     picks = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
@@ -54,7 +53,6 @@ class DriveStateTest {
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
       scheduler.run();
-      drive.getSwerveDrive().updateOdometry();
     }
   }
 
