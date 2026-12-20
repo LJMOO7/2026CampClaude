@@ -193,6 +193,12 @@ compile_commands.json
 training/batch/
 training/batch-run.log
 
+# Generated reports left by simulator versions from before the tools were split out.
+tools/scenario-report/control.json
+tools/scenario-report/data.json
+tools/scenario-report/data.json.tmp
+tools/scenario-report/results/
+
 # Field picker page, downloaded by ./gradlew fetchFieldPicker (runs before deploy and the simulator)
 src/main/deploy/pather.html
 src/main/deploy/pather.js
