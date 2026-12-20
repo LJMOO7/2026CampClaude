@@ -321,4 +321,35 @@ class PageKeysControlsTest {
     assertTrue(SmartDashboard.getBoolean("Pather/Active", false), "a tap of T (right bumper, button 6) starts the trip");
     hold(W, 3); release(W, 3); // WASD takes over
   }
+
+  @Test
+  void idleFocusedFieldPageDoesNotSwallowPhysicalRightBumperSkip() {
+    place(14, 4, 180);
+    var physical = new edu.wpi.first.wpilibj.simulation.XboxControllerSim(0);
+    try {
+      keys.set("blur|" + (++seq));
+      pageKeyboard.apply();
+      pickPoint.set(new double[] {11, 4});
+      step(3);
+      physical.setRightBumperButton(true);
+      step(2);
+      assertTrue(SmartDashboard.getBoolean("Pather/Active", false), "physical RB starts the trip");
+      pickPoint.set(new double[] {9, 6});
+      step(2);
+      physical.setRightBumperButton(false);
+      step(2);
+      loop(3); // Focused field page sends empty keyboard heartbeats while picking points.
+      physical.setRightBumperButton(true);
+      loop(2);
+      assertTrue(SmartDashboard.getBoolean("Pather/Active", false), "skipping keeps the trip active");
+      double[] target = SmartDashboard.getNumberArray("Pather/Target", new double[0]);
+      assertEquals(2, target.length);
+      assertEquals(9, target[0], 0.1, "idle page must not swallow physical RB: skip to the queued point");
+      assertEquals(6, target[1], 0.1);
+    } finally {
+      physical.setRightBumperButton(false);
+      CommandScheduler.getInstance().cancelAll();
+    }
+  }
+
 }

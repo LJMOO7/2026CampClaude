@@ -10,7 +10,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Simulator only. A focused path picker acts as the driver on joystick 0. */
+/** Simulator only. Held page keys control joystick 0; idle focus leaves the physical pad usable. */
 public final class PageKeyboard {
   // The keys of the documentation's keyboard table (GLFW key numbers), as the Sim Controller Bridge maps them
   // onto an Xbox controller: axis -> {negative keys, positive keys}. Axes: 0 left X, 1 left Y (down is +),
@@ -74,9 +74,28 @@ public final class PageKeyboard {
 
   /** Run immediately before the Driver Station read, since other simulator inputs also write slot 0. */
   public void apply() {
-    boolean wasActive = active;
+    boolean hadKeys = active && !held.isEmpty();
     readKeys();
-    if (!active && !wasActive) return;
+    if ((!active || held.isEmpty()) && !hadKeys) {
+      // A keyboard-only simulator still needs a connected, centered virtual pad
+      // before its first key press can pass the driver's enable-time safety gate.
+      if (active && DriverStation.getStickAxisCount(0) == 0
+          && DriverStation.getStickButtonCount(0) == 0) {
+        DriverStationSim.setJoystickAxisCount(0, 6);
+        DriverStationSim.setJoystickButtonCount(0, 10);
+        DriverStationSim.setJoystickPOVCount(0, 1);
+        write(0, held);
+        DriverStationSim.notifyNewData();
+      }
+      // The map sends heartbeats even while only the mouse is in use. Do not write
+      // a neutral joystick over the physical controller (including its RB skip).
+      // Keep Return's enable override separate so keyboard enable/disable still works.
+      if (active && enabled != null) {
+        DriverStationSim.setEnabled(enabled);
+        DriverStationSim.notifyNewData();
+      }
+      return;
+    }
     int slot = 0;
     for (int tries = 0; tries < 4; tries++) {
       // Look like an Xbox controller every loop, even when something is already on the slot: the simulator
