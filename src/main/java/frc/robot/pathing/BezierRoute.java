@@ -7,6 +7,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * A trip as bezier curves, the way PathPlanner draws them: the start and each target are waypoints with an
@@ -104,8 +105,6 @@ final class BezierRoute {
     return null;
   }
 
-  /** Curves accepted for driving, excluding previews and discarded plans. */
-  static final java.util.List<java.util.List<double[]>> history = java.util.Collections.synchronizedList(new ArrayList<>());
   static final java.util.concurrent.atomic.AtomicInteger fallbacks = new java.util.concurrent.atomic.AtomicInteger();
   static final double HAIRPIN_SPEED = Double.parseDouble(System.getProperty("bezier.hairpinSpeed", "1.2"));
   static final double HAIRPIN_DEGREES = Double.parseDouble(System.getProperty("bezier.hairpin", "100"));
@@ -209,14 +208,16 @@ final class BezierRoute {
     return new GeneratedPath(waypoints, turns, zones, limits, planned.getGoalEndState());
   }
 
+  // The scheduler reports only curves actually handed to the follower. Tests can attach
+  // an observer. The robot and normal simulation never copy or keep a curve for diagnostics.
+  private static volatile Consumer<PathPlannerPath> observer;
+
+  static void observeDrivenCurves(Consumer<PathPlannerPath> listener) {
+    observer = listener;
+  }
+
   static void record(PathPlannerPath path) {
-    var shape = new ArrayList<double[]>();
-    for (var waypoint : path.getWaypoints()) {
-      var p = waypoint.anchor();
-      var in = waypoint.prevControl() == null ? p : waypoint.prevControl();
-      var out = waypoint.nextControl() == null ? p : waypoint.nextControl();
-      shape.add(new double[] {p.getX(), p.getY(), in.getX(), in.getY(), out.getX(), out.getY()});
-    }
-    history.add(shape);
+    var listener = observer;
+    if (listener != null) listener.accept(path);
   }
 }

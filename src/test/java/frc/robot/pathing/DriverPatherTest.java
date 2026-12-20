@@ -308,34 +308,35 @@ class DriverPatherTest {
     var curve = BezierRoute.fit(from, java.util.List.of(point), guide, constraints);
     assertNotNull(curve, "a curve can leave the wall padding at the starting corner");
     var line = drive.getSwerveDrive().field.getObject("Pather Route");
-    BezierRoute.history.clear();
-    request(point.getX(), point.getY());
-    for (int i = 0; i < 200 && line.getPoses().isEmpty(); i++) {
-      Thread.sleep(5);
-      step(1);
-    }
-    assertEquals(curve.numPoints(), line.getPoses().size());
-    for (int i = 0; i < curve.numPoints(); i++) {
-      assertEquals(0, curve.getPoint(i).position.getDistance(line.getPoses().get(i).getTranslation()), 0.001);
-    }
-    assertTrue(BezierRoute.history.isEmpty(), "a preview is not a driven curve");
-    hold(true);
-    hold(false);
-    for (int i = 0; i < 620 && active(); i++) {
-      if (status().equals("Planning")) Thread.sleep(1);
-      step(1);
-    }
-    assertEquals("Arrived", status());
-    assertEquals(1, BezierRoute.history.size());
-    var actual = BezierRoute.history.get(0);
-    assertEquals(curve.getWaypoints().size(), actual.size());
-    for (int i = 0; i < actual.size(); i++) {
-      var w = curve.getWaypoints().get(i);
-      var a = w.anchor();
-      var in = i == 0 ? a : w.prevControl();
-      var out = i == actual.size() - 1 ? a : w.nextControl();
-      assertArrayEquals(new double[] {a.getX(), a.getY(), in.getX(), in.getY(), out.getX(), out.getY()},
-          actual.get(i), 0.001);
+    try (var curves = new DrivenCurveHistory()) {
+      request(point.getX(), point.getY());
+      for (int i = 0; i < 200 && line.getPoses().isEmpty(); i++) {
+        Thread.sleep(5);
+        step(1);
+      }
+      assertEquals(curve.numPoints(), line.getPoses().size());
+      for (int i = 0; i < curve.numPoints(); i++) {
+        assertEquals(0, curve.getPoint(i).position.getDistance(line.getPoses().get(i).getTranslation()), 0.001);
+      }
+      assertTrue(curves.snapshot().isEmpty(), "a preview is not a driven curve");
+      hold(true);
+      hold(false);
+      for (int i = 0; i < 620 && active(); i++) {
+        if (status().equals("Planning")) Thread.sleep(1);
+        step(1);
+      }
+      assertEquals("Arrived", status());
+      assertEquals(1, curves.total());
+      var actual = curves.snapshot().get(0);
+      assertEquals(curve.getWaypoints().size(), actual.size());
+      for (int i = 0; i < actual.size(); i++) {
+        var w = curve.getWaypoints().get(i);
+        var a = w.anchor();
+        var in = i == 0 ? a : w.prevControl();
+        var out = i == actual.size() - 1 ? a : w.nextControl();
+        assertArrayEquals(new double[] {a.getX(), a.getY(), in.getX(), in.getY(), out.getX(), out.getY()},
+            actual.get(i), 0.001);
+      }
     }
   }
 

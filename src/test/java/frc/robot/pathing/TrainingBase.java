@@ -227,8 +227,8 @@ abstract class TrainingBase {
       for (int i = 0; i < trips; i++) {
         var rnd = new Random(tripSeed(seed, shards, i));
         String line;
-        try {
-          line = trip(rnd, wave, shard() * 100000 + i, i);
+        try (var curves = new DrivenCurveHistory()) {
+          line = trip(rnd, wave, shard() * 100000 + i, i, curves);
         } catch (Throwable t) {
           line = "{\"wave\":" + wave + ",\"id\":" + (shard() * 100000 + i) + ",\"error\":\"" + String.valueOf(t).replace("\"", "'") + "\"}";
         }
@@ -253,7 +253,7 @@ abstract class TrainingBase {
     return sb.append(']').toString();
   }
 
-  private static String trip(Random rnd, int wave, int id, int index) {
+  private static String trip(Random rnd, int wave, int id, int index, DrivenCurveHistory curves) {
     boolean red = rnd.nextBoolean();
     reset(red);
     var pts = scenario(rnd);
@@ -264,7 +264,6 @@ abstract class TrainingBase {
     partners = 0;
     nearestNow = 1e9;
     Traffic.others = List.of();
-    BezierRoute.history.clear();
     BezierRoute.fallbacks.set(0);
     publish(index, -1, start, false);
     var targets = new ArrayList<>(pts.subList(1, pts.size()));
@@ -302,9 +301,9 @@ abstract class TrainingBase {
       ticks++;
       time += TICK;
       Pose2d now = drive.getPose();
-      if (!sentCurve && !BezierRoute.history.isEmpty()) {
+      if (!sentCurve && curves.total() > 0) {
         sentCurve = true;
-        var first = new ArrayList<>(BezierRoute.history).get(0);
+        var first = curves.snapshot().get(0);
         appendLive("{\"k\":\"curve\",\"id\":\"" + wave + ":" + id + "\",\"c\":" + curveJson(first) + "}");
       }
       publish(index, ticks, now.getTranslation(), false);
@@ -435,20 +434,14 @@ abstract class TrainingBase {
     for (int i = 0; i < closest.size(); i++) sb.append(i > 0 ? "," : "").append(f(closest.get(i)));
     sb.append("],\"statuses\":\"").append(String.join(">", statuses).replace("\"", "'")).append('"');
     sb.append(",\"final\":\"").append(status().replace("\"", "'")).append('"');
-    var fits = new ArrayList<>(BezierRoute.history); // the real drive's curves, one set for each plan it made
-    sb.append(",\"fits\":").append(fits.size()).append(",\"fallbacks\":").append(BezierRoute.fallbacks.get());
+    var fits = curves.snapshot();
+    sb.append(",\"fits\":").append(curves.total()).append(",\"fallbacks\":").append(BezierRoute.fallbacks.get());
     String lastCurve = fits.isEmpty() ? "[]" : curveJson(fits.get(fits.size() - 1));
     appendLive("{\"k\":\"path\",\"id\":\"" + wave + ":" + id + "\",\"d\":" + path(driven, 20) + ",\"c\":" + lastCurve + "}");
     sb.append(",\"curves\":[");
-    for (int c = Math.max(0, fits.size() - 3); c < fits.size(); c++) {
-      sb.append(c > Math.max(0, fits.size() - 3) ? "," : "").append('[');
-      for (int i = 0; i < fits.get(c).size(); i++) {
-        var w = fits.get(c).get(i);
-        sb.append(i > 0 ? "," : "").append('[');
-        for (int k = 0; k < 6; k++) sb.append(k > 0 ? "," : "").append(f(w[k]));
-        sb.append(']');
-      }
-      sb.append(']');
+    for (int c = 0; c < fits.size(); c++) {
+      if (c > 0) sb.append(',');
+      sb.append(curveJson(fits.get(c)));
     }
     sb.append(']');
     sb.append(",\"planned\":").append(path(plannedPts, Math.max(1, plannedPts.size() / 60)));
