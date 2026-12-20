@@ -78,12 +78,15 @@ final class PageKeyboard {
     readKeys();
     if (!active && !wasActive) return;
     int slot = 0;
-    if (active && !DriverStation.isJoystickConnected(slot)) {
-      DriverStationSim.setJoystickAxisCount(slot, 6);
-      DriverStationSim.setJoystickButtonCount(slot, 10);
-      DriverStationSim.setJoystickPOVCount(slot, 1);
-    }
     for (int tries = 0; tries < 4; tries++) {
+      // Look like an Xbox controller every loop, even when something is already on the slot: the simulator
+      // window's keyboard joystick says it has 4 buttons, and the Driver Station ignores buttons past that
+      // count, so R and T (the bumpers, buttons 5 and 6) did nothing.
+      if (active) {
+        DriverStationSim.setJoystickAxisCount(slot, 6);
+        DriverStationSim.setJoystickButtonCount(slot, 10);
+        DriverStationSim.setJoystickPOVCount(slot, 1);
+      }
       write(slot, held);
       if (enabled != null) DriverStationSim.setEnabled(enabled);
       if (stillThere(slot) && (enabled == null || DriverStation.isEnabled() == enabled)) break;
@@ -134,6 +137,7 @@ final class PageKeyboard {
   private boolean stillThere(int slot) {
     DriverStation.refreshData();
     for (int i = 0; i < 6; i++) if (DriverStation.getStickAxis(slot, i) != expectedAxes[i]) return false;
+    if (active && DriverStation.getStickButtonCount(slot) < KEY_BUTTONS.length) return false;
     return DriverStation.getStickButtons(slot) == expectedButtons && DriverStation.getStickPOV(slot, 0) == expectedPov;
   }
 }
