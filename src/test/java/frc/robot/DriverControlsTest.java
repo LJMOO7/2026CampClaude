@@ -95,17 +95,17 @@ class DriverControlsTest {
     step(1);
     driver.setPOV(0);
     step(3);
-    var expected = ManualPoseFallback.Spot.ZONE_CENTER.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
-    assertTrue(original.getTranslation().getDistance(expected.getTranslation()) > 0.25);
-    assertTrue(drivebase().getPose().getTranslation().getDistance(expected.getTranslation()) < 0.05);
+    var expected = ManualPoseFallback.Spot.ZONE_CENTER.position(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+    assertTrue(original.getTranslation().getDistance(expected) > 0.25);
+    assertTrue(drivebase().getPose().getTranslation().getDistance(expected) < 0.05);
     assertEquals(operator, opEnabled(), "D-pad up selected a pose without toggling operator control");
 
     driver.setPOV(-1);
     step(1);
     driver.setPOV(270);
     step(3);
-    expected = ManualPoseFallback.Spot.LEFT_LANE.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
-    assertTrue(drivebase().getPose().getTranslation().getDistance(expected.getTranslation()) < 0.05);
+    expected = ManualPoseFallback.Spot.LEFT_LANE.position(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+    assertTrue(drivebase().getPose().getTranslation().getDistance(expected) < 0.05);
     assertEquals(speed, maxSpeed(), 1e-9);
 
     SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, false);
@@ -153,15 +153,15 @@ class DriverControlsTest {
   @Test
   void fallbackPresetsMirrorAcrossTheFieldAndClearTheObstacles() {
     for (var spot : ManualPoseFallback.Spot.values()) {
-      var blue = spot.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
-      var red = spot.pose(edu.wpi.first.wpilibj.DriverStation.Alliance.Red);
+      var blue = spot.position(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue);
+      var red = spot.position(edu.wpi.first.wpilibj.DriverStation.Alliance.Red);
       assertEquals(Constants.Field.LENGTH, blue.getX() + red.getX(), 1e-9);
       assertEquals(Constants.Field.WIDTH, blue.getY() + red.getY(), 1e-9);
-      assertEquals(180.0, red.getRotation().minus(blue.getRotation()).getDegrees(), 1e-9);
-      assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(blue.getTranslation(), blue.getRotation()),
-          spot + " fits on blue");
-      assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(red.getTranslation(), red.getRotation()),
-          spot + " fits on red");
+      for (int angle = 0; angle < 360; angle += 45) {
+        var heading = edu.wpi.first.math.geometry.Rotation2d.fromDegrees(angle);
+        assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(blue, heading), spot + " fits on blue at " + angle);
+        assertTrue(frc.robot.pathing.AutoStart.pointIsReachable(red, heading), spot + " fits on red at " + angle);
+      }
     }
   }
 

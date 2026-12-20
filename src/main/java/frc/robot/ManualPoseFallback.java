@@ -1,7 +1,6 @@
 package frc.robot;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.field.FieldGame;
@@ -33,10 +32,10 @@ final class ManualPoseFallback {
       this.blueY = blueY;
     }
 
-    Pose2d pose(DriverStation.Alliance alliance) {
+    Translation2d position(DriverStation.Alliance alliance) {
       return alliance == DriverStation.Alliance.Red
-          ? new Pose2d(Constants.Field.LENGTH - blueX, Constants.Field.WIDTH - blueY, Rotation2d.k180deg)
-          : new Pose2d(blueX, blueY, Rotation2d.kZero);
+          ? new Translation2d(Constants.Field.LENGTH - blueX, Constants.Field.WIDTH - blueY)
+          : new Translation2d(blueX, blueY);
     }
   }
 
@@ -103,12 +102,11 @@ final class ManualPoseFallback {
       status("Stop the robot and center the sticks before selecting a preset.");
       return;
     }
-    Pose2d pose = spot.pose(alliance.get());
-    drive.resetOdometry(pose);
+    drive.resetTranslation(spot.position(alliance.get()));
     drive.zeroSimVelocity();
     clearHeadingRequests.run();
-    Logger.recordOutput("Drive/ManualPosePreset", pose);
-    status("Applied " + spot.label + ".");
+    Logger.recordOutput("Drive/ManualPosePreset", drive.getPose());
+    status("Applied " + spot.label + ". Heading preserved.");
   }
 
   private void status(String message) {

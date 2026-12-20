@@ -380,6 +380,13 @@ public class SwerveSubsystem extends SubsystemBase {
     odometry.resetOdometry(pose);
   }
 
+  /** A known field spot supplies position only. Keep the heading used by field-relative driving. */
+  public void resetTranslation(Translation2d position) {
+    // YAGSL's odometry heading includes the gyro-to-field offset. Raw yaw can differ even
+    // when the robot is perfectly aligned, for example after an alliance or auto reset.
+    resetOdometry(new Pose2d(position, getHeading()));
+  }
+
   public void onPoseReset(Consumer<Pose2d> listener) {
     odometry.onPoseReset(listener);
   }

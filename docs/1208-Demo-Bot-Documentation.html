@@ -326,7 +326,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     </table>
   </details>
   <h3 id="manual-pose-fallback">Manual pose fallback</h3>
-  <p>When QuestNav is unavailable or its pose is untrusted, place the robot at a marked REBUILT preset with its front facing away from your alliance wall. Enable <code>Drive/Manual Pose Fallback</code> in SmartDashboard or add that boolean topic as a switch in Elastic. In enabled teleop, stop, center the driver’s sticks and the operator’s sticks if that controller is enabled, and tap the corresponding D-pad direction. Check <code>Drive/Manual Pose Status</code> for the result and confirm the robot’s position on the Field tile.</p>
+  <p>When QuestNav is unavailable or its pose is untrusted, position the robot’s center at a marked REBUILT preset. <b>Any heading works.</b> A preset corrects only X and Y and keeps the current field heading. If the heading itself is wrong, face away from your alliance wall and tap <b>A</b> first. Enable <code>Drive/Manual Pose Fallback</code> in SmartDashboard or add that boolean topic as a switch in Elastic. In enabled teleop, stop, center the driver’s sticks and the operator’s sticks if that controller is enabled, and tap the corresponding D-pad direction. Check <code>Drive/Manual Pose Status</code> for the result and confirm the robot’s position on the Field tile.</p>
   <table>
     <thead><tr><th>D-pad</th><th>Preset</th><th>Blue field position from the origin (m)</th></tr></thead>
     <tbody>
@@ -336,7 +336,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
       <tr><td>Left</td><td>Left lane</td><td>(2.011, 6.569)</td></tr>
     </tbody>
   </table>
-  <p>Coordinates are for the center of the robot. Red presets are rotated 180° around the field center. The simulator moves the simulated robot to the selected preset. On the field, the preset updates odometry while the robot stays in place. <code>QuestNav/Pose Trusted</code> indicates when the headset has supplied a recent, accepted pose. Turn the fallback switch off and release the D-pad to restore speed adjustment, quick turn, and operator toggle.</p>
+  <p>Coordinates are for the center of the robot. Red uses the matching coordinates across the field center. The simulator moves the robot to those coordinates without turning it. Pushing forward still drives away from your alliance wall. A preset also cancels any pending or held quick turn. On the field, the preset updates odometry while the robot stays in place. <code>QuestNav/Pose Trusted</code> indicates when the headset has supplied a recent, accepted pose. Turn the fallback switch off and release the D-pad to restore speed adjustment, quick turn, and operator toggle.</p>
 
 </section>
 
@@ -549,7 +549,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Blocked Turns</td><td class="wrap">How many blocked turns have been stopped.</td><td><code>Drive/Turn Blocked Count</code></td></tr>
     <tr><td>Fusing Pose</td><td class="wrap">Fusion is enabled, the headset is connected, and it has been anchored to the field. Check Pose Trusted for a fresh accepted measurement.</td><td><code>QuestNav/Fusing Pose</code></td></tr>
     <tr><td>Pose Trusted</td><td class="wrap">QuestNav is connected, tracking, anchored, and has an accepted pose from the last 0.25 s. When off, manual fallback can be used if its other conditions are met.</td><td><code>QuestNav/Pose Trusted</code></td></tr>
-    <tr><td>Manual Pose Fallback / Status</td><td class="wrap">Switch the D-pad to preset selection. Status shows the applied preset or why it was refused. Add these topics in Elastic or SmartDashboard.</td><td><code>Drive/Manual Pose Fallback</code>, <code>Drive/Manual Pose Status</code></td></tr>
+    <tr><td>Manual Pose Fallback / Status</td><td class="wrap">Switch the D-pad to X/Y preset selection. Status shows the applied preset or why it was refused. Heading stays the same. Add these topics in Elastic or SmartDashboard.</td><td><code>Drive/Manual Pose Fallback</code>, <code>Drive/Manual Pose Status</code></td></tr>
     <tr><td>Heading Hold / Error</td><td class="wrap">Enable heading correction during straight driving and monitor its heading error.</td><td><code>Drive/Heading Hold</code>, <code>Drive/Heading Hold Error (deg)</code></td></tr>
     <tr><td>Auto start status / offsets</td><td class="wrap">Shows whether the auto ran, corrected to the start, reset, or stopped, and the reported distance and heading offset.</td><td><code>Auto/Start Status</code>, <code>Auto/Start Offset (m)</code>, <code>Auto/Start Offset (deg)</code></td></tr>
     <tr><td>Loop timing</td><td class="wrap">Current and peak robot-loop work time in milliseconds and a count of loops that took at least 20 ms.</td><td><code>Loop/Work (ms)</code>, <code>Loop/Peak Work (ms)</code>, <code>Loop/20ms Overruns</code></td></tr>
@@ -712,7 +712,7 @@ details.full h4 { font: 600 18px var(--head); margin: 14px 0 4px; }
     <tr><td>Brake and coast</td><td class="wrap">After 10 s disabled, the wheels should roll and steer freely by hand. Once enabled (any mode), drive and steering should brake again. Only checked in the sim so far.</td></tr>
     <tr><td>Heading at startup</td><td class="wrap">Boot on blue facing away from the blue wall, connect the Driver Station and enable without pressing A: forward on the stick should drive away from you. Try red too.</td></tr>
     <tr><td>Swerve and Field tiles</td><td class="wrap">Check they still update on the real robot, which sends less telemetry than the sim.</td></tr>
-    <tr><td>QuestNav and fallback</td><td class="wrap">Check the mount transform and headset pose before enabling fusion. Confirm that a marked preset works in teleop with QuestNav unavailable, and that a trusted QuestNav pose blocks a manual reset.</td></tr>
+    <tr><td>QuestNav and fallback</td><td class="wrap">Check the mount transform and headset pose before enabling fusion. With QuestNav unavailable, stop at a marked preset facing diagonally. Apply the preset, verify the heading stays put and check that a gentle forward command still drives away from your wall. Check both alliances and confirm that trusted QuestNav blocks a preset.</td></tr>
     <tr><td>Match log</td><td class="wrap">Record a short USB WPILOG, then replay it and check the drive, gyro and QuestNav series.</td></tr>
     <tr><td>CAN IDs</td><td class="wrap">Check the front-right controllers if YAGSL reports its warning about configured CAN IDs 41 and 42.</td></tr>
   </table>
