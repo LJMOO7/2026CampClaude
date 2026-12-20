@@ -5,6 +5,8 @@
 package frc.robot.subsystems.trapdoor;
 
 import edu.wpi.first.math.filter.Debouncer;
+import edu.wpi.first.math.trajectory.TrapezoidProfile;
+import edu.wpi.first.wpilibj.DriverStation;
 import org.littletonrobotics.junction.Logger;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
@@ -25,16 +27,25 @@ import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 
 public class OpenTrapDoor extends SubsystemBase {
-  private final boolean replay = Logger.hasReplaySource();
   private final TrapDoorIO io;
   private final TrapDoorIOInputsAutoLogged inputs = new TrapDoorIOInputsAutoLogged();
-  private SparkMax spark2;
-  SparkMaxConfig spark2Config = new SparkMaxConfig();
-
-
   public OpenTrapDoor() {
-    if (!replay) spark2 = new com.revrobotics.spark.SparkMax(Constants.TrapDoor.motorCanId,
+    this(createIO());
+  }
+
+  OpenTrapDoor(TrapDoorIO io) {
+    this.io = io;
+    reachSetpoint(Constants.TrapDoor.kClosedPosition);
+  }
+
+  private static TrapDoorIO createIO() {
+    if (Logger.hasReplaySource()) return new TrapDoorIO() {
+      public void updateInputs(TrapDoorIO.TrapDoorIOInputs inputs) {}
+      public void setPosition(double position) {}
+    };
+    SparkMax spark2 = new SparkMax(Constants.TrapDoor.motorCanId,
         com.revrobotics.spark.SparkLowLevel.MotorType.kBrushless);
+    SparkMaxConfig spark2Config = new SparkMaxConfig();
     spark2Config.smartCurrentLimit(50).idleMode(IdleMode.kCoast).inverted(true);
     spark2Config.absoluteEncoder.setSparkMaxDataPortConfig().zeroCentered(true);
     spark2Config.encoder
@@ -50,17 +61,16 @@ public class OpenTrapDoor extends SubsystemBase {
         .reverseSoftLimit(-120)
         .forwardSoftLimit(5);
 
-    spark2Config.closedLoop.maxMotion
-        .maxAcceleration(Constants.TrapDoor.kArmMaxAcceleration)
-        .cruiseVelocity(Constants.TrapDoor.kArmMaxSpeed)
-        .allowedProfileError(Constants.TrapDoor.kArmMaxError);
-    if (!replay) spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
-    io = replay ? new TrapDoorIO() {
-      public void updateInputs(TrapDoorIO.TrapDoorIOInputs inputs) {}
-      public void setPosition(double position) {}
-    } : TrapDoorIO.sparkMax(spark2, spark2.getAbsoluteEncoder());
-    reachSetpoint(Constants.TrapDoor.kClosedPosition);
+    // The scheduler profiles in mechanism rotations and seconds; SPARK position control
+    // tracks that reference. This avoids MAXMotion's RPM units changing our limits.
+    spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+    return TrapDoorIO.sparkMax(spark2, spark2.getAbsoluteEncoder());
   }
+
+  private final TrapezoidProfile profile = new TrapezoidProfile(new TrapezoidProfile.Constraints(
+      Constants.TrapDoor.kArmMaxSpeed, Constants.TrapDoor.kArmMaxAcceleration));
+  private TrapezoidProfile.State reference = new TrapezoidProfile.State();
+  private boolean profileInitialized;
 
   // Last position the trapdoor was told to go to, shown on the dashboard.
   private double m_setpoint = Constants.TrapDoor.kClosedPosition;
@@ -114,6 +124,17 @@ public class OpenTrapDoor extends SubsystemBase {
     // Open = told to go anywhere but closed, so it stays true while agitating.
     io.updateInputs(inputs);
     Logger.processInputs("TrapDoor", inputs);
+    if (!profileInitialized || DriverStation.isDisabled()) {
+      reference = new TrapezoidProfile.State(inputs.position, 0);
+      profileInitialized = true;
+    }
+    if (DriverStation.isEnabled()) {
+      // Retain velocity when the trigger changes or agitation reverses the goal.
+      reference = profile.calculate(0.02, reference, new TrapezoidProfile.State(m_setpoint, 0));
+    }
+    io.setPosition(reference.position);
+    Logger.recordOutput("TrapDoor/ProfilePosition", reference.position);
+    Logger.recordOutput("TrapDoor/ProfileVelocity", reference.velocity);
     Logger.recordOutput("TrapDoor/Open", isOpen());
     Logger.recordOutput("TrapDoor/Agitating", isAgitating());
     Logger.recordOutput("TrapDoor/Setpoint", m_setpoint);
@@ -147,7 +168,6 @@ public class OpenTrapDoor extends SubsystemBase {
 
   private void applySetpoint(double setPoint) {
     m_setpoint = setPoint;
-    io.setPosition(setPoint);
   }
 
   /**

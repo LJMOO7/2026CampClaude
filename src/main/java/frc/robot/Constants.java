@@ -289,8 +289,8 @@ public final class Constants {
     public static final double kArmKs = 0;
     public static final double kArmCos = 0;
     public static final double kArmKv = 0.0;
-    public static final double kArmMaxSpeed = 10;
-    public static final double kArmMaxAcceleration = 15;
+    public static final double kArmMaxSpeed = 10; // mechanism rotations/second
+    public static final double kArmMaxAcceleration = 15; // mechanism rotations/second squared
     public static final double kArmMaxError = Units.degreesToRotations(180);
     public static final double kDefaultArmKp = 50.0;
     public static final double kArmMass = 8.0; // Kilograms
