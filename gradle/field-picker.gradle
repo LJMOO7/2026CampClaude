@@ -3,7 +3,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 // To ship a newer page, push field-picker and pin its commit here.
-def fieldPickerCommit = '8f99072216fff8d63c1f6e3b3327b02a0e47afc4'
+def fieldPickerCommit = '05d898553a3dde5def225539e14182f389f52419'
 tasks.register('fetchFieldPicker') {
     group = 'deploy'
     description = 'Fetches and validates the pinned field pather, preserving the last working copy.'

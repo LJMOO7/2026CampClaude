@@ -338,9 +338,17 @@ class PageKeysControlsTest {
       step(2);
       physical.setRightBumperButton(false);
       step(2);
-      loop(3); // Focused field page sends empty keyboard heartbeats while picking points.
+      for (int i = 0; i < 3; i++) {
+        keys.set("idle|" + (++seq));
+        pageKeyboard.apply();
+        step(1);
+      }
       physical.setRightBumperButton(true);
-      loop(2);
+      for (int i = 0; i < 2; i++) {
+        keys.set("idle|" + (++seq));
+        pageKeyboard.apply();
+        step(1);
+      }
       assertTrue(SmartDashboard.getBoolean("Pather/Active", false), "skipping keeps the trip active");
       double[] target = SmartDashboard.getNumberArray("Pather/Target", new double[0]);
       assertEquals(2, target.length);
@@ -349,6 +357,31 @@ class PageKeysControlsTest {
     } finally {
       physical.setRightBumperButton(false);
       CommandScheduler.getInstance().cancelAll();
+    }
+  }
+
+
+  @Test
+  void explicitIdleHeartbeatKeepsReturnOverrideButLeavesPhysicalButtonsAlone() {
+    var physical = new edu.wpi.first.wpilibj.simulation.XboxControllerSim(0);
+    try {
+      hold(ENTER, 3);
+      assertFalse(DriverStation.isEnabled());
+      held.clear();
+      keys.set("idle|" + (++seq));
+      pageKeyboard.apply();
+      step(1); // release the keyboard key before the physical controller takes over
+      // A bridge can keep publishing its previous enabled state at 50 Hz.
+      DriverStationSim.setEnabled(true);
+      physical.setRightBumperButton(true);
+      keys.set("idle|" + (++seq));
+      pageKeyboard.apply();
+      step(1);
+      assertFalse(DriverStation.isEnabled(), "idle is not blur: retain Return's disable override");
+      assertTrue(container.coordinator.inputs.driverXbox.getHID().getRightBumperButton(),
+          "retaining enable ownership must not overwrite the physical RB button");
+    } finally {
+      physical.setRightBumperButton(false);
     }
   }
 

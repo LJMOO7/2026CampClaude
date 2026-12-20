@@ -56,6 +56,8 @@ public final class PageKeyboard {
         release();
         continue;
       }
+      // A focused but idle page yields its joystick, while retaining Return state.
+      if (text.equals("idle")) text = "";
       Set<Integer> keys = new HashSet<>();
       for (String part : text.split(",")) {
         if (part.isEmpty()) continue;
