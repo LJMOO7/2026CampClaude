@@ -13,13 +13,19 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
 | [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs, Elastic layouts, and the field picker site served by the robot |
 | [`src/test`](src/test) | Java tests by feature, whole robot integration tests, and browser keyboard tests |
-| [`tools`](tools) | macOS and Windows controller bridges, route training, and scenario reports |
+| [`tools`](tools) | Route training and scenario reports |
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite and `node --test src/test/js/pather-keyboard.test.mjs` for the browser keyboard tests.
 
 The [team guide](docs/1208-Demo-Bot-Documentation.html) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools. See the [CI and test guide](docs/1208-Demo-Bot-Documentation.html#ci) for the full test suite.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
+
+## Simulator controller bridge
+
+The macOS and Windows apps live in [LJMOO7/sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge). Clone that repository separately and follow its build instructions (`macos/build-app.sh` or `windows/build.sh`). Existing installed apps and saved settings continue to work.
+
+Run `./gradlew simulateJava` here, turn off the simulator GUI’s Driver Station (**DS → Turn off DS**), then open the bridge. The endpoint remains `ws://localhost:3300/wpilibws`; driver and operator remain joystick 0 and 1. Keep sticks centered when enabling. The robot’s WebSocket server and field picker remain in this repository. Building or deploying the robot does not require the bridge checkout.
 
 ## Match logs and replay
 
