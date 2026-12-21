@@ -112,12 +112,12 @@
     },
     {
       "anchor": {
-        "x": 3.5734012586805566,
-        "y": 5.382902777777778
+        "x": 3.5560007579291044,
+        "y": 5.480346169542911
       },
       "prevControl": {
-        "x": 5.721490089699074,
-        "y": 5.828398292824074
+        "x": 5.758788698111008,
+        "y": 5.541092219566231
       },
       "nextControl": null,
       "isLocked": false,
@@ -148,7 +148,7 @@
   ],
   "constraintZones": [
     {
-      "name": "Constraints Zone",
+      "name": "Slow While Shooting",
       "minWaypointRelativePos": 2.9893583887043187,
       "maxWaypointRelativePos": 4.0,
       "constraints": {

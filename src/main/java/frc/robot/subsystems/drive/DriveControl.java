@@ -2,6 +2,7 @@ package frc.robot.subsystems.drive;
 
 import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 
+import com.pathplanner.lib.commands.PathPlannerAuto;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -43,6 +44,8 @@ public final class DriveControl {
   private final Command xLock;
   private boolean relockOnEnable;
   private boolean aimBlocked;
+  private boolean pathAutoAimRequested;
+  private boolean aimingBetweenPaths;
   private DriveState wanted = DRIVING;
   private DriveState current = DRIVING;
   private double requestedTurnRate;
@@ -122,7 +125,9 @@ public final class DriveControl {
         if (turningByHand) headingHold.release(Timer.getFPGATimestamp());
       }
     }
-    turns.updateDashboard(DriverStation.isEnabled() && aimHeld, isAiming());
+    boolean pathAiming = DriverStation.isEnabled() && pathAutoAimRequested
+        && !PathPlannerAuto.currentPathName.isEmpty() && turns.updateInZone();
+    turns.updateDashboard(DriverStation.isEnabled() && aimHeld, isAiming() || aimingBetweenPaths, pathAiming);
     turns.settings.updateDashboard();
   }
 
@@ -190,10 +195,41 @@ public final class DriveControl {
   }
 
   public void aimDuringPath() {
+    pathAutoAimRequested = true;
     drive.setPathHeadingTarget(() -> turns.updateInZone() ? Optional.of(turns.facingHub()) : Optional.empty());
   }
 
+  /** Run the same hub aim during an auto wait, while no path is controlling the wheels. */
+  public void aimBetweenPaths() {
+    if (!PathPlannerAuto.currentPathName.isEmpty() || followingRoute()) {
+      aimingBetweenPaths = false;
+      return;
+    }
+    if (!DriverStation.isEnabled() || current == X_LOCK || drive.isPoseOnly()
+        || !pathAutoAimRequested || !turns.updateInZone()) {
+      stopAimBetweenPaths();
+      return;
+    }
+    aimingBetweenPaths = true;
+    var request = new ChassisSpeeds();
+    request.omegaRadiansPerSecond = turns.hubAimTurnRate(request);
+    var pose = drive.getPose();
+    drive.driveFieldOriented(AvoidObstacles.adjust(pose,
+        Traffic.giveWayField(request, pose), drive.getFieldVelocity()));
+  }
+
+  private void stopAimBetweenPaths() {
+    if (aimingBetweenPaths) {
+      aimingBetweenPaths = false;
+      if (PathPlannerAuto.currentPathName.isEmpty() && !followingRoute()) {
+        drive.drive(new ChassisSpeeds());
+      }
+    }
+  }
+
   public void stopPathAutoAim() {
+    pathAutoAimRequested = false;
+    stopAimBetweenPaths();
     drive.setPathHeadingTarget(Optional::empty);
   }
 
@@ -260,7 +296,7 @@ public final class DriveControl {
             if (wanted == PATHER_TRIP) current = PATHER_TRIP;
             return;
           }
-          if (current != DRIVE_TO_POINT || wanted != PATHER_TRIP) return;
+          if (current != DRIVE_TO_POINT || (wanted != PATHER_TRIP && wanted != DRIVE_TO_POINT)) return;
           Pose2d pose = drive.getPose();
           Pose2d target = goal.get();
           Translation2d error = target.getTranslation().minus(pose.getTranslation());
@@ -273,7 +309,7 @@ public final class DriveControl {
         interrupted -> {
           if (wanted == PATHER_TRIP) current = PATHER_TRIP;
         },
-        () -> wanted != PATHER_TRIP || resumeTrip.getAsBoolean(), drive);
+        () -> (wanted != PATHER_TRIP && wanted != DRIVE_TO_POINT) || resumeTrip.getAsBoolean(), drive);
   }
 
   private void interruptRoute() {

@@ -7,6 +7,7 @@ package frc.robot.subsystems.drive;
 import com.pathplanner.lib.commands.PathPlannerAuto;
 import com.pathplanner.lib.config.RobotConfig;
 import com.pathplanner.lib.path.PathConstraints;
+import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -26,6 +27,7 @@ import frc.robot.subsystems.vision.Vision;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
@@ -200,6 +202,10 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public Command getAutonomousCommand(String pathName) {
     return new PathPlannerAuto(pathName);
+  }
+
+  public PathPlannerAuto buildAuto(String name, BiFunction<PathPlannerPath, Command, Command> wrapPath) {
+    return paths.buildAuto(name, wrapPath);
   }
 
   public Command driveToPose(Pose2d pose) {

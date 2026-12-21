@@ -62,6 +62,7 @@ public final class RouteDrive {
   private boolean retriedCombined;
   private java.util.List<Pose2d> routePoses = java.util.List.of();
   private final Rotation2d travel; // null for a driver's point, which always ends at rest
+  private final boolean alignHeading;
   private final Consumer<String> status;
   private final Timer elapsed = new Timer();
   /** Plans being made right now. The training harness holds its simulated clock while any are, as a real clock would not run ahead. */
@@ -74,10 +75,16 @@ public final class RouteDrive {
   private boolean stopping = true;
 
   public RouteDrive(SwerveSubsystem drive, Pose2d goal, Rotation2d travel, Consumer<String> status) {
+    this(drive, goal, travel, status, false);
+  }
+
+  public RouteDrive(SwerveSubsystem drive, Pose2d goal, Rotation2d travel, Consumer<String> status,
+      boolean alignHeading) {
     this.drive = drive;
     this.goal = goal;
     this.travel = travel;
     this.status = status;
+    this.alignHeading = alignHeading;
     points.add(goal.getTranslation());
   }
 
@@ -309,6 +316,13 @@ public final class RouteDrive {
             constraints.maxAngularAccelerationRadPerSecSq());
       }
       if (travel != null) {
+        if (alignHeading && RouteSpline.tightEnd(goal) < Double.MAX_VALUE) {
+          // Brake early for a handoff beside an upright. A zone on the last part of the
+          // spline alone can still let the robot cut into the post before it squares up.
+          constraints = new PathConstraints(Math.min(1.5, constraints.maxVelocityMPS()),
+              Math.min(Constants.AutoStart.POINT_MAX_ACCEL, constraints.maxAccelerationMPSSq()),
+              constraints.maxAngularVelocityRadPerSec(), constraints.maxAngularAccelerationRadPerSecSq());
+        }
         return AutoStart.routeToStart(grid, from, goal, travel, constraints);
       }
       // With no curve through all the points each is driven to in turn, but not stopped at: the
@@ -410,7 +424,11 @@ public final class RouteDrive {
   }
 
   private boolean arrived() {
-    double distance = drive.getPose().getTranslation().getDistance(aim());
+    Pose2d pose = drive.getPose();
+    double distance = pose.getTranslation().getDistance(aim());
+    if (alignHeading && AutoStart.offsetDegrees(pose, goal) > Constants.AutoStart.MARGIN_DEGREES) {
+      return false;
+    }
     var v = drive.getFieldVelocity();
     if (travel == null) { // a driver's point: close, and nearly still, so it doesn't coast past
       return distance <= POINT_TOLERANCE && Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) < POINT_STOP_SPEED;
@@ -466,6 +484,11 @@ public final class RouteDrive {
       return Commands.none();
     }
     if (travel != null && drive.getPose().getTranslation().getDistance(aim()) <= STOP_TOLERANCE) {
+      if (alignHeading) {
+        stopping = true;
+        return drive.control().settleAt(() -> goal).until(() -> arrived()
+            || drive.getPose().getTranslation().getDistance(aim()) > STOP_TOLERANCE);
+      }
       // A follower can finish inside the join tolerance while the drivetrain is
       // still braking. Wait for the velocity check instead of replanning a few cm.
       stop();
@@ -526,7 +549,19 @@ public final class RouteDrive {
             }
             lastPosition = drive.getPose().getTranslation();
             stationary.restart();
-            return drive.followPath(path).until(() -> stalled() || replan);
+            Command follow = drive.followPath(path).until(() -> stalled() || replan);
+            if (alignHeading) {
+              // A timed follower can end with some position or heading error. Close the gap with
+              // pose feedback before trying to generate another full approach to the same point.
+              follow = follow.andThen(settle().beforeStarting(() -> {
+                stopping = true;
+                status.accept("Aligning at the next path start");
+              })
+                  .onlyIf(() -> !replan && !arrived()
+                      && drive.getPose().getTranslation().getDistance(goal.getTranslation())
+                          < AutoStart.JOIN_RADIUS_METERS));
+            }
+            return follow;
           } catch (RuntimeException ex) {
             DriverStation.reportWarning("Route planning failed: " + ex, false);
             fail("Planning failed · stopped");
@@ -593,5 +628,11 @@ public final class RouteDrive {
     return command().andThen(Commands.sequence(
         Commands.runOnce(() -> status.accept("At start · running auto")), auto)
         .onlyIf(() -> reached && !failed));
+  }
+
+  public Command thenRun(Command next, Runnable onFailure) {
+    return command().andThen(Commands.either(
+        Commands.runOnce(() -> status.accept("At start · running next path")).andThen(next),
+        Commands.runOnce(onFailure).andThen(Commands.idle(drive)), this::succeeded));
   }
 }

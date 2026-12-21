@@ -5,10 +5,14 @@
 package frc.robot.subsystems.drive;
 
 import com.pathplanner.lib.auto.AutoBuilder;
+import com.pathplanner.lib.commands.FollowPathCommand;
+import com.pathplanner.lib.commands.PathPlannerAuto;
 import com.pathplanner.lib.commands.PathfindingCommand;
 import com.pathplanner.lib.config.PIDConstants;
 import com.pathplanner.lib.config.RobotConfig;
 import com.pathplanner.lib.path.PathConstraints;
+import com.pathplanner.lib.path.PathPlannerPath;
+import com.pathplanner.lib.util.DriveFeedforwards;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -20,6 +24,7 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.simulation.Traffic;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import swervelib.SwerveDrive;
@@ -35,6 +40,7 @@ final class DrivePaths {
   }
 
   private RobotConfig pathConfig;
+  private BiFunction<PathPlannerPath, Command, Command> autoPathWrapper;
   private final PathHeadingController pathController = new PathHeadingController(
       new PIDConstants(5.0, 0.0, 0.0), new PIDConstants(5.0, 0.0, 0.0));
   private volatile boolean avoidObstacles = false;
@@ -75,47 +81,56 @@ final class DrivePaths {
   }
 
   public void setupPathPlanner() {
-    RobotConfig config;
     try {
-      config = RobotConfig.fromGUISettings();
-      pathConfig = config;
-
-      AutoBuilder.configure(
+      pathConfig = RobotConfig.fromGUISettings();
+      AutoBuilder.configureCustom(
+          path -> {
+            Command follower = new FollowPathCommand(path, drive::getPose, drive::getRobotVelocity,
+                this::output, pathController, pathConfig, this::shouldFlip, drive);
+            return autoPathWrapper == null ? follower : autoPathWrapper.apply(path, follower);
+          },
           drive::getPose,
           pose -> {
             if (pathPlannerMayResetPose) {
               drive.resetOdometry(pose);
             }
           },
-          drive::getRobotVelocity,
-          (speedsRobotRelative, moduleFeedForwards) -> {
-            speedsRobotRelative = Traffic.giveWay(speedsRobotRelative, drive.getPose());
-            if (avoidObstacles) {
-              speedsRobotRelative = avoid(speedsRobotRelative);
-            }
-            Logger.recordOutput("Drive/RobotRelativeRequest", speedsRobotRelative);
-            // The original wheel forces may still push into the wall after a braking
-            // correction. In that case follow just the adjusted velocity setpoints.
-            if (!(avoidObstacles && lastAvoidChange > 1e-3) && Traffic.others.isEmpty()) {
-              swerveDrive.drive(
-                  speedsRobotRelative,
-                  swerveDrive.kinematics.toSwerveModuleStates(speedsRobotRelative),
-                  moduleFeedForwards.linearForces());
-            } else {
-              swerveDrive.setChassisSpeeds(speedsRobotRelative);
-            }
-          },
-          pathController,
-          config,
-          () -> DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red,
-          drive
-      );
+          this::shouldFlip,
+          pathConfig.isHolonomic);
 
     } catch (Exception e) {
       e.printStackTrace();
     }
 
     CommandScheduler.getInstance().schedule(PathfindingCommand.warmupCommand());
+  }
+
+  private boolean shouldFlip() {
+    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
+  }
+
+  private void output(ChassisSpeeds speeds, DriveFeedforwards feedforwards) {
+    speeds = Traffic.giveWay(speeds, drive.getPose());
+    if (avoidObstacles) {
+      speeds = avoid(speeds);
+    }
+    Logger.recordOutput("Drive/RobotRelativeRequest", speeds);
+    // Drop wheel forces when adjusting the requested velocity for obstacles or traffic.
+    if (!(avoidObstacles && lastAvoidChange > 1e-3) && Traffic.others.isEmpty()) {
+      swerveDrive.drive(speeds, swerveDrive.kinematics.toSwerveModuleStates(speeds), feedforwards.linearForces());
+    } else {
+      swerveDrive.setChassisSpeeds(speeds);
+    }
+  }
+
+  /** Wrap paths while PathPlanner builds this auto, preserving its command groups and events. */
+  PathPlannerAuto buildAuto(String name, BiFunction<PathPlannerPath, Command, Command> wrapPath) {
+    autoPathWrapper = wrapPath;
+    try {
+      return new PathPlannerAuto(name);
+    } finally {
+      autoPathWrapper = null;
+    }
   }
 
   private PathConstraints driveConstraints() {
@@ -125,11 +140,8 @@ final class DrivePaths {
   }
 
   public Command driveToPose(Pose2d pose) {
-    return drive.control().driveToPoint(AutoBuilder.pathfindToPose(
-        pose,
-        driveConstraints(),
-        edu.wpi.first.units.Units.MetersPerSecond.of(0) // Goal end velocity in meters/sec
-    ));
+    return drive.control().driveToPoint(new PathfindingCommand(pose, driveConstraints(),
+        drive::getPose, drive::getRobotVelocity, this::output, pathController, pathConfig, drive));
   }
 
   /** The limits for driving to an auto's start. */

@@ -7,6 +7,7 @@ package frc.robot;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.auto.NamedCommands;
 import com.pathplanner.lib.commands.PathPlannerAuto;
+import com.pathplanner.lib.path.PathPlannerPath;
 import com.pathplanner.lib.util.FlippingUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -14,6 +15,7 @@ import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.smartdashboard.FieldObject2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -23,6 +25,8 @@ import frc.robot.pathing.AvoidObstacles;
 import frc.robot.pathing.RouteDrive;
 import frc.robot.simulation.AutoScenarios;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
@@ -35,6 +39,8 @@ final class Autonomous {
   private static final String TEST_START_KEY = "Auto/Test Start Anywhere";
   private static final String LAST_AUTO_KEY = "Auto/Last Selected";
   private static final String KEEP_RUNNING_KEY = "Auto/Keep Running Scenarios";
+  private static final double HANDOFF_POSITION_TOLERANCE_METERS = 0.12;
+  private static final double HANDOFF_VELOCITY_TOLERANCE_MPS = 0.5;
   @AutoLog
   public static class AutoSelectionInputs {
     public String selectedAuto = NO_AUTO;
@@ -43,6 +49,9 @@ final class Autonomous {
 
   private final AutoSelectionInputsAutoLogged autoInputs = new AutoSelectionInputsAutoLogged();
   private final SendableChooser<String> autoChooser;
+  private final List<FieldObject2d> autoPaths = new ArrayList<>();
+  private Translation2d previousPathEnd;
+  private boolean handoffFailed;
 
   Autonomous(SwerveSubsystem drivebase) {
     this.drivebase = drivebase;
@@ -140,7 +149,77 @@ final class Autonomous {
    * can be tested.
    */
   Command startAutoCommand() {
-    return Commands.defer(this::buildAuto, Set.of(drivebase)).withName("Auto");
+    return Commands.defer(this::buildAuto, Set.of(drivebase))
+        .finallyDo(() -> {
+          drivebase.control().stopPathAutoAim();
+          clearAutoPaths();
+        }).withName("Auto");
+  }
+
+  private Command correctPathHandoff(PathPlannerPath path, Command follower) {
+    return Commands.defer(() -> {
+      Translation2d previousEnd = previousPathEnd;
+      boolean flip = AutoBuilder.shouldFlip() && !path.preventFlipping;
+      previousPathEnd = path.getPoint(path.numPoints() - 1).position;
+      if (flip) {
+        previousPathEnd = FlippingUtil.flipFieldPosition(previousPathEnd);
+      }
+      if (previousEnd == null) {
+        return follower; // The auto-level start correction handles the first path.
+      }
+      Pose2d current = drivebase.getPose();
+      Pose2d start = path.getStartingHolonomicPose()
+          .orElseGet(() -> new Pose2d(path.getPoint(0).position, Rotation2d.kZero));
+      Rotation2d travel = path.getInitialHeading();
+      if (flip) {
+        start = FlippingUtil.flipFieldPose(start);
+        travel = FlippingUtil.flipFieldRotation(travel);
+      }
+      if (path.getIdealStartingState() == null) {
+        start = new Pose2d(start.getTranslation(), current.getRotation());
+      }
+      var velocity = drivebase.getFieldVelocity();
+      double startSpeed = path.getIdealStartingState() == null ? 0 : path.getIdealStartingState().velocityMPS();
+      var expectedVelocity = new Translation2d(startSpeed, travel);
+      var actualVelocity = new Translation2d(velocity.vxMetersPerSecond, velocity.vyMetersPerSecond);
+      if (previousEnd.getDistance(start.getTranslation()) <= HANDOFF_POSITION_TOLERANCE_METERS
+          && AutoStart.plan(current, start, true) == AutoStart.Plan.RUN
+          && actualVelocity.getDistance(expectedVelocity) <= HANDOFF_VELOCITY_TOLERANCE_MPS) {
+        return follower;
+      }
+      String prefix = path.name + ": ";
+      SmartDashboard.putString("Auto/Start Status", prefix + "driving to the next path start");
+      return new RouteDrive(drivebase, start, travel,
+          status -> SmartDashboard.putString("Auto/Start Status", prefix + status), true)
+          .thenRun(follower, () -> handoffFailed = true);
+    }, follower.getRequirements());
+  }
+
+  /** Each path gets its own line so the field widget never connects separate paths. */
+  private void showAutoPaths(String name) {
+    var field = drivebase.getSwerveDrive().field;
+    boolean flip = AutoBuilder.shouldFlip();
+    try {
+      for (var path : PathPlannerAuto.getPathGroupFromAutoFile(name)) {
+        var poses = path.getPathPoses();
+        if (flip && !path.preventFlipping) {
+          poses = poses.stream().map(FlippingUtil::flipFieldPose).toList();
+        }
+        var line = field.getObject("Auto Path " + (autoPaths.size() + 1) + " Trajectory");
+        line.setPoses(poses);
+        autoPaths.add(line);
+      }
+    } catch (Exception e) {
+      clearAutoPaths();
+      DriverStation.reportWarning("Couldn't display paths for " + name + ": " + e, false);
+    }
+  }
+
+  private void clearAutoPaths() {
+    for (var path : autoPaths) {
+      path.setPoses();
+    }
+    autoPaths.clear();
   }
 
   /** The auto may start only when the correction actually reaches the join. */
@@ -328,8 +407,13 @@ final class Autonomous {
       return Commands.none();
     }
     drivebase.setPathPlannerMayResetPose(!testStartEnabled());
-    PathPlannerAuto auto = new PathPlannerAuto(name);
-    Pose2d start = AutoStart.startPose(auto);
+    previousPathEnd = null;
+    handoffFailed = false;
+    PathPlannerAuto pathPlannerAuto = drivebase.buildAuto(name, this::correctPathHandoff);
+    Command auto = Commands.deadline(pathPlannerAuto, Commands.run(drivebase.control()::aimBetweenPaths))
+        .until(() -> handoffFailed);
+    showAutoPaths(name);
+    Pose2d start = AutoStart.startPose(pathPlannerAuto);
     if (start == null) {
       SmartDashboard.putString("Auto/Start Status", "Auto has no start pose: running it as is");
       return auto;

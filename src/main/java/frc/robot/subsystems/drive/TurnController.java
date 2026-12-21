@@ -290,16 +290,17 @@ final class TurnController {
     return Math.abs(facingHub().minus(drivebase.getHeading()).getDegrees()) < AIM_ON_TARGET_DEGREES;
   }
 
-  void updateDashboard(boolean held, boolean aiming) {
+  void updateDashboard(boolean held, boolean aiming, boolean pathAiming) {
     guard.updateAlert();
     Pose2d pose = drivebase.getPose();
     double errorDeg = facingHub().minus(pose.getRotation()).getDegrees();
-    SmartDashboard.putBoolean("Aim/Aiming", aiming);
+    SmartDashboard.putBoolean("Aim/Aiming", aiming || pathAiming);
     SmartDashboard.putBoolean("Aim/Trigger Held", held);
     SmartDashboard.putBoolean("Aim/In Zone", updateInZone());
     SmartDashboard.putBoolean("Aim/On Target", Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
     SmartDashboard.putNumber("Aim/Error (deg)", round(errorDeg, 1));
-    SmartDashboard.putNumber("Drive/Turn Rate (deg per s)", aiming ? round(Math.toDegrees(lastAimTurnRate), 1) : 0);
+    double turnRate = pathAiming ? gyroTurnRate : aiming ? lastAimTurnRate : 0;
+    SmartDashboard.putNumber("Drive/Turn Rate (deg per s)", round(Math.toDegrees(turnRate), 1));
     SmartDashboard.putNumber("Aim/Hub Distance (m)", round(hubPosition().getDistance(pose.getTranslation()), 2));
     SmartDashboard.putNumber("Aim/Into Zone (m)", round(depthIntoZone(facingHub()), 2));
     if (!aiming) {

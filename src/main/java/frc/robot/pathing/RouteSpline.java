@@ -87,7 +87,7 @@ final class RouteSpline {
   static final ThreadLocal<Double> END_SPEED = ThreadLocal.withInitial(() -> 0.0);
 
   /** A goal squeezed beside an obstacle is joined slowly: the follower cuts corners at speed. */
-  private static double tightEnd(Pose2d goal) {
+  static double tightEnd(Pose2d goal) {
     for (double[] seg : Constants.AutoStart.towerUprights()) {
       double d = Math.hypot(goal.getX() - seg[0], Math.max(0, Math.abs(goal.getY() - (seg[1] + seg[3]) / 2) - Math.abs(seg[3] - seg[1]) / 2));
       if (d < 0.8) return 1.0; // beside a tower upright, in the narrow gap to the wall
