@@ -304,6 +304,14 @@ class DriverControlsTest {
     assertTrue(container.getAutonomousCommand() != null, "switch off: autonomous runs it as usual");
   }
 
+  private static final String FIRST_PATH = "High Trench Double Swipe 1";
+  private static final String SECOND_PATH = "Low Trench Double Swipe 1";
+
+  /** Read from the path itself, so moving its start in PathPlanner doesn't break the tests. */
+  private static double pathStartY(String path) throws Exception {
+    return com.pathplanner.lib.path.PathPlannerPath.fromPathFile(path).getPoint(0).position.getY();
+  }
+
   /** Writes a throwaway auto (in the deploy folder, where PathPlanner looks) that runs {@code path}. */
   private static java.io.File writeAuto(String name, String path, boolean resetOdom) throws Exception {
     var file = new java.io.File(edu.wpi.first.wpilibj.Filesystem.getDeployDirectory(), "pathplanner/autos/" + name + ".auto");
@@ -338,13 +346,13 @@ class DriverControlsTest {
 
   @Test
   void testModeNeverMovesTheRobotEvenWithResetOdometryChecked() throws Exception {
-    var checked = writeAuto("Temp Reset Checked", "Start Line y2.20", true);
+    var checked = writeAuto("Temp Reset Checked", FIRST_PATH, true);
     try {
       AutoScenarios.autoOverride = "Temp Reset Checked";
       // Switch off: the sim puts the robot on the start (this also tells us the start).
       SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
       var start = enableInAutoAt(new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
-      assertEquals(2.2, start.getY(), 0.1, "switch off: placed on the start, was " + start);
+      assertEquals(pathStartY(FIRST_PATH), start.getY(), 0.1, "switch off: placed on the start, was " + start);
       // Switch on, a little off the start and so inside the margin: PathPlanner's own reset would
       // snap it onto the start as the auto begins; the switch must stop that.
       SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
@@ -366,16 +374,16 @@ class DriverControlsTest {
   @Test
   void changingTheAutoWhileDisabledAppliesAtTheNextEnable() throws Exception {
     var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
-    var low = writeAuto("Temp Change Low", "Start Line y2.20", true);
-    var high = writeAuto("Temp Change High", "Start Line y5.90", true);
+    var low = writeAuto("Temp Change Low", FIRST_PATH, true);
+    var high = writeAuto("Temp Change High", SECOND_PATH, true);
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     try {
       AutoScenarios.autoOverride = "Temp Change Low";
       var pose = enableInAutoAt(far);
-      assertEquals(2.2, pose.getY(), 0.1, "first auto's start, was " + pose);
+      assertEquals(pathStartY(FIRST_PATH), pose.getY(), 0.1, "first auto's start, was " + pose);
       AutoScenarios.autoOverride = "Temp Change High"; // changed while disabled
       pose = enableInAutoAt(pose);
-      assertEquals(5.9, pose.getY(), 0.1, "the new auto's start, was " + pose);
+      assertEquals(pathStartY(SECOND_PATH), pose.getY(), 0.1, "the new auto's start, was " + pose);
     } finally {
       AutoScenarios.autoOverride = null;
       low.delete();

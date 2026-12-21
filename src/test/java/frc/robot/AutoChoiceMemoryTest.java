@@ -24,16 +24,16 @@ class AutoChoiceMemoryTest {
   @Test
   void aRestartStartsWithTheLastPickBeforeTheDashboardSendsAnything() throws Exception {
     assertTrue(HAL.initialize(500, 0));
-    SmartDashboard.putString("Auto/Last Selected", "Start Line y5.90"); // as loaded from networktables.json
+    SmartDashboard.putString("Auto/Last Selected", "High Trench Double Swipe"); // as loaded from networktables.json
     var container = new RobotContainer();
     var nt = NetworkTableInstance.getDefault();
-    assertEquals("Start Line y5.90", nt.getEntry("/SmartDashboard/Auto Chooser/default").getString(""));
-    assertEquals("Start Line y5.90", container.coordinator.autos.selectedAuto(), "nothing sent by the dashboard yet");
+    assertEquals("High Trench Double Swipe", nt.getEntry("/SmartDashboard/Auto Chooser/default").getString(""));
+    assertEquals("High Trench Double Swipe", container.coordinator.autos.selectedAuto(), "nothing sent by the dashboard yet");
 
     // A new pick is remembered for the next restart.
-    nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Start Line y2.20");
+    nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Low Trench Double Swipe");
     SmartDashboard.updateValues();
-    assertEquals("Start Line y2.20", container.coordinator.autos.selectedAuto());
-    assertEquals("Start Line y2.20", SmartDashboard.getString("Auto/Last Selected", ""));
+    assertEquals("Low Trench Double Swipe", container.coordinator.autos.selectedAuto());
+    assertEquals("Low Trench Double Swipe", SmartDashboard.getString("Auto/Last Selected", ""));
   }
 }
