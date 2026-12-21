@@ -35,5 +35,12 @@ class AutoChoiceMemoryTest {
     SmartDashboard.updateValues();
     assertEquals("Low Trench Double Swipe", container.coordinator.autos.selectedAuto());
     assertEquals("Low Trench Double Swipe", SmartDashboard.getString("Auto/Last Selected", ""));
+
+    // A dashboard can still ask for an auto that has since been deleted. That must not crash the
+    // robot program: nothing runs, and the last real pick stays remembered.
+    nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Deleted Auto");
+    SmartDashboard.updateValues();
+    assertEquals("None", container.coordinator.autos.selectedAuto());
+    assertEquals("Low Trench Double Swipe", SmartDashboard.getString("Auto/Last Selected", ""));
   }
 }

@@ -84,7 +84,14 @@ final class Autonomous {
     SmartDashboard.putString(LAST_AUTO_KEY, defaultAuto);
     SmartDashboard.setPersistent(LAST_AUTO_KEY);
     autoChooser.setDefaultOption(defaultAuto, defaultAuto);
-    autoChooser.onChange(name -> SmartDashboard.putString(LAST_AUTO_KEY, name));
+    autoChooser.onChange(name -> {
+      // Null when a dashboard asks for an auto that isn't on the robot, such as one since deleted.
+      if (name == null) {
+        DriverStation.reportWarning("The dashboard picked an auto that isn't on the robot: no auto will run", false);
+        return;
+      }
+      SmartDashboard.putString(LAST_AUTO_KEY, name);
+    });
     SmartDashboard.putData("Auto Chooser", autoChooser);
     // Persistent: the switch keeps its setting across restarts (saved in networktables.json). Safe to
     // leave on: it does nothing when FMS is attached.
@@ -397,7 +404,8 @@ final class Autonomous {
     if (drivebase.isPhysicsSimulation() && AutoScenarios.autoOverride != null) {
       return AutoScenarios.autoOverride;
     }
-    return Logger.hasReplaySource() ? autoInputs.selectedAuto : autoChooser.getSelected();
+    String selection = Logger.hasReplaySource() ? autoInputs.selectedAuto : autoChooser.getSelected();
+    return selection == null ? NO_AUTO : selection; // null: the dashboard asked for an auto that isn't here
   }
 
   private Command buildAuto() {
