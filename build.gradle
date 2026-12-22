@@ -27,6 +27,11 @@ deploy {
                 // getTargetTypeClass is a shortcut to get the class type using a string
 
                 frcJava(getArtifactTypeClass('FRCJavaArtifact')) {
+                    // The roboRIO 1 has very little memory to spare, and Java is killed when it asks for
+                    // more than is left. By default Java grows its heap until 40% of it is empty, which
+                    // took 8 MB more the moment the pather planned a route. Keep the empty part small.
+                    jvmArgs.add("-XX:MinHeapFreeRatio=10")
+                    jvmArgs.add("-XX:MaxHeapFreeRatio=25")
                 }
 
                 // Static files artifact

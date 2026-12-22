@@ -13,6 +13,8 @@ interface QuestNavIO {
     public int batteryPercent = -1;
     public int alignment;
     public boolean seeingTag;
+    /** Whether the headset sees a tag isn't known yet: its log hasn't been read once since the code started. */
+    public boolean tagStatusPending;
     public double tagDistanceMeters;
     public double latencyMilliseconds;
     public Pose3d[] poses = new Pose3d[0];

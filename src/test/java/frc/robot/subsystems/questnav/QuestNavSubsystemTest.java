@@ -1,11 +1,11 @@
 package frc.robot.subsystems.questnav;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.cameraserver.CameraServer;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
@@ -14,7 +14,6 @@ import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
-import java.util.Arrays;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +85,76 @@ class QuestNavSubsystemTest {
     assertNull(questNav.getLastRobotPose());
   }
 
+  /** A headset that already sees a tag at {@code truth}, and records what it is told. */
+  private static final class TagHeadset implements QuestNavIO {
+    final Pose2d truth;
+    boolean pending;
+    boolean seeingTag = true;
+    final java.util.List<Pose3d> sent = new java.util.ArrayList<>();
+
+    TagHeadset(Pose2d truth) {
+      this.truth = truth;
+    }
+
+    @Override
+    public void updateInputs(QuestNavIOInputs inputs) {
+      inputs.connected = true;
+      inputs.tracking = true;
+      inputs.useForPose = SmartDashboard.getBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, false);
+      inputs.tagStatusPending = pending;
+      inputs.seeingTag = seeingTag && !pending;
+      inputs.poses = new Pose3d[] {QuestNavSubsystem.questPoseFromRobot(truth)};
+      inputs.timestamps = new double[] {edu.wpi.first.wpilibj.Timer.getFPGATimestamp()};
+      inputs.trackingFrames = new boolean[] {true};
+    }
+
+    @Override
+    public void setPose(Pose3d pose) {
+      sent.add(pose);
+    }
+  }
+
+  @Test
+  void aHeadsetThatSeesATagAtStartupMovesTheRobotThereByDefault() {
+    var truth = new Pose2d(13.478, 2.955, Rotation2d.kZero);
+    var robot = new Pose2d[] {new Pose2d(16, 4, Rotation2d.k180deg)}; // where the code starts
+    var headset = new TagHeadset(truth);
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot[0], pose -> robot[0] = pose, headset);
+    try {
+      headset.pending = true; // the first look at the headset's tag log hasn't come back yet
+      quest.periodic();
+      quest.setRobotPose(robot[0]); // the alliance arrives and zeroes the heading
+      quest.periodic();
+      assertTrue(headset.sent.isEmpty(), "the headset's own position must not be overwritten with a guess");
+
+      headset.pending = false;
+      quest.periodic();
+      assertTrue(headset.sent.isEmpty());
+      assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01);
+      assertEquals(0, robot[0].getRotation().minus(truth.getRotation()).getDegrees(), 0.1);
+      assertTrue(quest.isPoseTrusted());
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+    }
+  }
+
+  @Test
+  void aHeadsetWithNoTagStartsFromTheRobotsPose() {
+    var robot = new Pose2d(16, 4, Rotation2d.k180deg);
+    var headset = new TagHeadset(new Pose2d(3, 3, Rotation2d.kZero));
+    headset.seeingTag = false;
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot,
+        pose -> { throw new AssertionError("nothing may reset the robot without a tag"); }, headset);
+    try {
+      quest.periodic();
+      assertEquals(1, headset.sent.size());
+      assertEquals(0, QuestNavSubsystem.robotPoseFromQuest(headset.sent.get(0)).getTranslation()
+          .getDistance(robot.getTranslation()), 0.01);
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+    }
+  }
+
   @Test
   void trustRequiresAFreshAcceptedFrameAndClearsWhenTrackingIsLost() {
     SimHooks.pauseTiming();
@@ -140,21 +209,11 @@ class QuestNavSubsystemTest {
   @Test
   void cameraIsPublishedOnlyWhenAStreamUrlIsSet() {
     var table = NetworkTableInstance.getDefault().getTable("CameraPublisher");
-    assertNull(QuestNavSubsystem.publishCamera("QuestNavTest", ""));
+    QuestNavSubsystem.publishCamera("QuestNavTest", "");
     assertFalse(table.getSubTables().contains("QuestNavTest"));
-    var camera = QuestNavSubsystem.publishCamera("QuestNavTest", "http://10.12.8.20:5800/stream.mjpg");
-    try {
-      var entry = table.getSubTable("QuestNavTest").getEntry("streams");
-      String[] streams = entry.getStringArray(new String[0]);
-      for (int i = 0; i < 250 && streams.length == 0; i++) { // cscore publishes from its own thread
-        try { Thread.sleep(20); } catch (InterruptedException e) { break; }
-        streams = entry.getStringArray(new String[0]);
-      }
-      assertTrue(streams.length > 0 && streams[0].contains("10.12.8.20:5800/stream.mjpg"), Arrays.toString(streams));
-    } finally {
-      CameraServer.removeCamera("QuestNavTest");
-      camera.close();
-    }
+    QuestNavSubsystem.publishCamera("QuestNavTest", "http://10.12.8.20:5800/stream.mjpg");
+    assertArrayEquals(new String[] {"mjpg:http://10.12.8.20:5800/stream.mjpg"},
+        table.getSubTable("QuestNavTest").getEntry("streams").getStringArray(new String[0]));
   }
 
   @Test

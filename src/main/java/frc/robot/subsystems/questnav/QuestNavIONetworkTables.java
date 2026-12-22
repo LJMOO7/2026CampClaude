@@ -40,6 +40,7 @@ final class QuestNavIONetworkTables implements QuestNavIO {
     inputs.alignment = inputs.connected
         ? QuestNavSubsystem.alignmentState(frameData.getRaw(new byte[0])) : QuestNavSubsystem.ALIGNMENT_UNKNOWN;
     inputs.seeingTag = inputs.connected && webStatus.seeingTag();
+    inputs.tagStatusPending = RobotBase.isReal() && !webStatus.hasPolled();
     inputs.tagDistanceMeters = inputs.seeingTag ? webStatus.tagDistanceMeters() : 0;
     inputs.latencyMilliseconds = inputs.connected ? questNav.getLatency() : 0;
 

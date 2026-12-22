@@ -28,6 +28,7 @@ public class QuestNavWebStatus {
   private final String url;
   private final double staleSeconds;
   private volatile boolean seeing = false;
+  private volatile boolean polled = false;
   private volatile double distanceMeters = 0;
   private long lastSeenMillis = 0;
   private long lastChangeNanos = 0;
@@ -85,6 +86,12 @@ public class QuestNavWebStatus {
     if (!seeing) {
       distanceMeters = 0;
     }
+    polled = true;
+  }
+
+  /** True once the log has been read, or found unreachable, at least once. */
+  public boolean hasPolled() {
+    return polled;
   }
 
   public boolean seeingTag() {

@@ -396,10 +396,11 @@ public final class Constants {
     // (seconds) after the last frame with a tag in it.
     public static final long TAG_POLL_MILLIS = 500;
     public static final double TAG_SEEN_SECONDS = 1.2;
-    // Whether headset readings correct the robot's pose. Starts off so a wrong mount
-    // measurement can't throw off driving; it can also be turned on from the dashboard
-    // (QuestNav/Use For Pose) without redeploying.
-    public static final boolean USE_FOR_POSE = false;
+    // Whether headset readings correct the robot's pose. On, since the mount has been measured
+    // (ROBOT_TO_QUEST above); without it the pose is only a guess from wherever the code started.
+    // Turn it off from the dashboard (QuestNav/Use For Pose) if the headset gets bumped; that
+    // lasts until the code restarts.
+    public static final boolean USE_FOR_POSE = true;
     // After the code tells the headset where it is, readings sent before the headset
     // caught up are ignored for this long (seconds).
     // If the headset is gone this long (seconds) it has probably rebooted and lost the field,

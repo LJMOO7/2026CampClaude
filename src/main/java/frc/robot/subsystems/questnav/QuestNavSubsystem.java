@@ -1,8 +1,5 @@
 package frc.robot.subsystems.questnav;
 
-import edu.wpi.first.cameraserver.CameraServer;
-import edu.wpi.first.cscore.HttpCamera;
-import edu.wpi.first.cscore.HttpCamera.HttpCameraKind;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.VecBuilder;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -29,9 +26,9 @@ import org.littletonrobotics.junction.Logger;
  * and, when turned on, feeds it into the drivebase's pose estimate. Follows the QuestNav
  * quick start (https://questnav.gg/docs/getting-started/quick-start).
  *
- * <p>Before using it on the robot: measure the headset mount and put it in
- * Constants.QuestNav.ROBOT_TO_QUEST, then turn on QuestNav/Use For Pose on the dashboard
- * (or Constants.QuestNav.USE_FOR_POSE).
+ * <p>It is on by default (Constants.QuestNav.USE_FOR_POSE) and relies on the measured headset
+ * mount, Constants.QuestNav.ROBOT_TO_QUEST. If the headset is moved, turn off QuestNav/Use For
+ * Pose on the dashboard and measure the mount again.
  *
  * <p>Whenever the code redefines where the robot is (a pose or gyro reset), call
  * {@link #setRobotPose} so the headset agrees; RobotContainer does this for every reset.
@@ -224,16 +221,20 @@ public class QuestNavSubsystem extends SubsystemBase {
    * Shows the headset's video on the dashboard as the "QuestNav" camera (Elastic's Cameras
    * tab). QuestNav doesn't send video, so this only works when something on the headset serves
    * an MJPEG stream at {@code url}. Does nothing when the url is empty.
+   *
+   * <p>The dashboard streams straight from the headset, so only the address is published, the way
+   * CameraServer would. CameraServer itself would load OpenCV and start several threads, which the
+   * roboRIO 1 doesn't have the memory for.
    */
-  static HttpCamera publishCamera(String name, String url) {
+  static void publishCamera(String name, String url) {
     if (url == null || url.isBlank()) {
-      return null;
+      return;
     }
-    // CameraServer only publishes cameras created after it is first used, so touch it first.
-    CameraServer.removeCamera(name);
-    HttpCamera camera = new HttpCamera(name, url, HttpCameraKind.kMJPGStreamer);
-    CameraServer.addCamera(camera);
-    return camera;
+    var table = NetworkTableInstance.getDefault().getTable("CameraPublisher").getSubTable(name);
+    table.getEntry("source").setString("ip:" + url);
+    table.getEntry("description").setString(name);
+    table.getEntry("connected").setBoolean(true);
+    table.getEntry("streams").setStringArray(new String[] {"mjpg:" + url});
   }
 
   @Override
@@ -259,10 +260,18 @@ public class QuestNavSubsystem extends SubsystemBase {
       inferredAlignment = ALIGNMENT_UNALIGNED;
       previousFramePose = null;
     }
-    // The headset is its own odometry: start it from the robot's pose (the Pigeon's), not from
-    // whatever the AprilTags last told it.
-    if (useForPose && connected && !anchored && robotPose != null && robotPose.get() != null) {
-      anchorHeadset(robotPose.get());
+    // The headset is its own odometry. If it sees an AprilTag it already knows where it is, so
+    // leave it alone: its next reading moves the robot there. Otherwise start it from the robot's
+    // pose (the Pigeon's), not from whatever the AprilTags last told it. Wait for the first look
+    // at its tag log, so a guess never overwrites a good position just after the code starts.
+    if (useForPose && connected && !anchored && !inputs.tagStatusPending
+        && robotPose != null && robotPose.get() != null) {
+      if (tracking && seeingTag && resetRobotPose != null) {
+        gate.anchored();
+        anchored = true;
+      } else {
+        anchorHeadset(robotPose.get());
+      }
     }
     boolean fusing = shouldFuse(useForPose, connected, anchored);
     if (!fusing || !tracking) {
@@ -385,6 +394,10 @@ public class QuestNavSubsystem extends SubsystemBase {
     if (!useForPose) {
       anchored = false;
       return; // toggle off: leave the headset alone, so its own pose can be checked
+    }
+    if (inputs.tagStatusPending) {
+      anchored = false;
+      return; // periodic() starts the headset once it's known whether it sees a tag
     }
     anchorHeadset(robotPose);
   }
