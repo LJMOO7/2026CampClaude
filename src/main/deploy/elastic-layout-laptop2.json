@@ -235,7 +235,7 @@
           {
             "title": "Max Speed",
             "x": 512.0,
-            "y": 384.0,
+            "y": 128.0,
             "width": 128.0,
             "height": 128.0,
             "type": "Text Display",
@@ -263,7 +263,7 @@
             "x": 896.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 512.0,
+            "height": 640.0,
             "type": "Field",
             "properties": {
               "topic": "/SmartDashboard/Field",
@@ -281,10 +281,10 @@
           },
           {
             "title": "QuestNav Camera",
-            "x": 640.0,
+            "x": 512.0,
             "y": 256.0,
-            "width": 256.0,
-            "height": 256.0,
+            "width": 384.0,
+            "height": 384.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/QuestNav",
@@ -293,9 +293,9 @@
           },
           {
             "title": "Auto Chooser",
-            "x": 512.0,
-            "y": 256.0,
-            "width": 128.0,
+            "x": 0.0,
+            "y": 512.0,
+            "width": 512.0,
             "height": 128.0,
             "type": "ComboBox Chooser",
             "properties": {
@@ -314,8 +314,8 @@
           {
             "title": "Drive",
             "x": 0.0,
-            "y": 256.0,
-            "width": 256.0,
+            "y": 384.0,
+            "width": 384.0,
             "height": 256.0,
             "type": "List Layout",
             "properties": {
@@ -354,10 +354,10 @@
           },
           {
             "title": "Turn Lock",
-            "x": 256.0,
+            "x": 384.0,
             "y": 0.0,
             "width": 256.0,
-            "height": 384.0,
+            "height": 640.0,
             "type": "List Layout",
             "properties": {
               "label_position": "TOP"
@@ -415,10 +415,10 @@
           },
           {
             "title": "Aim",
-            "x": 512.0,
+            "x": 640.0,
             "y": 0.0,
-            "width": 256.0,
-            "height": 384.0,
+            "width": 384.0,
+            "height": 640.0,
             "type": "List Layout",
             "properties": {
               "label_position": "TOP"
@@ -473,10 +473,10 @@
           },
           {
             "title": "Trap Door",
-            "x": 768.0,
+            "x": 1024.0,
             "y": 0.0,
             "width": 256.0,
-            "height": 256.0,
+            "height": 640.0,
             "type": "List Layout",
             "properties": {
               "label_position": "TOP"
@@ -518,8 +518,8 @@
             "title": "Swerve",
             "x": 0.0,
             "y": 0.0,
-            "width": 256.0,
-            "height": 256.0,
+            "width": 384.0,
+            "height": 384.0,
             "type": "YAGSL Swerve Drive",
             "properties": {
               "topic": "/SmartDashboard/swerve",
@@ -541,8 +541,8 @@
             "title": "QuestNav Camera",
             "x": 0.0,
             "y": 0.0,
-            "width": 512.0,
-            "height": 512.0,
+            "width": 640.0,
+            "height": 640.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/QuestNav",
@@ -551,9 +551,9 @@
           },
           {
             "title": "Connected",
-            "x": 512.0,
-            "y": 0.0,
-            "width": 128.0,
+            "x": 640.0,
+            "y": 128.0,
+            "width": 256.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -568,9 +568,9 @@
           },
           {
             "title": "Tracking",
-            "x": 640.0,
-            "y": 0.0,
-            "width": 128.0,
+            "x": 896.0,
+            "y": 128.0,
+            "width": 384.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -585,9 +585,9 @@
           },
           {
             "title": "Tag Aligned",
-            "x": 512.0,
-            "y": 128.0,
-            "width": 128.0,
+            "x": 640.0,
+            "y": 256.0,
+            "width": 256.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -603,9 +603,9 @@
           {
             "title": "Battery %",
             "x": 640.0,
-            "y": 128.0,
-            "width": 128.0,
-            "height": 128.0,
+            "y": 384.0,
+            "width": 256.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/QuestNav/Battery %",
@@ -616,9 +616,9 @@
           },
           {
             "title": "Fusing Pose",
-            "x": 512.0,
+            "x": 896.0,
             "y": 256.0,
-            "width": 256.0,
+            "width": 384.0,
             "height": 128.0,
             "type": "Boolean Box",
             "properties": {
@@ -633,10 +633,10 @@
           },
           {
             "title": "QuestNav Latency (ms)",
-            "x": 512.0,
+            "x": 896.0,
             "y": 384.0,
-            "width": 256.0,
-            "height": 128.0,
+            "width": 384.0,
+            "height": 256.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/QuestNav/Latency (ms)",
@@ -647,9 +647,9 @@
           },
           {
             "title": "QuestNav Use For Pose",
-            "x": 768.0,
+            "x": 640.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 640.0,
             "height": 128.0,
             "type": "Toggle Switch",
             "properties": {
@@ -753,7 +753,7 @@
             "x": 896.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 512.0,
+            "height": 640.0,
             "type": "Field",
             "properties": {
               "topic": "/SmartDashboard/Field",
@@ -799,10 +799,10 @@
           },
           {
             "title": "Scenario Results",
-            "x": 0.0,
-            "y": 640.0,
-            "width": 512.0,
-            "height": 384.0,
+            "x": 512.0,
+            "y": 0.0,
+            "width": 384.0,
+            "height": 640.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/Auto/Scenario Results",
@@ -949,7 +949,7 @@
             "x": 0.0,
             "y": 256.0,
             "width": 640.0,
-            "height": 256.0,
+            "height": 384.0,
             "type": "Graph",
             "properties": {
               "topic": "/SmartDashboard/Aim/Error (deg)",
@@ -965,7 +965,7 @@
             "x": 640.0,
             "y": 256.0,
             "width": 640.0,
-            "height": 256.0,
+            "height": 384.0,
             "type": "Graph",
             "properties": {
               "topic": "/SmartDashboard/Aim/Into Zone (m)",
@@ -989,7 +989,7 @@
             "x": 0.0,
             "y": 0.0,
             "width": 512.0,
-            "height": 512.0,
+            "height": 640.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/QuestNav",
@@ -1001,7 +1001,7 @@
             "x": 512.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 384.0,
+            "height": 640.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/PhotonVision 1",
@@ -1013,7 +1013,7 @@
             "x": 896.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 384.0,
+            "height": 640.0,
             "type": "Camera Stream",
             "properties": {
               "topic": "/CameraPublisher/PhotonVision 2",
@@ -1033,7 +1033,7 @@
             "x": 0.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 256.0,
+            "height": 384.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/State",
@@ -1047,7 +1047,7 @@
             "x": 384.0,
             "y": 0.0,
             "width": 384.0,
-            "height": 256.0,
+            "height": 384.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/Priority",
@@ -1060,8 +1060,8 @@
             "title": "LED Effect",
             "x": 768.0,
             "y": 0.0,
-            "width": 384.0,
-            "height": 256.0,
+            "width": 512.0,
+            "height": 384.0,
             "type": "Text Display",
             "properties": {
               "topic": "/SmartDashboard/LEDs/Pattern",
@@ -1073,9 +1073,9 @@
           {
             "title": "LED Test Effect",
             "x": 0.0,
-            "y": 256.0,
-            "width": 768.0,
-            "height": 128.0,
+            "y": 384.0,
+            "width": 1280.0,
+            "height": 256.0,
             "type": "ComboBox Chooser",
             "properties": {
               "topic": "/SmartDashboard/LEDs/Test Effect",
@@ -1095,7 +1095,7 @@
             "title": "Drive to point",
             "x": 0.0,
             "y": 0.0,
-            "width": 1024.0,
+            "width": 896.0,
             "height": 512.0,
             "type": "Field",
             "properties": {
@@ -1116,7 +1116,7 @@
             "title": "Pick a spot or X/Y here (or on pather.html)  \u2022  Tap RB in teleop to drive  \u2022  Tap again to skip a point",
             "x": 0.0,
             "y": 512.0,
-            "width": 1024.0,
+            "width": 1280.0,
             "height": 128.0,
             "type": "Text Display",
             "properties": {
@@ -1128,7 +1128,7 @@
           },
           {
             "title": "Spot",
-            "x": 1024.0,
+            "x": 896.0,
             "y": 0.0,
             "width": 384.0,
             "height": 128.0,
@@ -1141,7 +1141,7 @@
           },
           {
             "title": "X (m)",
-            "x": 1024.0,
+            "x": 896.0,
             "y": 128.0,
             "width": 192.0,
             "height": 128.0,
@@ -1155,7 +1155,7 @@
           },
           {
             "title": "Y (m)",
-            "x": 1216.0,
+            "x": 1088.0,
             "y": 128.0,
             "width": 192.0,
             "height": 128.0,
@@ -1169,10 +1169,10 @@
           },
           {
             "title": "Go to X Y",
-            "x": 1024.0,
+            "x": 896.0,
             "y": 256.0,
             "width": 192.0,
-            "height": 128.0,
+            "height": 256.0,
             "type": "Toggle Switch",
             "properties": {
               "topic": "/SmartDashboard/Pather/Set X Y",
@@ -1182,10 +1182,10 @@
           },
           {
             "title": "Clear point",
-            "x": 1216.0,
+            "x": 1088.0,
             "y": 256.0,
             "width": 192.0,
-            "height": 128.0,
+            "height": 256.0,
             "type": "Toggle Switch",
             "properties": {
               "topic": "/SmartDashboard/Pather/Clear",

@@ -16,6 +16,7 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
 import frc.robot.field.FieldGame;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import frc.robot.util.BackgroundThread;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -88,12 +89,8 @@ public final class DriverPather {
   // One preview may run and only the latest request waits. Rapid clicks must not queue
   // minutes of obsolete geometry work ahead of the current selection.
   private static final java.util.concurrent.Executor PREVIEWER = new java.util.concurrent.ThreadPoolExecutor(
-      1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(1), r -> {
-        Thread thread = new Thread(r, "Pather preview");
-        thread.setDaemon(true);
-        thread.setPriority(Thread.NORM_PRIORITY - 1);
-        return thread;
-      }, new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+      1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(1), r -> BackgroundThread.create(r, "Pather preview"),
+      new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
   private record Preview(long serial, java.util.List<Pose2d> solid, java.util.List<Pose2d> next) {}
   private long previewSerial;
   private volatile Preview previewReady;

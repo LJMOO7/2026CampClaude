@@ -262,6 +262,14 @@ final class RouteGeometry {
 
   static final double CURVE_WEIGHT = 2.0;
 
+  /**
+   * The direction from one point to the next (radians). The last two points can be the same one;
+   * that counts as 0, which the route weights are tuned with. Asking WPILib for it logs an error.
+   */
+  private static double direction(Translation2d from, Translation2d to) {
+    return from.getDistance(to) > 1e-6 ? to.minus(from).getAngle().getRadians() : 0;
+  }
+
   /** Sum of squared turns per 0.35 m step: a sharp corner costs far more than the same turn spread out. */
   static double sharpness(List<Pose2d> raw) {
     List<Translation2d> p = new ArrayList<>();
@@ -274,8 +282,8 @@ final class RouteGeometry {
     p.add(raw.get(raw.size() - 1).getTranslation());
     double sum = 0;
     for (int i = 1; i < p.size() - 1; i++) {
-      double dt = edu.wpi.first.math.MathUtil.angleModulus(p.get(i + 1).minus(p.get(i)).getAngle().getRadians()
-          - p.get(i).minus(p.get(i - 1)).getAngle().getRadians());
+      double dt = edu.wpi.first.math.MathUtil.angleModulus(direction(p.get(i), p.get(i + 1))
+          - direction(p.get(i - 1), p.get(i)));
       sum += dt * dt;
     }
     return sum;
@@ -309,8 +317,8 @@ final class RouteGeometry {
     p.add(raw.get(raw.size() - 1).getTranslation());
     double turn = 0, wobble = 0, tight = 0, lastSign = 0;
     for (int i = 1; i < p.size() - 1; i++) {
-      double h1 = p.get(i).minus(p.get(i - 1)).getAngle().getRadians();
-      double h2 = p.get(i + 1).minus(p.get(i)).getAngle().getRadians();
+      double h1 = direction(p.get(i - 1), p.get(i));
+      double h2 = direction(p.get(i), p.get(i + 1));
       double dt = edu.wpi.first.math.MathUtil.angleModulus(h2 - h1);
       turn += Math.abs(dt);
       double span = (p.get(i - 1).getDistance(p.get(i)) + p.get(i).getDistance(p.get(i + 1))) / 2;

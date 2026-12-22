@@ -14,6 +14,7 @@ import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
 import frc.robot.simulation.AutoScenarios;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import frc.robot.util.BackgroundThread;
 import java.io.IOException;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -29,12 +30,8 @@ public final class RouteDrive {
   private static final double POINT_STOP_SPEED = 0.12; // m/s
   private static final double STALL_SECONDS = 0.9;
   private static final int MAX_PLANS = 4;
-  private static final java.util.concurrent.Executor PLANNER = Executors.newSingleThreadExecutor(r -> {
-    Thread thread = new Thread(r, "Field route planner");
-    thread.setDaemon(true);
-    thread.setPriority(Thread.NORM_PRIORITY - 1);
-    return thread;
-  });
+  private static final java.util.concurrent.Executor PLANNER = Executors.newSingleThreadExecutor(
+      r -> BackgroundThread.create(r, "Field route planner"));
 
   /** A point on the way counts as reached this close, since the route curves through it. */
   private static final double VIA_RADIUS = 0.35; // the centre of a point has to be hit, not just neared

@@ -90,6 +90,7 @@ class QuestNavSubsystemTest {
     final Pose2d truth;
     boolean pending;
     boolean seeingTag = true;
+    boolean connected = true;
     final java.util.List<Pose3d> sent = new java.util.ArrayList<>();
 
     TagHeadset(Pose2d truth) {
@@ -98,8 +99,8 @@ class QuestNavSubsystemTest {
 
     @Override
     public void updateInputs(QuestNavIOInputs inputs) {
-      inputs.connected = true;
-      inputs.tracking = true;
+      inputs.connected = connected;
+      inputs.tracking = connected;
       inputs.useForPose = SmartDashboard.getBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, false);
       inputs.tagStatusPending = pending;
       inputs.seeingTag = seeingTag && !pending;
@@ -152,6 +153,51 @@ class QuestNavSubsystemTest {
           .getDistance(robot.getTranslation()), 0.01);
     } finally {
       edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+    }
+  }
+
+  @Test
+  void nothingIsSentToAHeadsetThatIsNotConnected() {
+    var robot = new Pose2d(16, 4, Rotation2d.k180deg);
+    var headset = new TagHeadset(new Pose2d(3, 3, Rotation2d.kZero));
+    headset.seeingTag = false;
+    headset.connected = false;
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot, pose -> {}, headset);
+    try {
+      quest.periodic();
+      quest.setRobotPose(robot); // the alliance arrives before the headset does
+      quest.periodic();
+      assertTrue(headset.sent.isEmpty(), "it would be refused as too old once the headset connects");
+      headset.connected = true;
+      quest.periodic();
+      assertEquals(1, headset.sent.size(), "sent as soon as the headset is there");
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+    }
+  }
+
+  @Test
+  void aRefusedPoseIsSentAgainAndTheHeadsetIsNotUsedUntilThen() {
+    SimHooks.pauseTiming();
+    var robot = new Pose2d(16, 4, Rotation2d.k180deg);
+    var headset = new TagHeadset(robot);
+    headset.seeingTag = false;
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot, pose -> {}, headset);
+    try {
+      quest.periodic();
+      assertEquals(1, headset.sent.size());
+      SimHooks.stepTiming(0.1);
+      quest.poseRefused("Pose Reset Command too old");
+      quest.periodic();
+      assertEquals(1, headset.sent.size(), "not every loop");
+      assertFalse(SmartDashboard.getBoolean("QuestNav/Fusing Pose", true));
+      SimHooks.stepTiming(Constants.QuestNav.REANCHOR_MIN_SECONDS);
+      quest.periodic();
+      assertEquals(2, headset.sent.size());
+      assertTrue(SmartDashboard.getBoolean("QuestNav/Fusing Pose", false));
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+      SimHooks.resumeTiming();
     }
   }
 

@@ -34,7 +34,8 @@ final class QuestNavIONetworkTables implements QuestNavIO {
   public void updateInputs(QuestNavIOInputs inputs) {
     questNav.commandPeriodic();
     inputs.connected = questNav.isConnected();
-    inputs.tracking = questNav.isTracking();
+    // The library keeps the last frame's value, so a headset that dropped off would still say true.
+    inputs.tracking = inputs.connected && questNav.isTracking();
     inputs.batteryPercent = inputs.connected ? questNav.getBatteryPercent().orElse(-1) : -1;
     inputs.useForPose = SmartDashboard.getBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
     inputs.alignment = inputs.connected
@@ -42,6 +43,8 @@ final class QuestNavIONetworkTables implements QuestNavIO {
     inputs.seeingTag = inputs.connected && webStatus.seeingTag();
     inputs.tagStatusPending = RobotBase.isReal() && !webStatus.hasPolled();
     inputs.tagDistanceMeters = inputs.seeingTag ? webStatus.tagDistanceMeters() : 0;
+    inputs.tagReadings = webStatus.tagReadings();
+    inputs.tagPosition = webStatus.tagPosition();
     inputs.latencyMilliseconds = inputs.connected ? questNav.getLatency() : 0;
 
     var frames = questNav.getAllUnreadPoseFrames();

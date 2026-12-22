@@ -12,11 +12,13 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotController;
+import edu.wpi.first.wpilibj.Threads;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.PageKeyboard;
+import java.io.File;
 import org.littletonrobotics.junction.LogFileUtil;
 import org.littletonrobotics.junction.LoggedRobot;
 import org.littletonrobotics.junction.Logger;
@@ -33,6 +35,10 @@ public class Robot extends LoggedRobot {
 
   private Timer disabledTimer;
   private static final long LOOP_BUDGET_NS = 20_000_000;
+  /** Real-time priority (1 to 99). WPILib's own timer thread is at 40 and must stay ahead of it. */
+  private static final int LOOP_PRIORITY = 10;
+  private static final int LOOPS_BEFORE_PRIORITY = 50;
+  private int loops;
   private long peakLoopNs;
   private long loopOverruns;
   private long nextTimingPublishNs;
@@ -53,6 +59,8 @@ public class Robot extends LoggedRobot {
 
   public Robot() {
     instance = this;
+    // Before anything reads a button: the controllers aren't known until the Driver Station connects.
+    DriverStation.silenceJoystickConnectionWarning(true);
     Logger.recordMetadata("ProjectName", "Team 1208 Demo Robot");
     String replayPath = isSimulation() ? System.getenv("AKIT_LOG_PATH") : null;
     if (replayPath != null && !replayPath.isBlank()) {
@@ -60,7 +68,12 @@ public class Robot extends LoggedRobot {
       Logger.setReplaySource(new WPILOGReader(replayPath));
       Logger.addDataReceiver(new WPILOGWriter(LogFileUtil.addPathSuffix(replayPath, "_replay")));
     } else {
-      Logger.addDataReceiver(new WPILOGWriter());
+      // The roboRIO logs to a USB stick (/U). Without one there is nowhere to write.
+      if (isSimulation() || new File("/U").exists()) {
+        Logger.addDataReceiver(new WPILOGWriter());
+      } else {
+        System.out.println("[Log] No USB stick in the roboRIO, so this run isn't saved to a log file.");
+      }
       Logger.addDataReceiver(new NT4Publisher());
     }
     Logger.start();
@@ -83,16 +96,15 @@ public class Robot extends LoggedRobot {
     // Create a timer to disable motor brake a few seconds after disable.  This will let the robot stop
     // immediately when disabled, but then also let it be pushed more.
     disabledTimer = new Timer();
-
-    if (isSimulation()) {
-      DriverStation.silenceJoystickConnectionWarning(true);
-    }
   }
 
   /** In the sim, applies the keys pressed on the path picker page right before the Driver Station is read. */
   @Override
   protected void loopFunc() {
     long start = System.nanoTime();
+    if (loops < LOOPS_BEFORE_PRIORITY && ++loops == LOOPS_BEFORE_PRIORITY && isReal()) {
+      raiseLoopPriority();
+    }
     if (pageKeyboard != null) {
       pageKeyboard.apply();
     }
@@ -109,6 +121,17 @@ public class Robot extends LoggedRobot {
       SmartDashboard.putNumber("Loop/Peak Work (ms)", peakLoopNs / 1e6);
       SmartDashboard.putNumber("Loop/20ms Overruns", loopOverruns);
       nextTimingPublishNs = end + 250_000_000;
+    }
+  }
+
+  /**
+   * The roboRIO has two slow cores. Runs the robot loop before background work such as planning and
+   * logging, which could otherwise hold a loop up. Threads made after this copy the priority, so it
+   * waits a second for the libraries to start theirs (ours use BackgroundThread).
+   */
+  private static void raiseLoopPriority() {
+    if (!Threads.setCurrentThreadPriority(true, LOOP_PRIORITY)) {
+      DriverStation.reportWarning("Couldn't raise the robot loop's priority, so loops may run late", false);
     }
   }
 
@@ -177,6 +200,16 @@ public class Robot extends LoggedRobot {
       CommandScheduler.getInstance().cancelAll();
     }
   }
+
+  // Everything periodic runs in robotPeriodic. Empty, so WPILib doesn't print "Override me!".
+  @Override
+  public void autonomousPeriodic() {}
+
+  @Override
+  public void teleopPeriodic() {}
+
+  @Override
+  public void testPeriodic() {}
 
   @Override
   public void testInit() {

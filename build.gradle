@@ -32,6 +32,14 @@ deploy {
                     // took 8 MB more the moment the pather planned a route. Keep the empty part small.
                     jvmArgs.add("-XX:MinHeapFreeRatio=10")
                     jvmArgs.add("-XX:MaxHeapFreeRatio=25")
+                    // WPILib's network library makes 4 helper threads that each reserve 8 MB, and the
+                    // roboRIO has a fixed limit on reserved memory: with all 4 the code sat 3 MB below
+                    // it and crashed. They only save settings and look up names, so 1 is enough.
+                    javaCommand = "UV_THREADPOOL_SIZE=1 " + javaCommand
+                    // Room for about a second of short-lived objects instead of 0.4 s, so the robot
+                    // loop is paused to clean them up less than half as often.
+                    jvmArgs.add("-XX:NewSize=8m")
+                    jvmArgs.add("-XX:MaxNewSize=8m")
                 }
 
                 // Static files artifact

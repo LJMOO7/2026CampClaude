@@ -11,6 +11,7 @@ import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.wpilibj.DriverStation;
+import frc.robot.util.BackgroundThread;
 import swervelib.SwerveDrive;
 import swervelib.SwerveModule;
 
@@ -27,11 +28,8 @@ final class DriveBrake {
   private volatile Boolean appliedBrake = null;
   // One thread, so brake/coast requests reach the motors in the order they were made.
   private final java.util.concurrent.ExecutorService idleModeSender =
-      java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "idle-mode-sender");
-        t.setDaemon(true);
-        return t;
-      });
+      java.util.concurrent.Executors.newSingleThreadExecutor(
+          r -> BackgroundThread.create(r, "idle-mode-sender"));
 
   /**
    * Sets the drive and steering motors to brake/coast mode.

@@ -392,10 +392,11 @@ public final class Constants {
     // empty = no camera.
     public static final String WEB_URL = "http://10.12.8.200:5801";
     public static final String CAMERA_STREAM_URL = WEB_URL + "/video";
-    // "Seeing Tag" reads the headset's web log every TAG_POLL_MILLIS (ms) and stays on this long
-    // (seconds) after the last frame with a tag in it.
-    public static final long TAG_POLL_MILLIS = 500;
-    public static final double TAG_SEEN_SECONDS = 1.2;
+    // "Seeing Tag" reads the end of the headset's web log every TAG_POLL_MILLIS (ms) and stays on this
+    // long (seconds) after the last frame with a tag in it. The headset only writes its log about
+    // every 0.35 s, so any shorter and it would blink.
+    public static final long TAG_POLL_MILLIS = 100;
+    public static final double TAG_SEEN_SECONDS = 0.5;
     // Whether headset readings correct the robot's pose. On, since the mount has been measured
     // (ROBOT_TO_QUEST above); without it the pose is only a guess from wherever the code started.
     // Turn it off from the dashboard (QuestNav/Use For Pose) if the headset gets bumped; that
@@ -409,8 +410,19 @@ public final class Constants {
     public static final double RESET_SETTLE_SECONDS = 0.25;
     // A reading this far (meters) outside the field walls is ignored as bad.
     public static final double FIELD_MARGIN = 0.25;
-    // A jump this big (meters) between two headset poses is read as the tags re-aligning it.
+    // A jump this much bigger (meters) than the robot could have driven between two headset poses
+    // is the headset moving itself: onto a tag if it sees one, otherwise it lost its place.
     public static final double ALIGNMENT_JUMP_METERS = 1.0;
+    // "Tag Aligned" comes on when a tag reading puts the headset this close (meters) to where it said it
+    // was in the last TAG_READING_SECONDS, about how late a reading can be. This many readings in a row
+    // that don't agree turn it off.
+    public static final double TAG_AGREES_METERS = 0.3;
+    public static final double TAG_READING_SECONDS = 0.6;
+    public static final int TAG_MISSES = 3;
+    // It goes off when the robot's own pose is further than that, or turned more than this (degrees),
+    // from the headset's for this long (seconds; a fast spin briefly outruns the headset's data).
+    public static final double TAG_AGREES_DEGREES = 5;
+    public static final double TAG_DISAGREE_SECONDS = 0.25;
     // A warning is shown at or below this headset battery level (percent).
     public static final int LOW_BATTERY_PERCENT = 20;
     // Mount calibration (dashboard QuestNav tab, Test mode): the robot spins in place this

@@ -5,6 +5,7 @@ import edu.wpi.first.math.VecBuilder;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.networktables.NetworkTableInstance;
@@ -78,10 +79,18 @@ public class QuestNavSubsystem extends SubsystemBase {
 
   private final Field2d questField = new Field2d();
   // This headset version doesn't report whether the tags aligned it, so the dashboard shows
-  // what the robot can see: a pose reset it sent, or the pose jumping by more than
-  // Constants.QuestNav.ALIGNMENT_JUMP_METERS (the headset applies an accepted tag fix as a jump).
+  // what the robot can see: a pose reset it sent, or a tag reading that the headset's own position
+  // agrees with. A jump means the headset moved itself: it needs a new reading to count again.
   private int inferredAlignment = ALIGNMENT_UNALIGNED;
   private Pose2d previousFramePose = null;
+  private double previousFrameTime = 0;
+  private double lastPoseMatchTime = Double.NEGATIVE_INFINITY;
+  // Where the headset was lately: a tag reading arrives up to about half a second late.
+  private record TimedPosition(double time, Translation2d position) {}
+  private final java.util.ArrayDeque<TimedPosition> recentPositions = new java.util.ArrayDeque<>();
+  private int tagReadings = 0;
+  private double tagReadingTime = Double.NEGATIVE_INFINITY;
+  private int tagMisses = 0;
 
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
@@ -126,11 +135,54 @@ public class QuestNavSubsystem extends SubsystemBase {
     if (Logger.hasReplaySource()) {
       return new QuestNavIO() {};
     }
-    return new QuestNavIONetworkTables(error -> {
-      String text = error + " (pose sent: " + lastPoseSent + ")";
-      SmartDashboard.putString(COMMAND_ERROR_KEY, text);
-      System.out.println("[QuestNav] command failed: " + text);
-    });
+    return new QuestNavIONetworkTables(this::poseRefused);
+  }
+
+  /** Compares each new tag reading with where the headset says it was, as soon as it arrives. */
+  private void updateInferredAlignment(double now) {
+    boolean newReading = inputs.tagReadings != tagReadings;
+    if (newReading) {
+      tagReadings = inputs.tagReadings;
+      tagReadingTime = now;
+    }
+    // A reading from before the last reset says nothing about where the headset is now.
+    if (!inputs.tracking || tagReadingTime < ignoreReadingsBefore
+        || now - tagReadingTime > Constants.QuestNav.TAG_READING_SECONDS) {
+      return;
+    }
+    boolean agrees = false;
+    for (var recent : recentPositions) {
+      agrees |= recent.position().getDistance(inputs.tagPosition) < Constants.QuestNav.TAG_AGREES_METERS;
+    }
+    if (agrees) {
+      inferredAlignment = ALIGNMENT_TAG_ALIGNED;
+      tagMisses = 0;
+    } else if (newReading && ++tagMisses >= Constants.QuestNav.TAG_MISSES && inferredAlignment == ALIGNMENT_TAG_ALIGNED) {
+      inferredAlignment = ALIGNMENT_UNALIGNED; // one bad reading happens, several mean it has drifted off
+    }
+  }
+
+  /** True if the robot's pose was reset, or drifted, away from where the headset says the robot is. */
+  private boolean robotPoseMovedAway(double now) {
+    Pose2d pose = robotPose == null ? null : robotPose.get();
+    if (pose == null || lastRobotPose == null
+        || (pose.getTranslation().getDistance(lastRobotPose.getTranslation()) < Constants.QuestNav.TAG_AGREES_METERS
+            && Math.abs(pose.getRotation().minus(lastRobotPose.getRotation()).getDegrees())
+                < Constants.QuestNav.TAG_AGREES_DEGREES)) {
+      lastPoseMatchTime = now;
+    }
+    return now - lastPoseMatchTime >= Constants.QuestNav.TAG_DISAGREE_SECONDS;
+  }
+
+  /**
+   * The headset refused the pose it was sent (usually because it arrived late), so it is still
+   * somewhere else. Stop using it until periodic() has sent the pose again.
+   */
+  void poseRefused(String error) {
+    anchored = false;
+    String text = error + " (pose sent: " + lastPoseSent + ")";
+    SmartDashboard.putString(COMMAND_ERROR_KEY, text);
+    System.out.println("[QuestNav] command failed: " + text);
   }
 
   static final String COMMAND_ERROR_KEY = "QuestNav/Last Command Error";
@@ -147,10 +199,10 @@ public class QuestNavSubsystem extends SubsystemBase {
     return useForPose && connected && anchored;
   }
 
-  /** True when two consecutive headset poses are far enough apart to be the tags re-aligning it. */
-  public static boolean isAlignmentJump(Pose2d previous, Pose2d next) {
-    return previous != null
-        && previous.getTranslation().getDistance(next.getTranslation()) > Constants.QuestNav.ALIGNMENT_JUMP_METERS;
+  /** True if the headset's pose moved further in {@code seconds} than the robot could have driven it. */
+  static boolean isAlignmentJump(Pose2d previous, Pose2d next, double seconds) {
+    return previous != null && previous.getTranslation().getDistance(next.getTranslation())
+        > Constants.QuestNav.ALIGNMENT_JUMP_METERS + Constants.MAX_SPEED * Math.max(0, seconds);
   }
 
   static String alignmentName(int state) {
@@ -246,7 +298,6 @@ public class QuestNavSubsystem extends SubsystemBase {
     int battery = inputs.batteryPercent;
     boolean useForPose = inputs.useForPose;
     int reportedAlignment = inputs.alignment;
-    int alignment = reportedAlignment != ALIGNMENT_UNKNOWN || !connected ? reportedAlignment : inferredAlignment;
     boolean seeingTag = inputs.seeingTag;
     double now = Timer.getFPGATimestamp();
     if (!useForPose) {
@@ -259,6 +310,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       anchored = false;
       inferredAlignment = ALIGNMENT_UNALIGNED;
       previousFramePose = null;
+      recentPositions.clear();
     }
     // The headset is its own odometry. If it sees an AprilTag it already knows where it is, so
     // leave it alone: its next reading moves the robot there. Otherwise start it from the robot's
@@ -269,7 +321,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       if (tracking && seeingTag && resetRobotPose != null) {
         gate.anchored();
         anchored = true;
-      } else {
+      } else if (now - lastAnchorTime >= Constants.QuestNav.REANCHOR_MIN_SECONDS) {
         anchorHeadset(robotPose.get());
       }
     }
@@ -290,10 +342,16 @@ public class QuestNavSubsystem extends SubsystemBase {
       lastQuestRotation = questPose.getRotation();
       lastQuestPoseTime = timestamp;
       Pose2d fromQuest = robotPoseFromQuest(questPose);
-      if (isAlignmentJump(previousFramePose, fromQuest)) {
-        inferredAlignment = ALIGNMENT_TAG_ALIGNED;
+      if (isAlignmentJump(previousFramePose, fromQuest, timestamp - previousFrameTime)) {
+        inferredAlignment = ALIGNMENT_UNALIGNED;
+        recentPositions.clear();
+      }
+      recentPositions.addLast(new TimedPosition(timestamp, lastQuestPose.getTranslation()));
+      while (timestamp - recentPositions.getFirst().time() > Constants.QuestNav.TAG_READING_SECONDS) {
+        recentPositions.removeFirst();
       }
       previousFramePose = fromQuest;
+      previousFrameTime = timestamp;
       if (!isOnField(fromQuest)) {
         lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
         continue;
@@ -338,6 +396,8 @@ public class QuestNavSubsystem extends SubsystemBase {
         }
       }
     }
+    updateInferredAlignment(now);
+    int alignment = reportedAlignment != ALIGNMENT_UNKNOWN || !connected ? reportedAlignment : inferredAlignment;
     if (lastRobotPose != null) {
       posePublisher.set(lastRobotPose);
       questField.setRobotPose(lastRobotPose);
@@ -355,7 +415,9 @@ public class QuestNavSubsystem extends SubsystemBase {
     SmartDashboard.putBoolean("QuestNav/Connected", connected);
     SmartDashboard.putBoolean("QuestNav/Tracking", tracking);
     SmartDashboard.putBoolean("QuestNav/Fusing Pose", fusing);
-    SmartDashboard.putBoolean("QuestNav/Tag Aligned", alignment == ALIGNMENT_TAG_ALIGNED);
+    // Green only while the headset's position comes from an AprilTag and the robot's pose is still there.
+    SmartDashboard.putBoolean("QuestNav/Tag Aligned",
+        tracking && alignment == ALIGNMENT_TAG_ALIGNED && !robotPoseMovedAway(now));
     SmartDashboard.putBoolean("QuestNav/Seeing Tag", seeingTag);
     SmartDashboard.putBoolean("QuestNav/Tag Locked", gate.tagAccepted());
     if (!fusing) {
@@ -388,6 +450,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       return; // our own reset to a tag: the headset is already there
     }
     lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
+    lastPoseMatchTime = Double.NEGATIVE_INFINITY; // Tag Aligned goes off at once if this moved the robot
     gate.manualReset();
     boolean useForPose = Logger.hasReplaySource() ? inputs.useForPose
         : SmartDashboard.getBoolean(USE_FOR_POSE_KEY, Constants.QuestNav.USE_FOR_POSE);
@@ -395,9 +458,12 @@ public class QuestNavSubsystem extends SubsystemBase {
       anchored = false;
       return; // toggle off: leave the headset alone, so its own pose can be checked
     }
-    if (inputs.tagStatusPending) {
+    if (!inputs.connected || inputs.tagStatusPending) {
       anchored = false;
-      return; // periodic() starts the headset once it's known whether it sees a tag
+      inferredAlignment = ALIGNMENT_POSE_RESET;
+      // periodic() starts the headset once it's connected and it's known whether it sees a tag. Sent
+      // now, a headset that connects later would refuse it: "Pose Reset Command too old".
+      return;
     }
     anchorHeadset(robotPose);
   }
@@ -411,6 +477,7 @@ public class QuestNavSubsystem extends SubsystemBase {
     lastRobotPose = null;
     previousFramePose = null;
     inferredAlignment = ALIGNMENT_POSE_RESET;
+    recentPositions.clear();
     lastPoseSent = questPoseFromRobot(robotPose);
     io.setPose(lastPoseSent);
     lastAnchorTime = Timer.getFPGATimestamp();
