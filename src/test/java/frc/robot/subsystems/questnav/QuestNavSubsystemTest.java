@@ -87,10 +87,11 @@ class QuestNavSubsystemTest {
 
   /** A headset that already sees a tag at {@code truth}, and records what it is told. */
   private static final class TagHeadset implements QuestNavIO {
-    final Pose2d truth;
+    Pose2d truth;
     boolean pending;
     boolean seeingTag = true;
     boolean connected = true;
+    double tagError = 0; // meters between the headset's own position and where the tag puts it
     final java.util.List<Pose3d> sent = new java.util.ArrayList<>();
 
     TagHeadset(Pose2d truth) {
@@ -104,6 +105,11 @@ class QuestNavSubsystemTest {
       inputs.useForPose = SmartDashboard.getBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, false);
       inputs.tagStatusPending = pending;
       inputs.seeingTag = seeingTag && !pending;
+      if (inputs.seeingTag) {
+        inputs.tagReadings++;
+        inputs.tagPosition = QuestNavSubsystem.questPoseFromRobot(truth).toPose2d().getTranslation()
+            .plus(new edu.wpi.first.math.geometry.Translation2d(tagError, 0));
+      }
       inputs.poses = new Pose3d[] {QuestNavSubsystem.questPoseFromRobot(truth)};
       inputs.timestamps = new double[] {edu.wpi.first.wpilibj.Timer.getFPGATimestamp()};
       inputs.trackingFrames = new boolean[] {true};
@@ -130,6 +136,7 @@ class QuestNavSubsystemTest {
 
       headset.pending = false;
       quest.periodic();
+      quest.periodic(); // the tag reading agrees with the headset's position, so it is used
       assertTrue(headset.sent.isEmpty());
       assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01);
       assertEquals(0, robot[0].getRotation().minus(truth.getRotation()).getDegrees(), 0.1);
@@ -177,7 +184,7 @@ class QuestNavSubsystemTest {
   }
 
   @Test
-  void aRefusedPoseIsSentAgainAndTheHeadsetIsNotUsedUntilThen() {
+  void aRefusedPoseIsSentAgain() {
     SimHooks.pauseTiming();
     var robot = new Pose2d(16, 4, Rotation2d.k180deg);
     var headset = new TagHeadset(robot);
@@ -190,11 +197,9 @@ class QuestNavSubsystemTest {
       quest.poseRefused("Pose Reset Command too old");
       quest.periodic();
       assertEquals(1, headset.sent.size(), "not every loop");
-      assertFalse(SmartDashboard.getBoolean("QuestNav/Fusing Pose", true));
       SimHooks.stepTiming(Constants.QuestNav.REANCHOR_MIN_SECONDS);
       quest.periodic();
       assertEquals(2, headset.sent.size());
-      assertTrue(SmartDashboard.getBoolean("QuestNav/Fusing Pose", false));
     } finally {
       edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
       SimHooks.resumeTiming();
@@ -215,6 +220,9 @@ class QuestNavSubsystemTest {
         inputs.connected = true;
         inputs.tracking = tracking;
         inputs.useForPose = useForPose;
+        inputs.seeingTag = true;
+        inputs.tagReadings++;
+        inputs.tagPosition = QuestNavSubsystem.questPoseFromRobot(pose).toPose2d().getTranslation();
         inputs.poses = deliverFrame ? new Pose3d[] {QuestNavSubsystem.questPoseFromRobot(pose)} : new Pose3d[0];
         inputs.timestamps = deliverFrame
             ? new double[] {edu.wpi.first.wpilibj.Timer.getFPGATimestamp()} : new double[0];
@@ -230,6 +238,7 @@ class QuestNavSubsystemTest {
 
       headset.deliverFrame = true;
       quest.periodic();
+      quest.periodic(); // the tag reading agreed, so now it is used
       assertTrue(quest.isPoseTrusted());
       headset.deliverFrame = false;
       SimHooks.stepTiming(0.26);
@@ -287,10 +296,207 @@ class QuestNavSubsystemTest {
     assertFalse(QuestNavSubsystem.shouldFuse(true, false, true));
   }
 
+  /** A headset tracking on its own at {@code truth}, after it took the robot's pose. */
+  private static void run(QuestNavSubsystem quest, double seconds) {
+    for (int i = 0; i < Math.round(seconds / 0.02); i++) {
+      SimHooks.stepTiming(0.02);
+      quest.periodic();
+    }
+  }
+
   @Test
-  void headsetPositionIsTrustedMoreThanWheelsButItsHeadingBarelyAtAll() {
-    double odometry = 0.1; // the pose estimator's default for wheels + gyro
-    assertTrue(Constants.QuestNav.STD_DEV_XY < odometry);
-    assertTrue(Constants.QuestNav.STD_DEV_HEADING > odometry);
+  void withoutATagTheHeadsetHasLowTrustUnlessThePigeonIsReallyWrong() {
+    SimHooks.pauseTiming();
+    var start = new Pose2d(3, 3, Rotation2d.kZero);
+    var robot = new Pose2d[] {start};
+    var trust = new java.util.ArrayList<edu.wpi.first.math.Matrix<?, ?>>();
+    var headset = new TagHeadset(start);
+    headset.seeingTag = false;
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> trust.add(deviations), () -> robot[0],
+        pose -> robot[0] = pose, () -> 0, () -> true, () -> false, headset);
+    try {
+      run(quest, 1);
+      headset.truth = new Pose2d(3.4, 3, Rotation2d.fromDegrees(10)); // it drifts
+      run(quest, 3);
+      assertFalse(trust.isEmpty(), "it is used, not blocked");
+      for (var used : trust) {
+        assertTrue(used.get(0, 0) > 5, "position " + used.get(0, 0)); // the wheels and Pigeon are 0.1
+        assertTrue(used.get(2, 0) > 5, "heading " + used.get(2, 0));
+      }
+      assertEquals(start, robot[0], "never reset");
+      assertFalse(quest.isPoseTrusted());
+
+      headset.truth = start;
+      run(quest, 0.5);
+      int sent = headset.sent.size();
+      robot[0] = new Pose2d(3, 3, Rotation2d.fromDegrees(50)); // the Pigeon jumps; the wheels didn't turn
+      run(quest, 0.9);
+      assertEquals(50, robot[0].getRotation().getDegrees(), 0.1, "not at once");
+      run(quest, 0.3);
+      assertEquals(0, robot[0].getRotation().getDegrees(), 0.1);
+      assertEquals(sent, headset.sent.size(), "the headset is right: it is left alone");
+    } finally {
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+      SimHooks.resumeTiming();
+    }
+  }
+
+  /** A headset that goes where it is told, and sees a tag that shows where it really is. */
+  private static final class RealHeadset implements QuestNavIO {
+    Pose2d told;
+    Pose2d truth;
+    boolean seeingTag;
+    int reading;
+    double lastReading = 0;
+    double misread = 0;
+    int sent = 0;
+
+    @Override
+    public void updateInputs(QuestNavIOInputs inputs) {
+      double now = edu.wpi.first.wpilibj.Timer.getFPGATimestamp();
+      inputs.connected = true;
+      inputs.tracking = true;
+      inputs.useForPose = true;
+      inputs.seeingTag = seeingTag;
+      if (seeingTag && now - lastReading >= 0.35) {
+        lastReading = now;
+        inputs.tagReadings = ++reading;
+        inputs.tagPosition = QuestNavSubsystem.questPoseFromRobot(truth).toPose2d().getTranslation()
+            .plus(new edu.wpi.first.math.geometry.Translation2d(misread, 0));
+        misread = 0;
+      }
+      inputs.poses = new Pose3d[] {QuestNavSubsystem.questPoseFromRobot(told)};
+      inputs.timestamps = new double[] {now};
+      inputs.trackingFrames = new boolean[] {true};
+    }
+
+    @Override
+    public void setPose(Pose3d pose) {
+      told = QuestNavSubsystem.robotPoseFromQuest(pose);
+      sent++;
+    }
+  }
+
+  @Test
+  void aTagCorrectsAPoseThatWasSetWrongOnPurpose() {
+    SimHooks.pauseTiming();
+    var truth = new Pose2d(12, 5, Rotation2d.fromDegrees(30));
+    for (double wrongBy : new double[] {0.45, 1, 6}) {
+      var robot = new Pose2d[] {truth};
+      var headset = new RealHeadset();
+      headset.told = truth;
+      headset.truth = truth;
+      var quest = new QuestNavSubsystem[1];
+      quest[0] = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot[0], pose -> {
+        robot[0] = pose;
+        quest[0].setRobotPose(pose); // as the drivetrain does after every reset
+      }, () -> 0, () -> true, () -> false, headset);
+      try {
+        run(quest[0], 1);
+        robot[0] = new Pose2d(12 - wrongBy, 5, truth.getRotation());
+        quest[0].setRobotPose(robot[0]);
+        run(quest[0], 2);
+        assertEquals(12 - wrongBy, robot[0].getX(), 0.01, "stays where it was put until a tag is seen");
+        headset.seeingTag = true;
+        run(quest[0], 1.2);
+        assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01, "wrong by " + wrongBy);
+        assertEquals(30, robot[0].getRotation().getDegrees(), 0.1);
+        assertEquals(0, headset.told.getTranslation().getDistance(truth.getTranslation()), 0.01, "the headset too");
+        run(quest[0], 1);
+        assertTrue(SmartDashboard.getBoolean("QuestNav/Tag Aligned", false));
+        assertTrue(quest[0].isPoseTrusted());
+        int sent = headset.sent;
+        headset.misread = 2;
+        run(quest[0], 2);
+        assertEquals(sent, headset.sent, "one misread tag moves nothing");
+        assertEquals(12, robot[0].getX(), 0.01);
+      } finally {
+        edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest[0]);
+      }
+    }
+    SimHooks.resumeTiming();
+  }
+
+  @Test
+  void aTagMovesNothingWithUseForPoseOff() {
+    SimHooks.pauseTiming();
+    var start = new Pose2d(3, 3, Rotation2d.kZero);
+    var headset = new TagHeadset(start);
+    headset.tagError = 1;
+    var quest = new QuestNavSubsystem((pose, time, deviations) -> { throw new AssertionError("fused"); }, () -> start,
+        pose -> { throw new AssertionError("moved"); }, () -> 0, () -> true, () -> false, headset);
+    SmartDashboard.putBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, false);
+    try {
+      run(quest, 2);
+      assertTrue(headset.sent.isEmpty());
+    } finally {
+      SmartDashboard.putBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, true);
+      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
+      SimHooks.resumeTiming();
+    }
+  }
+
+  /** WPILib's own estimator with the robot standing still, 10 degrees and 1 m off from the readings. */
+  private static final class Estimator {
+    final edu.wpi.first.math.kinematics.SwerveModulePosition[] wheels = new edu.wpi.first.math.kinematics.SwerveModulePosition[4];
+    final edu.wpi.first.math.estimator.SwerveDrivePoseEstimator estimator;
+    double time = 0;
+
+    Estimator() {
+      var kinematics = new edu.wpi.first.math.kinematics.SwerveDriveKinematics(
+          new edu.wpi.first.math.geometry.Translation2d(0.3, 0.3), new edu.wpi.first.math.geometry.Translation2d(0.3, -0.3),
+          new edu.wpi.first.math.geometry.Translation2d(-0.3, 0.3), new edu.wpi.first.math.geometry.Translation2d(-0.3, -0.3));
+      java.util.Arrays.setAll(wheels, i -> new edu.wpi.first.math.kinematics.SwerveModulePosition());
+      estimator = new edu.wpi.first.math.estimator.SwerveDrivePoseEstimator(kinematics, Rotation2d.kZero, wheels,
+          new Pose2d(4, 3, Rotation2d.fromDegrees(10)));
+    }
+
+    Pose2d read(double seconds, edu.wpi.first.math.Matrix<edu.wpi.first.math.numbers.N3, edu.wpi.first.math.numbers.N1> trust) {
+      time += seconds;
+      estimator.updateWithTime(time, Rotation2d.kZero, wheels);
+      estimator.addVisionMeasurement(new Pose2d(3, 3, Rotation2d.kZero), time, trust);
+      return estimator.getEstimatedPosition();
+    }
+  }
+
+  @Test
+  void theHeadsetsOwnTrackingPullsSlowlyAtAnyFrameRate() {
+    for (double period : new double[] {0.05, 0.02, 0.01}) {
+      var robot = new Estimator();
+      Pose2d pose = null;
+      for (int i = 0; i < Math.round(1 / period); i++) pose = robot.read(period, QuestNavSubsystem.lowTrust(period, false, 0));
+      assertEquals(0.905, pose.getX() - 3, 0.02, "about a tenth of the way after 1 s, period " + period);
+      assertEquals(9.83, pose.getRotation().getDegrees(), 0.05);
+    }
+    var gap = new Estimator().read(5, QuestNavSubsystem.lowTrust(5, false, 0));
+    assertEquals(1, gap.getX() - 3, 0.02, "no big pull after a gap");
+  }
+
+  @Test
+  void afterASlideOrQuickTurnTheHeadsetCorrectsSmallErrorsFaster() {
+    var settled = new Estimator();
+    var turning = new Estimator();
+    Pose2d after = null, during = null;
+    for (int i = 0; i < 75; i++) { // 1.5 s
+      after = settled.read(0.02, QuestNavSubsystem.lowTrust(0.02, true, 10));
+      during = turning.read(0.02, QuestNavSubsystem.lowTrust(0.02, true, -300));
+    }
+    assertEquals(0.22, after.getX() - 3, 0.05, "most of the 1 m");
+    assertEquals(4.7, after.getRotation().getDegrees(), 0.5, "half of the 10 degrees");
+    assertTrue(during.getRotation().getDegrees() > 9.5, "the heading waits until the turn is over");
+  }
+
+  @Test
+  void aTagCorrectsASmallHeadingErrorSmoothly() {
+    var robot = new Estimator();
+    var trust = edu.wpi.first.math.VecBuilder.fill(Constants.QuestNav.STD_DEV_XY_TAG,
+        Constants.QuestNav.STD_DEV_XY_TAG, Constants.QuestNav.STD_DEV_HEADING_TAG);
+    double after = 10;
+    for (int i = 0; i < 200; i++) {
+      double heading = robot.read(0.02, trust).getRotation().getDegrees();
+      assertTrue(after - heading < 0.5, "no sudden turn");
+      after = heading;
+    }
+    assertEquals(0, after, 1);
   }
 }

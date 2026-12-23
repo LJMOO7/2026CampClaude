@@ -30,9 +30,8 @@ public class QuestNavWebStatus {
   // The headset logs up to 5 tags (2 lines each) at a time, about every 0.35 s.
   private static final int LINES = 12;
 
-  private static final Pattern DETECTED = Pattern.compile("(\\d+) usable tag");
   private static final Pattern DISTANCE = Pattern.compile("dist=([0-9.]+)m");
-  private static final Pattern POSITION = Pattern.compile("Pos\\((-?[0-9.]+), (-?[0-9.]+),");
+  private static final Pattern POSITION = Pattern.compile("estimate: Pos\\((-?[0-9.]+), (-?[0-9.]+),");
   // One log entry: {"Message":"...","StackTrace":"...","Type":"...","Timestamp":123}. Plain regex
   // (not a JSON library or java.net.http) keeps this light enough for the roboRIO's small memory.
   private static final Pattern ENTRY = Pattern.compile(
@@ -153,16 +152,13 @@ public class QuestNavWebStatus {
     while (entries.find()) {
       String message = entries.group(1);
       long time = Long.parseLong(entries.group(2));
-      Matcher m = DETECTED.matcher(message);
-      if (m.find() && Integer.parseInt(m.group(1)) > 0 && time >= newest) {
+      // Only a tag it worked out a position from. It also logs tags it then refuses (over 4 m away).
+      Matcher p = POSITION.matcher(message);
+      if (p.find() && time >= newest) {
         newest = time;
-      }
-      Matcher d = DISTANCE.matcher(message);
-      if (d.find() && time >= newest - 50) {
-        distance = Double.parseDouble(d.group(1));
-        Matcher p = POSITION.matcher(message);
-        position = p.find()
-            ? new Translation2d(Double.parseDouble(p.group(1)), Double.parseDouble(p.group(2))) : NO_POSITION;
+        position = new Translation2d(Double.parseDouble(p.group(1)), Double.parseDouble(p.group(2)));
+        Matcher d = DISTANCE.matcher(message);
+        distance = d.find() ? Double.parseDouble(d.group(1)) : 0;
       }
     }
     return new Reading(newest, distance, position);

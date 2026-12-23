@@ -36,7 +36,7 @@ class QuestNavWebStatusTest {
     assertTrue(status.hasPolled());
     assertFalse(status.seeingTag());
     assertEquals(0, status.tagReadings());
-    status.update(QuestNavWebStatus.parseForTest(LOGS.replace(":1001}", ":61900}")), 2_000_000_000L, 62_000);
+    status.update(QuestNavWebStatus.parseForTest(LOGS.replace(":1000}", ":61900}")), 2_000_000_000L, 62_000);
     assertTrue(status.seeingTag());
     assertEquals(1, status.tagReadings());
   }
@@ -50,6 +50,23 @@ class QuestNavWebStatusTest {
     status.update(QuestNavWebStatus.parseForTest(LOGS), 6_000_000_000L);
     assertFalse(status.seeingTag());
     assertEquals(1, status.tagReadings());
+  }
+
+  @Test
+  void aTagTheHeadsetRefusesIsNotAReadingAtTheOldPosition() {
+    String accepted = "{\"Message\":\"[AprilTagManager.cs] PoseLib estimate: Pos(13.899, 2.473, 1.356) tags=1 inliers=4/4"
+        + " ratio=1.00 dist=1.85m stdDev=0.1706\",\"StackTrace\":\"\",\"Type\":\"Log\",\"Timestamp\":1000}";
+    String refused = ",{\"Message\":\"[AprilTagManager.cs] 1 usable tag(s) detected (ignore-set hides 0, unknown-IDs"
+        + " dropped 0)\",\"StackTrace\":\"\",\"Type\":\"Log\",\"Timestamp\":9000},{\"Message\":\"[AprilTagManager.cs] AprilTag"
+        + " observation rejected: avgTagDistance=4.56m > maxDistance=4.00m\",\"StackTrace\":\"\",\"Type\":\"Log\",\"Timestamp\":9001}";
+    var status = new QuestNavWebStatus("http://x", 0.8);
+    status.update(QuestNavWebStatus.parseForTest("{\"success\":true,\"logs\":[" + accepted + "]}"), 1_000_000_000L);
+    assertEquals(1, status.tagReadings());
+    assertEquals(13.899, status.tagPosition().getX(), 1e-9);
+    assertEquals(1.85, status.tagDistanceMeters(), 1e-9);
+    status.update(QuestNavWebStatus.parseForTest("{\"success\":true,\"logs\":[" + accepted + refused + "]}"), 9_000_000_000L);
+    assertEquals(1, status.tagReadings());
+    assertFalse(status.seeingTag());
   }
 
   @Test

@@ -21,6 +21,8 @@ interface QuestNavIO {
     public int tagReadings;
     public Translation2d tagPosition = QuestNavWebStatus.NO_POSITION;
     public double latencyMilliseconds;
+    /** Added to the headset's times, which are off when its first message after connecting was slow. */
+    public double clockCorrectionMilliseconds;
     public Pose3d[] poses = new Pose3d[0];
     public double[] timestamps = new double[0];
     public boolean[] trackingFrames = new boolean[0];

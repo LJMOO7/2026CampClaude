@@ -17,7 +17,9 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import frc.robot.Constants;
 import org.littletonrobotics.junction.Logger;
@@ -49,6 +51,8 @@ public class QuestNavSubsystem extends SubsystemBase {
   private static final Matrix<N3, N1> STD_DEVS = VecBuilder.fill(
       Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_XY, Constants.QuestNav.STD_DEV_HEADING);
 
+  private static final double ODOMETRY_STD_DEV = 0.1; // the pose estimator's own, for the wheels and Pigeon
+
   private final QuestNavIO io;
   private final QuestNavIOInputsAutoLogged inputs = new QuestNavIOInputsAutoLogged();
   private final VisionMeasurementConsumer measurements;
@@ -56,8 +60,11 @@ public class QuestNavSubsystem extends SubsystemBase {
   // be null (the headset is then just fused, with no cross-check and no tag reset).
   private final Supplier<Pose2d> robotPose;
   private final Consumer<Pose2d> resetRobotPose;
+  private final DoubleSupplier wheelHeading;
+  private final BooleanSupplier pigeonWorking;
+  private final BooleanSupplier movedFastLately;
   private final QuestPoseGate gate = new QuestPoseGate();
-  private boolean tagResetInProgress = false;
+  private boolean ownResetInProgress = false;
   private boolean disagrees = false;
   private double lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
   private static final double MAX_TRUSTED_FRAME_AGE = 0.25;
@@ -73,7 +80,7 @@ public class QuestNavSubsystem extends SubsystemBase {
   private double lastQuestPoseTime = Double.NEGATIVE_INFINITY;
   private boolean wasConnected = false;
   // True once the headset has been told where the robot is (a reset, or the robot's pose when it
-  // connected or Use For Pose went on). From then on its own tracking is used as odometry.
+  // connected or Use For Pose went on). From then on its own tracking is compared with the Pigeon.
   private boolean anchored = false;
   private double lastConnectedTime = 0;
 
@@ -90,7 +97,8 @@ public class QuestNavSubsystem extends SubsystemBase {
   private final java.util.ArrayDeque<TimedPosition> recentPositions = new java.util.ArrayDeque<>();
   private int tagReadings = 0;
   private double tagReadingTime = Double.NEGATIVE_INFINITY;
-  private int tagMisses = 0;
+  // How far off the headset was by each of the last tag readings in a row that didn't agree with it.
+  private final java.util.List<Translation2d> tagMisses = new java.util.ArrayList<>();
 
   private final StructPublisher<Pose2d> posePublisher = NetworkTableInstance.getDefault()
       .getStructTopic("/QuestNav/Robot Pose", Pose2d.struct).publish();
@@ -101,26 +109,42 @@ public class QuestNavSubsystem extends SubsystemBase {
   private final Alert lowBatteryAlert = new Alert(
       "QuestNav Battery Low: Charge the headset.", AlertType.kWarning);
   private final Alert disagreeAlert = new Alert(
-      "QuestNav heading disagrees with the Pigeon: ignoring the headset (the Pigeon is trusted more).",
-      AlertType.kWarning);
+      "QuestNav heading disagrees with the Pigeon.", AlertType.kWarning);
+  // Stays up until the pose or heading is reset by hand.
+  private final Alert pigeonWrongAlert = new Alert(
+      "Pigeon Heading Was Wrong: Took the headset's pose instead. Check the Pigeon.", AlertType.kWarning);
 
   public QuestNavSubsystem(VisionMeasurementConsumer measurements) {
-    this(measurements, null, null);
+    this(measurements, null, null, null);
   }
 
   /**
    * @param robotPose the robot's own pose estimate: the headset is started from it, and its
    *     heading (the Pigeon's) is checked against the headset's
-   * @param resetRobotPose resets the robot's pose (the first AprilTag after a manual reset
-   *     resets the robot to the headset's tag pose)
+   * @param resetRobotPose resets the robot's pose (to the headset's, when a tag or a wrong Pigeon
+   *     calls for it)
+   * @param wheelHeading how far the wheels say the robot has turned (radians, from any start): decides
+   *     whether the Pigeon or the headset is wrong when they disagree
+   * @param pigeonWorking the Pigeon is responding
+   * @param movedFastLately a slide or quick turn has just thrown the wheels' pose off a little
    */
   public QuestNavSubsystem(VisionMeasurementConsumer measurements, Supplier<Pose2d> robotPose,
-      Consumer<Pose2d> resetRobotPose) {
-    this(measurements, robotPose, resetRobotPose, null);
+      Consumer<Pose2d> resetRobotPose, DoubleSupplier wheelHeading, BooleanSupplier pigeonWorking,
+      BooleanSupplier movedFastLately) {
+    this(measurements, robotPose, resetRobotPose, wheelHeading, pigeonWorking, movedFastLately, null);
   }
 
   QuestNavSubsystem(VisionMeasurementConsumer measurements, Supplier<Pose2d> robotPose,
       Consumer<Pose2d> resetRobotPose, QuestNavIO inputIO) {
+    this(measurements, robotPose, resetRobotPose, () -> Double.NaN, () -> true, () -> false, inputIO);
+  }
+
+  QuestNavSubsystem(VisionMeasurementConsumer measurements, Supplier<Pose2d> robotPose,
+      Consumer<Pose2d> resetRobotPose, DoubleSupplier wheelHeading, BooleanSupplier pigeonWorking,
+      BooleanSupplier movedFastLately, QuestNavIO inputIO) {
+    this.movedFastLately = movedFastLately;
+    this.wheelHeading = wheelHeading;
+    this.pigeonWorking = pigeonWorking;
     this.measurements = measurements;
     this.robotPose = robotPose;
     this.resetRobotPose = resetRobotPose;
@@ -138,28 +162,53 @@ public class QuestNavSubsystem extends SubsystemBase {
     return new QuestNavIONetworkTables(this::poseRefused);
   }
 
-  /** Compares each new tag reading with where the headset says it was, as soon as it arrives. */
-  private void updateInferredAlignment(double now) {
+  /**
+   * Compares each new tag reading with where the headset says it was, as soon as it arrives. A tag is
+   * always believed: if the headset is somewhere else, it and the robot are moved.
+   */
+  private void updateInferredAlignment(double now, boolean fusing) {
     boolean newReading = inputs.tagReadings != tagReadings;
     if (newReading) {
       tagReadings = inputs.tagReadings;
       tagReadingTime = now;
     }
     // A reading from before the last reset says nothing about where the headset is now.
-    if (!inputs.tracking || tagReadingTime < ignoreReadingsBefore
+    if (!inputs.tracking || tagReadingTime < ignoreReadingsBefore || recentPositions.isEmpty()
         || now - tagReadingTime > Constants.QuestNav.TAG_READING_SECONDS) {
       return;
     }
-    boolean agrees = false;
+    // The closest it came to the tag's position lately, so driving isn't mistaken for being off.
+    Translation2d off = null;
     for (var recent : recentPositions) {
-      agrees |= recent.position().getDistance(inputs.tagPosition) < Constants.QuestNav.TAG_AGREES_METERS;
+      var difference = inputs.tagPosition.minus(recent.position());
+      if (off == null || difference.getNorm() < off.getNorm()) off = difference;
     }
-    if (agrees) {
+    if (off.getNorm() < Constants.QuestNav.TAG_AGREES_METERS) {
       inferredAlignment = ALIGNMENT_TAG_ALIGNED;
-      tagMisses = 0;
-    } else if (newReading && ++tagMisses >= Constants.QuestNav.TAG_MISSES && inferredAlignment == ALIGNMENT_TAG_ALIGNED) {
-      inferredAlignment = ALIGNMENT_UNALIGNED; // one bad reading happens, several mean it has drifted off
+      tagMisses.clear();
+    } else if (newReading && Double.isFinite(off.getNorm())) {
+      final var latest = off;
+      tagMisses.removeIf(miss -> miss.getDistance(latest) > Constants.QuestNav.TAG_AGREES_METERS);
+      tagMisses.add(latest);
+      if (tagMisses.size() >= (inferredAlignment == ALIGNMENT_TAG_ALIGNED
+          ? Constants.QuestNav.TAG_MOVES_AFTER_ALIGNED : Constants.QuestNav.TAG_MOVES_AFTER)) {
+        inferredAlignment = ALIGNMENT_UNALIGNED;
+        if (fusing) moveToTag();
+      }
     }
+  }
+
+  /** Moves the robot and headset by the average of the last tag readings. They don't include a heading. */
+  private void moveToTag() {
+    if (robotPose == null || resetRobotPose == null || lastRobotPose == null) return;
+    var move = Translation2d.kZero;
+    for (var miss : tagMisses) move = move.plus(miss.div(tagMisses.size()));
+    var there = new Pose2d(lastRobotPose.getTranslation().plus(move), robotPose.get().getRotation());
+    if (!isOnField(there)) return;
+    System.out.println("[QuestNav] A tag puts the headset " + Math.round(move.getNorm() * 100)
+        + " cm away: moved the robot and headset to " + there);
+    moveRobotTo(there);
+    anchorHeadset(there);
   }
 
   /** True if the robot's pose was reset, or drifted, away from where the headset says the robot is. */
@@ -312,7 +361,7 @@ public class QuestNavSubsystem extends SubsystemBase {
       previousFramePose = null;
       recentPositions.clear();
     }
-    // The headset is its own odometry. If it sees an AprilTag it already knows where it is, so
+    // The headset tracks itself. If it sees an AprilTag it already knows where it is, so
     // leave it alone: its next reading moves the robot there. Otherwise start it from the robot's
     // pose (the Pigeon's), not from whatever the AprilTags last told it. Wait for the first look
     // at its tag log, so a guess never overwrites a good position just after the code starts.
@@ -342,7 +391,10 @@ public class QuestNavSubsystem extends SubsystemBase {
       lastQuestRotation = questPose.getRotation();
       lastQuestPoseTime = timestamp;
       Pose2d fromQuest = robotPoseFromQuest(questPose);
-      if (isAlignmentJump(previousFramePose, fromQuest, timestamp - previousFrameTime)) {
+      double sincePrevious = timestamp - previousFrameTime;
+      double turnRate = previousFramePose == null ? 0
+          : fromQuest.getRotation().minus(previousFramePose.getRotation()).getDegrees() / Math.max(0.001, sincePrevious);
+      if (isAlignmentJump(previousFramePose, fromQuest, sincePrevious)) {
         inferredAlignment = ALIGNMENT_UNALIGNED;
         recentPositions.clear();
       }
@@ -365,38 +417,43 @@ public class QuestNavSubsystem extends SubsystemBase {
         measurements.accept(fromQuest, timestamp, STD_DEVS);
         continue;
       }
-      var decision = gate.decide(fromQuest, reportedAlignment, seeingTag, robotPose.get(), now);
+      // Seeing a tag isn't enough: the headset may not have used it, and be tracking on its own.
+      boolean fromTag = seeingTag && ALIGNMENT_TAG_ALIGNED
+          == (reportedAlignment != ALIGNMENT_UNKNOWN ? reportedAlignment : inferredAlignment);
+      var decision = gate.decide(fromQuest, reportedAlignment, fromTag, robotPose.get(),
+          wheelHeading.getAsDouble(), pigeonWorking.getAsBoolean(), now);
       disagrees = decision.disagrees();
       lastTrustedFrameTime = switch (decision.kind()) {
-        case FUSE, FUSE_TAG, TAG_RESET -> timestamp;
-        case SKIP, REANCHOR -> Double.NEGATIVE_INFINITY;
+        case FUSE_TAG, FUSE_NO_PIGEON, TAG_RESET, PIGEON_RESET -> timestamp;
+        case FUSE_LOW, SKIP, REANCHOR -> Double.NEGATIVE_INFINITY;
       };
       switch (decision.kind()) {
-        case FUSE -> measurements.accept(fromQuest, timestamp, STD_DEVS);
+        case FUSE_NO_PIGEON -> measurements.accept(fromQuest, timestamp, STD_DEVS);
         case FUSE_TAG -> measurements.accept(fromQuest, timestamp, STD_DEVS_TAG);
+        case FUSE_LOW -> measurements.accept(fromQuest, timestamp,
+            lowTrust(sincePrevious, movedFastLately.getAsBoolean(), turnRate));
         case SKIP -> { }
         case TAG_RESET -> {
-          // The headset snapped to a tag the camera really sees: trusted fully, so the robot
-          // and headset both start from it.
+          // Trusted fully, so the robot and headset both start from it.
           System.out.println("[QuestNav] Saw a tag: reset the robot and headset to " + fromQuest);
-          tagResetInProgress = true; // the reset's listener must not count as a manual one
-          try {
-            resetRobotPose.accept(fromQuest);
-          } finally {
-            tagResetInProgress = false;
-          }
-          lastRobotPose = fromQuest;
+          moveRobotTo(fromQuest);
+        }
+        case PIGEON_RESET -> {
+          System.out.println("[QuestNav] The Pigeon's heading was wrong ("
+              + Math.round(robotPose.get().getRotation().getDegrees()) + " deg): reset the robot to " + fromQuest);
+          pigeonWrongAlert.set(true);
+          moveRobotTo(fromQuest);
         }
         case REANCHOR -> {
           if (now - lastAnchorTime >= Constants.QuestNav.REANCHOR_MIN_SECONDS) {
             System.out.println("[QuestNav] " + (decision.disagrees() ? "Headset heading disagrees with the Pigeon"
-                : "Headset snapped to a tag we didn't take") + ": put it back at the robot's pose");
+                : "Headset jumped and no tag confirmed it") + ": put it back at the robot's pose");
             anchorHeadset(robotPose.get());
           }
         }
       }
     }
-    updateInferredAlignment(now);
+    updateInferredAlignment(now, fusing);
     int alignment = reportedAlignment != ALIGNMENT_UNKNOWN || !connected ? reportedAlignment : inferredAlignment;
     if (lastRobotPose != null) {
       posePublisher.set(lastRobotPose);
@@ -438,6 +495,36 @@ public class QuestNavSubsystem extends SubsystemBase {
     // The library keeps counting up the time since the last frame while disconnected.
     SmartDashboard.putNumber("QuestNav/Latency (ms)",
         Math.round(inputs.latencyMilliseconds * 10) / 10.0);
+    // Near 0 when the headset got the robot's clock right. Anything else is already corrected.
+    SmartDashboard.putNumber("QuestNav/Clock Correction (ms)", Math.round(inputs.clockCorrectionMilliseconds));
+  }
+
+  /**
+   * The trust for a reading that isn't from a tag, {@code seconds} after the one before it. The pose
+   * estimator takes 0.1 / (0.1 + std dev) of the difference; this makes that seconds / the settings.
+   *
+   * @param movedFast a slide or quick turn has just thrown the wheels' pose off a little
+   * @param turnRate degrees per second
+   */
+  static Matrix<N3, N1> lowTrust(double seconds, boolean movedFast, double turnRate) {
+    double step = Math.max(0.001, Math.min(seconds, 0.1)); // not a big pull after a gap
+    boolean fastHeading = movedFast && Math.abs(turnRate) < Constants.QuestNav.FAST_TRACKING_MAX_TURN_RATE;
+    double xy = ODOMETRY_STD_DEV * ((movedFast ? Constants.QuestNav.FAST_TRACKING_XY_SECONDS
+        : Constants.QuestNav.TRACKING_XY_SECONDS) / step - 1);
+    double heading = ODOMETRY_STD_DEV * ((fastHeading ? Constants.QuestNav.FAST_TRACKING_HEADING_SECONDS
+        : Constants.QuestNav.TRACKING_HEADING_SECONDS) / step - 1);
+    return VecBuilder.fill(xy, xy, heading);
+  }
+
+  /** Resets the robot's pose to the headset's, which stays as it is. */
+  private void moveRobotTo(Pose2d fromQuest) {
+    ownResetInProgress = true; // the reset's listener must not count as a manual one
+    try {
+      resetRobotPose.accept(fromQuest);
+    } finally {
+      ownResetInProgress = false;
+    }
+    lastRobotPose = fromQuest;
   }
 
   /**
@@ -446,9 +533,10 @@ public class QuestNavSubsystem extends SubsystemBase {
    * headset while QuestNav/Use For Pose is off, but the next tag is still accepted afresh.
    */
   public void setRobotPose(Pose2d robotPose) {
-    if (tagResetInProgress) {
-      return; // our own reset to a tag: the headset is already there
+    if (ownResetInProgress) {
+      return; // our own reset to the headset's pose: the headset is already there
     }
+    pigeonWrongAlert.set(false);
     lastTrustedFrameTime = Double.NEGATIVE_INFINITY;
     lastPoseMatchTime = Double.NEGATIVE_INFINITY; // Tag Aligned goes off at once if this moved the robot
     gate.manualReset();
@@ -478,6 +566,7 @@ public class QuestNavSubsystem extends SubsystemBase {
     previousFramePose = null;
     inferredAlignment = ALIGNMENT_POSE_RESET;
     recentPositions.clear();
+    tagMisses.clear();
     lastPoseSent = questPoseFromRobot(robotPose);
     io.setPose(lastPoseSent);
     lastAnchorTime = Timer.getFPGATimestamp();
@@ -486,7 +575,10 @@ public class QuestNavSubsystem extends SubsystemBase {
     anchored = true;
   }
 
-  /** True while the headset is supplying fresh pose measurements accepted by the fusion gate. */
+  /**
+   * True while the headset is setting the robot's pose: it is on a tag, or stands in for the Pigeon.
+   * False with no tag in view, when the wheels and Pigeon set it and the headset has low trust.
+   */
   public boolean isPoseTrusted() {
     double age = Timer.getFPGATimestamp() - lastTrustedFrameTime;
     return inputs.useForPose && inputs.connected && inputs.tracking && anchored

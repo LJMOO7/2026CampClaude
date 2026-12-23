@@ -147,6 +147,16 @@ public class SwerveSubsystem extends SubsystemBase {
     return odometry.isGyroDisconnected();
   }
 
+  /** True during and just after a slide or quick turn, which throw the pose off a little. */
+  public boolean movedFastLately() {
+    return odometry.movedFastLately();
+  }
+
+  /** How far the wheels say the robot has turned since the code started (radians), without the gyro. */
+  public double getWheelHeadingRadians() {
+    return odometry.getWheelHeadingRadians();
+  }
+
   public double getGyroYawRadians() {
     return odometry.getGyroYawRadians();
   }

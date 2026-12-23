@@ -360,28 +360,44 @@ public final class Constants {
     public static final Transform3d ROBOT_TO_QUEST = new Transform3d(
         -0.102, 0.0, Units.inchesToMeters(26.5),
         new Rotation3d(Units.degreesToRadians(-0.15), Units.degreesToRadians(-20.9), Units.degreesToRadians(180)));
-    // How much the pose estimate trusts the headset (smaller = trusted more): x and y in
-    // meters, heading in radians. The wheel + Pigeon odometry is about 0.1 for each. The headset
-    // is used as odometry, started from the robot's pose at the last manual reset (or the first
-    // AprilTag it sees after that): its position is trusted a bit more than the wheels, and its
-    // heading not at all: the Pigeon's heading wins. (The pose estimator follows any heading
-    // reading with a std dev under about 1 rad almost completely, at the headset's frame rate, so
-    // fusing the headset's heading would make the field-relative driving follow it, not the
-    // Pigeon. A huge value ignores it; the headset's heading is only cross-checked.)
+    // Trusted most to least: the headset's AprilTag readings, the Pigeon (with the wheels), the
+    // headset's own tracking.
+    // With no AprilTag in view its own tracking pulls the pose only slowly: about 1/10 of the
+    // difference in position each second, and 1/60 of the difference in heading (the Pigeon measures
+    // that itself). Set per second, not per reading: the headset sends many readings a second, and a
+    // low trust in each one would still add up to following it.
+    public static final double TRACKING_XY_SECONDS = 10;
+    public static final double TRACKING_HEADING_SECONDS = 60;
+    // During and just after a slide or quick turn the wheels have probably thrown the pose off a
+    // little, so it pulls faster: about 2/3 of the difference in this many seconds. The heading only
+    // once the robot turns slower than this (degrees per second): a headset reading that is a few ms
+    // late is off by degrees in a fast turn.
+    public static final double FAST_TRACKING_XY_SECONDS = 1;
+    public static final double FAST_TRACKING_HEADING_SECONDS = 2;
+    public static final double FAST_TRACKING_MAX_TURN_RATE = 90;
+    // How much it is trusted when it stands in for a Pigeon that isn't responding (smaller = trusted
+    // more; x and y in meters, heading in radians; wheel + Pigeon odometry is about 0.1 for each).
     public static final double STD_DEV_XY = 0.05;
-    public static final double STD_DEV_HEADING = 1e6;
-    // While the headset really sees an AprilTag it is trusted fully: position like the QuestNav
-    // docs' 2 cm. Its heading is taken by the reset below (a heading std dev would be followed
-    // at every frame, see above), not fused.
+    public static final double STD_DEV_HEADING = 0.05;
+    // While the headset's position comes from an AprilTag it is trusted over everything else: position
+    // like the QuestNav docs' 2 cm. Its heading corrects the Pigeon's smoothly, about 2% of the
+    // difference with each reading: the pose estimator takes 0.1 / (0.1 + this).
     public static final double STD_DEV_XY_TAG = 0.02;
-    public static final double STD_DEV_HEADING_TAG = 1e6;
-    // Heading noise used only for the innovation check, in radians. The larger
-    // tracking value allows for more drift when no field tag constrains heading.
+    public static final double STD_DEV_HEADING_TAG = 5;
+    // Heading noise used only to decide whether the robot is far from what a tag says, in radians.
     public static final double TAG_HEADING_CHECK_STD_DEV = Math.toRadians(2);
-    public static final double TRACKING_HEADING_CHECK_STD_DEV = Math.toRadians(5);
-    // How long an inconsistent heading can persist before flagging it and reanchoring.
+    // With no tag in view, the Pigeon and headset disagree when their headings are this far apart
+    // (degrees). It is flagged after DISAGREE_SECONDS. The wheels then decide: if the headset turned
+    // like the wheels did and the Pigeon didn't, for PIGEON_WRONG_SECONDS, the robot takes the
+    // headset's pose. Otherwise the Pigeon is kept, and after DISAGREE_REANCHOR_SECONDS the headset
+    // is put back where the robot is.
+    public static final double DISAGREE_DEGREES = 20;
     public static final double DISAGREE_SECONDS = 0.25;
+    public static final double PIGEON_WRONG_SECONDS = 1.0;
     public static final double DISAGREE_REANCHOR_SECONDS = 2.0;
+    // Closer than this (degrees) they agree, and the wheels' heading is compared from there on. (The
+    // wheels slip, so their heading is only good for a short while.)
+    public static final double AGREE_DEGREES = 3;
     // A jump this big (meters) between two consecutive headset poses is the headset snapping to
     // an AprilTag (robots move centimeters between frames).
     public static final double FRAME_JUMP_METERS = 0.5;
@@ -414,11 +430,14 @@ public final class Constants {
     // is the headset moving itself: onto a tag if it sees one, otherwise it lost its place.
     public static final double ALIGNMENT_JUMP_METERS = 1.0;
     // "Tag Aligned" comes on when a tag reading puts the headset this close (meters) to where it said it
-    // was in the last TAG_READING_SECONDS, about how late a reading can be. This many readings in a row
-    // that don't agree turn it off.
+    // was in the last TAG_READING_SECONDS, about how late a reading can be. If this many readings in a
+    // row put it somewhere else, and at the same spot, the tag wins: the robot and headset both move
+    // there. One reading alone could be a misread. It takes more once the headset is on a tag, since a
+    // far tag's readings can be this far off by themselves.
     public static final double TAG_AGREES_METERS = 0.3;
     public static final double TAG_READING_SECONDS = 0.6;
-    public static final int TAG_MISSES = 3;
+    public static final int TAG_MOVES_AFTER = 2;
+    public static final int TAG_MOVES_AFTER_ALIGNED = 3;
     // It goes off when the robot's own pose is further than that, or turned more than this (degrees),
     // from the headset's for this long (seconds; a fast spin briefly outruns the headset's data).
     public static final double TAG_AGREES_DEGREES = 5;

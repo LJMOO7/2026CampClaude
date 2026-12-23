@@ -11,9 +11,11 @@ import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Filesystem;
+import edu.wpi.first.wpilibj.IterativeRobotBase;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.Threads;
 import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.Watchdog;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
@@ -38,6 +40,13 @@ public class Robot extends LoggedRobot {
   /** Real-time priority (1 to 99). WPILib's own timer thread is at 40 and must stay ahead of it. */
   private static final int LOOP_PRIORITY = 10;
   private static final int LOOPS_BEFORE_PRIORITY = 50;
+  /**
+   * Warn in the Driver Station about loops longer than this (seconds). Not at WPILib's 0.02: Java's
+   * memory cleanup takes up to about 11 ms once a second, so now and then a loop ends a little late,
+   * which does no harm, and WPILib then often lists the next loop's times instead of the late one's.
+   * Loop/20ms Overruns on the dashboard still counts every loop over 20 ms.
+   */
+  static final double LOOP_WARNING_SECONDS = 0.04;
   private int loops;
   private long peakLoopNs;
   private long loopOverruns;
@@ -61,6 +70,7 @@ public class Robot extends LoggedRobot {
     instance = this;
     // Before anything reads a button: the controllers aren't known until the Driver Station connects.
     DriverStation.silenceJoystickConnectionWarning(true);
+    setLoopWarning(this, LOOP_WARNING_SECONDS);
     Logger.recordMetadata("ProjectName", "Team 1208 Demo Robot");
     String replayPath = isSimulation() ? System.getenv("AKIT_LOG_PATH") : null;
     if (replayPath != null && !replayPath.isBlank()) {
@@ -82,6 +92,18 @@ public class Robot extends LoggedRobot {
     // (src/main/deploy/elastic-layout.json): in Elastic, File > Download From Robot.
     if (!Logger.hasReplaySource()) {
       WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
+    }
+  }
+
+  /** WPILib has no setting for its loop warning, so this changes the timer inside it. */
+  static void setLoopWarning(IterativeRobotBase robot, double seconds) {
+    CommandScheduler.getInstance().setPeriod(seconds);
+    try {
+      var watchdog = IterativeRobotBase.class.getDeclaredField("m_watchdog");
+      watchdog.setAccessible(true);
+      ((Watchdog) watchdog.get(robot)).setTimeout(seconds);
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      DriverStation.reportWarning("Couldn't change when loop overruns are reported: " + e, false);
     }
   }
 

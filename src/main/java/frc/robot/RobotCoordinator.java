@@ -31,7 +31,8 @@ final class RobotCoordinator {
       pose -> {
         drivebase.resetOdometry(pose);
         drivebase.control().headingWasReset();
-      });
+      }, drivebase::getWheelHeadingRadians, () -> !drivebase.isGyroDisconnected(),
+      drivebase::movedFastLately);
   final ManualPoseFallback manualPoseFallback = new ManualPoseFallback(drivebase, questNav::isPoseTrusted,
       inputs::sticksDeflected, () -> {
         drivebase.control().headingWasReset();

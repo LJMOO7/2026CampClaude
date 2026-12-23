@@ -123,6 +123,25 @@ class DriverPatherTest {
   }
 
   @Test
+  void theWheelsMeasureHowFarTheRobotTurned() {
+    step(10);
+    double wheelsBefore = drive.getWheelHeadingRadians();
+    double turned = 0;
+    var last = drive.getPose().getRotation();
+    pad.setRightX(-0.6);
+    for (int i = 0; i < 100; i++) {
+      step(1);
+      var now = drive.getPose().getRotation();
+      turned += now.minus(last).getRadians();
+      last = now;
+    }
+    pad.setRightX(0);
+    assertTrue(Math.abs(turned) > Math.toRadians(45), "it turned " + Math.toDegrees(turned));
+    double byWheels = drive.getWheelHeadingRadians() - wheelsBefore;
+    assertEquals(1, byWheels / turned, 0.15, "wheels " + Math.toDegrees(byWheels) + ", gyro " + Math.toDegrees(turned));
+  }
+
+  @Test
   void operatorHeldAcrossEnableCannotDriveIntoWallOrBlockDriver() {
     var operator = new XboxControllerSim(1);
     operator.setPOV(-1);
