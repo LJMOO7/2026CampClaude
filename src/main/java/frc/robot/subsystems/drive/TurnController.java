@@ -110,7 +110,9 @@ final class TurnController {
   private double quickTurnTarget = Double.NaN;
   private double quickTurnHeading;
   private Rotation2d quickTurnLastHeading;
-  private boolean quickTurnSettled;
+  private boolean quickTurnSettled; // not asking to turn
+  private boolean quickTurnLanded; // settled, and has come to rest on the target
+  private static final double AT_REST_DEGREES_PER_SECOND = 2;
   private double quickTurnPendingPress = Double.NaN;
 
   void cancelQuickTurn() {
@@ -193,17 +195,23 @@ final class TurnController {
     quickTurnLastHeading = heading;
     double error = quickTurnTarget - quickTurnHeading;
     double measuredRate = gyroTurnRate;
-    // Close enough: hold still. Turning, it keeps going until within the small settle band, so it ends
-    // on the target rather than at the edge of the hold band. Holding, it corrects only if pushed past
-    // the hold band, so it doesn't jitter. (It keeps holding until the right stick moves, auto aim
-    // starts, or D-pad down is pressed again.) Settled is judged on where it will stop: after the turn
-    // command goes to 0, the robot keeps turning for about QUICK_TURN_COAST_SECONDS at its current rate.
+    // Close enough: hold still. Turning, it keeps going until within the small settle band. Once it has
+    // landed (come to rest in that band), it corrects only if pushed past the wider hold band, so it
+    // doesn't twitch. If it coasts out of the settle band before landing, it corrects that. (It keeps
+    // holding until the right stick moves, auto aim starts, or D-pad down is pressed again.)
+    // Both are judged on where it is and on where it will stop: after the turn command goes to 0, the
+    // robot keeps turning for about QUICK_TURN_COAST_SECONDS at its current rate. Judged by only one of
+    // them, it would undo its own stop while still coasting.
     double errorDeg = Math.abs(Math.toDegrees(error));
     double stopErrorDeg = Math.abs(Math.toDegrees(error - measuredRate * settings.quickTurnCoastSeconds));
-    if (quickTurnSettled && errorDeg > Constants.QUICK_TURN_HOLD_DEGREES) {
-      quickTurnSettled = false;
-    } else if (!quickTurnSettled && stopErrorDeg < settings.quickTurnSettleDegrees) {
-      quickTurnSettled = true;
+    if (quickTurnSettled) {
+      quickTurnLanded |= Math.abs(Math.toDegrees(measuredRate)) < AT_REST_DEGREES_PER_SECOND
+          && errorDeg <= settings.quickTurnSettleDegrees;
+      double limit = quickTurnLanded ? Constants.QUICK_TURN_HOLD_DEGREES : settings.quickTurnSettleDegrees;
+      quickTurnSettled = Math.min(errorDeg, stopErrorDeg) <= limit;
+    } else {
+      quickTurnLanded = false;
+      quickTurnSettled = Math.max(errorDeg, stopErrorDeg) < settings.quickTurnSettleDegrees;
     }
     if (quickTurnSettled) {
       return 0;

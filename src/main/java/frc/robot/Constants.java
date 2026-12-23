@@ -230,10 +230,12 @@ public final class Constants {
   // D-pad down: a second press within this many seconds of the first is a double press
   // (turn clockwise). A single press waits this long before turning counterclockwise.
   public static final double QUICK_TURN_DOUBLE_PRESS_SECONDS = 0.3;
-  // D-pad down quick turn: turns until within QUICK_TURN_SETTLE_DEGREES of its target,
+  // D-pad down quick turn: turns until it stops within QUICK_TURN_SETTLE_DEGREES of its target,
   // then holds still, and only corrects again if pushed more than QUICK_TURN_HOLD_DEGREES off.
+  // Keep HOLD larger than SETTLE, or the robot twitches where it lands: stopping, then
+  // correcting, over and over.
   public static final double QUICK_TURN_SETTLE_DEGREES = 1;
-  public static final double QUICK_TURN_HOLD_DEGREES = 0.5;
+  public static final double QUICK_TURN_HOLD_DEGREES = 1.5;
   // After the quick turn stops asking to turn, the robot keeps turning for about this many
   // seconds' worth of its current rate (motor lag). It stops asking this early, so it ends
   // on the target instead of coasting past it.

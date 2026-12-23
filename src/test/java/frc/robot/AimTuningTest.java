@@ -498,6 +498,59 @@ class AimTuningTest {
    * press is still waiting out the double-press window. Enabling again with the sticks
    * centered must not turn the robot.
    */
+  /** Times the turn command switched between holding still (0) and turning, over {@code loops} loops. */
+  private static int holdSwitches(int loops, Runnable eachLoop) {
+    int switches = 0;
+    boolean turning = Math.abs(commandedTurnDeg()) > 1e-6;
+    for (int i = 0; i < loops; i++) {
+      eachLoop.run();
+      step();
+      boolean now = Math.abs(commandedTurnDeg()) > 1e-6;
+      if (now != turning) switches++;
+      turning = now;
+    }
+    return switches;
+  }
+
+  /** After a quick turn the robot holds still anywhere it is allowed to land: no twitching. */
+  @Test
+  void quickTurnHoldsStillWhereItLands() throws Exception {
+    setUp();
+    // On for the turn, off when it lands, and at most one small correction if it coasts past.
+    for (boolean slow : new boolean[] {true, false}) {
+      if (slow) drive.setSlowSpeed(); else drive.setFastSpeed();
+      for (double start : new double[] {-10, 0, 44, 100, -80, -46}) {
+        cancelQuickTurn();
+        drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(start)));
+        for (int i = 0; i < 10; i++) step();
+        driver.setPOV(180); step(); driver.setPOV(-1);
+        int switches = holdSwitches(160, () -> {});
+        double want = Math.round((start + 90) / 90) * 90;
+        double off = Math.IEEEremainder(drive.getPose().getRotation().getDegrees() - want, 360);
+        System.out.printf("QUICK TWITCH slow %s start %.0f: switched %d times, ended %.2f deg off%n", slow, start,
+            switches, off);
+        assertTrue(switches >= 2 && switches <= 4, "turns, then stays stopped, but switched " + switches + " times");
+        assertEquals(0, off, QUICK_LAND_DEGREES, "lands on the field heading");
+      }
+    }
+    // Holding 0 (from -46), resting a little off, as if the wheels can't make so small a turn.
+    for (double off : new double[] {0.3, 0.6, 0.75, 0.95, -0.75}) {
+      int switches = holdSwitches(50,
+          () -> drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(off))));
+      System.out.printf("QUICK TWITCH resting %.2f deg off: switched %d times in 1 s%n", off, switches);
+      assertEquals(0, switches, "holds still " + off + " deg off");
+    }
+    // Pushed further than the hold limit, it turns back, without twitching.
+    for (double push : new double[] {2, -3, 5, -10, 20}) {
+      drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(push)));
+      int switches = holdSwitches(75, () -> {});
+      double off = drive.getPose().getRotation().getDegrees();
+      System.out.printf("QUICK TWITCH pushed %.0f deg: switched %d times, ended %.2f deg off%n", push, switches, off);
+      assertTrue(switches >= 2 && switches <= 4, "turns back once, but switched " + switches + " times");
+      assertEquals(0, off, QUICK_LAND_DEGREES, "turns back after a push");
+    }
+  }
+
   @Test
   void disablingForgetsTheQuickTurn() throws Exception {
     setUp();
