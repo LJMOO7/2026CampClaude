@@ -467,7 +467,7 @@ class AimTuningTest {
     double late = drive.getPose().getRotation().getDegrees();
     System.out.printf("QUICK press while turning, from 10 -> ended %.3f (want 180)%n", late);
     org.junit.jupiter.api.Assertions.assertEquals(0,
-        Rotation2d.fromDegrees(late).minus(Rotation2d.fromDegrees(180)).getDegrees(), Constants.QUICK_TURN_HOLD_DEGREES,
+        Rotation2d.fromDegrees(late).minus(Rotation2d.fromDegrees(180)).getDegrees(), QUICK_LAND_DEGREES,
         "press while turning: one stop further");
     // Holding: pushed off by 10 degrees, it turns back.
     drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(170)));
