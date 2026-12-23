@@ -21,7 +21,23 @@ jobs:
       - name: Build and run Java tests
         env:
           TURN_PROBE: '1'
-        run: ./gradlew --no-daemon build --console=plain
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon build --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+      # The log needs a GitHub sign-in to read. This puts the error on the run's page, which doesn't.
+      - name: Show why the build failed
+        if: failure()
+        run: |
+          python3 - "$RUNNER_TEMP/build.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors='replace').read().splitlines()
+          keep = set()
+          for i, line in enumerate(lines):
+              if re.search(r'\.java:\d+: error|\) FAILED$|^\* What went wrong|^Exception in thread', line):
+                  keep.update(range(i, min(i + 6, len(lines))))
+          text = '\n'.join(lines[i] for i in sorted(keep)) or '\n'.join(lines[-30:])
+          print('::error title=Build failed::' + text[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          PY
       - name: Check out external deployment test tools
         uses: actions/checkout@v6
         with:
