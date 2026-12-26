@@ -102,12 +102,11 @@ test {
     systemProperty 'field.game', 'Rebuilt (No Fuel)'
     if (System.getenv('TRAINING')) {
         // Training waves (training/run.sh in LJMOO7/robot-sim-tools): hundreds of
-        // trips driven by the real robot code in the simulator, spread over several JVMs at once.
+        // trips driven by the real robot code in the simulator. RouteTrainingTest starts one
+        // program per robot, training.shards of them at once.
         // Easy on the machine: at most 20 trips a wave, a few JVMs at once, each with a capped heap.
         int shards = Math.max(1, Math.min(20, Integer.parseInt(System.getenv('TRAIN_SHARDS') ?: '3')))
-        (0..<shards).each { include "**/TrainingShard${it}Test*" }
-        maxParallelForks = shards
-        maxHeapSize = '512m'
+        include '**/RouteTrainingTest*'
         systemProperty 'training.shards', shards.toString()
         ['training.wave', 'training.run', 'training.trips', 'training.seed', 'bezier.handle', 'bezier.maxLeg', 'bezier.hairpin', 'bezier.hairpinSpeed'].each { k ->
             def v = System.getenv(k.toUpperCase().replace('.', '_'))
@@ -116,7 +115,7 @@ test {
         outputs.upToDateWhen { false }
         testLogging { events 'failed' }
     } else {
-        exclude '**/TrainingShard*'
+        exclude '**/RouteTrainingTest*'
     }
 }
 

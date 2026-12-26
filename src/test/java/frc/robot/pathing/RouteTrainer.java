@@ -1,7 +1,5 @@
 package frc.robot.pathing;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -26,16 +24,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
 
 /**
  * Training data: many random multi-target trips driven by the real robot code (controls, scheduler,
- * RouteDrive, path follower and maple-sim drivetrain) at its normal speeds. Each shard runs in its own JVM, so
- * several run at once. Every trip is written as one JSON line with the plan, the driven path and what was
- * wrong with it, for training/analyze.py in LJMOO7/robot-sim-tools to criticise.
+ * RouteDrive, path follower and maple-sim drivetrain) at its normal speeds. {@link RouteTrainingTest} starts
+ * one program per robot (a "shard"), numbered by training.shard, so several run at once. Every trip is written
+ * as one JSON line with the plan, the driven path and what was wrong with it, for training/analyze.py in
+ * LJMOO7/robot-sim-tools to criticise.
  */
-abstract class TrainingBase {
+final class RouteTrainer {
   private static XboxControllerSim pad;
   private static DoubleArrayPublisher requests;
   private static SwerveSubsystem drive;
@@ -43,7 +40,22 @@ abstract class TrainingBase {
   private static final double FIELD_X = 16.541, FIELD_Y = 8.052;
   private static final double TICK = 0.02;
 
-  abstract int shard();
+  private RouteTrainer() {}
+
+  public static void main(String[] args) throws Exception {
+    int code = 0;
+    try {
+      setup();
+      trips();
+    } catch (Throwable t) {
+      t.printStackTrace();
+      code = 1;
+    }
+    System.out.flush();
+    System.err.flush();
+    // The trips are already written. Skip native cleanup, which can crash after a good run.
+    Runtime.getRuntime().halt(code);
+  }
 
   // --- Several robots on one field: the shards run the same trip number at the same time, one tick in step, and
   // see each other through small files. Robots slow and stop for each other (Traffic) so they never touch.
@@ -114,10 +126,9 @@ abstract class TrainingBase {
     if (closest < Traffic.TOUCH) contacts++;
   }
 
-  @BeforeAll
-  static void setup() throws Exception {
+  private static void setup() throws Exception {
     DriverPather.startupQuietSeconds = 0;
-    assertTrue(HAL.initialize(500, 0));
+    if (!HAL.initialize(500, 0)) throw new IllegalStateException("The simulated robot hardware did not start");
     SimHooks.pauseTiming();
     SimHooks.restartTiming();
     DriverStationSim.setDsAttached(true);
@@ -187,11 +198,11 @@ abstract class TrainingBase {
   }
 
   /** The seed of this shard's trip i: the first one whose start is well away from the other robots' starts. */
-  private long tripSeed(long seed, int shards, int i) {
+  private static long tripSeed(long seed, int shards, int i) {
     int total = Math.min(20, Integer.getInteger("training.trips", 20));
     var starts = new ArrayList<Translation2d>();
     long mine = 0;
-    for (int s = 0; s <= shard(); s++) {
+    for (int s = 0; s <= me; s++) {
       if (i >= (total - s + shards - 1) / shards) continue;
       long pick = seed * 1_000_003L + s * 10_007L + i;
       for (int v = 0; v < 60; v++) {
@@ -211,24 +222,23 @@ abstract class TrainingBase {
     return mine;
   }
 
-  @Test
-  void trips() throws Exception {
+  private static void trips() throws Exception {
     // A wave is at most 20 trips in all, shared out between the shards.
-    me = shard();
+    me = Integer.getInteger("training.shard", 0);
     int wave = Integer.getInteger("training.wave", 1), shards = Integer.getInteger("training.shards", 3);
     int total = Math.min(20, Integer.getInteger("training.trips", 20));
-    int trips = (total - shard() + shards - 1) / shards;
+    int trips = (total - me + shards - 1) / shards;
     long seed = Long.getLong("training.seed", 1);
     Path dir = Path.of("training", "batch", String.format("wave-%03d", wave));
     Files.createDirectories(dir);
-    try (var out = new PrintWriter(Files.newBufferedWriter(dir.resolve("shard-" + shard() + ".jsonl")))) {
+    try (var out = new PrintWriter(Files.newBufferedWriter(dir.resolve("shard-" + me + ".jsonl")))) {
       for (int i = 0; i < trips; i++) {
         var rnd = new Random(tripSeed(seed, shards, i));
         String line;
         try (var curves = new DrivenCurveHistory()) {
-          line = trip(rnd, wave, shard() * 100000 + i, i, curves);
+          line = trip(rnd, wave, me * 100000 + i, i, curves);
         } catch (Throwable t) {
-          line = "{\"wave\":" + wave + ",\"id\":" + (shard() * 100000 + i) + ",\"error\":\"" + String.valueOf(t).replace("\"", "'") + "\"}";
+          line = "{\"wave\":" + wave + ",\"id\":" + (me * 100000 + i) + ",\"error\":\"" + String.valueOf(t).replace("\"", "'") + "\"}";
         }
         publish(i, DONE_ALL, drive.getPose().getTranslation(), true);
         Traffic.others = List.of();
