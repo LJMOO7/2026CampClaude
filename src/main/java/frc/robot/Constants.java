@@ -51,6 +51,32 @@ public final class Constants {
     public static final double MAX_PUSH_OUT_MPS = 1.0;
   }
 
+  /** The last stretch onto a picked point or an auto path's start (see subsystems/drive/FinalApproach). */
+  public static final class FinalApproach {
+    /** Speed asked for per metre from the target (1/s). Lower it first if the robot swings past the point. */
+    public static final double DRIVE_KP = 4.625;
+    /**
+     * How long the robot keeps rolling at its present speed after being asked to stop. Too low and it swings past
+     * the point; too high and it creeps up to it.
+     */
+    public static final double COAST_SECONDS = 0.18;
+    /** Takes over from the path this close to the point, once only a straight line is left. */
+    public static final double TAKEOVER_METERS = 0.6;
+    /** Never faster than it can stop from at this deceleration (m/s^2). */
+    public static final double BRAKE_ACCEL = 2.2;
+    /** 1987's gain. At 8.5, 0.3 V of wheel friction left the robot 2 degrees off (FinalApproachTest). */
+    public static final double TURN_KP = 12;
+    public static final double MAX_TURN_RATE = Units.degreesToRadians(360); // rad/s
+    public static final double MAX_TURN_ACCEL = 8.0; // rad/s^2
+    /** Arrived: this close, this square and this still, for this long. */
+    public static final double POSITION_TOLERANCE_METERS = 0.036;
+    public static final double HEADING_TOLERANCE_DEGREES = 1.5;
+    public static final double STILL_MPS = 0.12;
+    public static final double HOLD_SECONDS = 0.06;
+    /** After this long, take the older, looser arrival check: wheel friction can stop the robot just short. */
+    public static final double TIMEOUT_SECONDS = 1.5;
+  }
+
   public static final class AutoStart {
     /**
      * Extra room beyond the (heading-rotated) bumpers that a driver's point trip plans with. The

@@ -104,6 +104,10 @@ class DriverPatherTest {
     step(15);
   }
 
+  static SwerveSubsystem robotDrive() {
+    return drive;
+  }
+
   static String status() {
     return SmartDashboard.getString("Pather/Status", "");
   }

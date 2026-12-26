@@ -363,7 +363,7 @@ public class SwerveSubsystem extends SubsystemBase {
   public double simRampSeconds = 0;
   private ChassisSpeeds simRamped = new ChassisSpeeds();
 
-  private ChassisSpeeds simRamp(ChassisSpeeds requested) {
+  ChassisSpeeds simRamp(ChassisSpeeds requested) {
     if (simRampSeconds <= 0 || !RobotBase.isSimulation()) {
       simRamped = requested;
       return requested;
@@ -394,7 +394,7 @@ public class SwerveSubsystem extends SubsystemBase {
 
   private double simFrictionVolts = 0;
 
-  private ChassisSpeeds simFriction(ChassisSpeeds requested) {
+  ChassisSpeeds simFriction(ChassisSpeeds requested) {
     if (simFrictionVolts <= 0 || !RobotBase.isSimulation()) {
       return requested;
     }

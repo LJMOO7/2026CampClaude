@@ -5,7 +5,6 @@ import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 import com.pathplanner.lib.commands.PathPlannerAuto;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
@@ -41,6 +40,7 @@ public final class DriveControl {
   private final SwerveSubsystem drive;
   private final TurnController turns;
   private final HeadingHold headingHold = new HeadingHold();
+  private final FinalApproach finalApproach = new FinalApproach();
   private final Command xLock;
   private boolean relockOnEnable;
   private boolean aimBlocked;
@@ -288,6 +288,7 @@ public final class DriveControl {
     return new FunctionalCommand(
         () -> {
           if (wanted == PATHER_TRIP && !resumeTrip.getAsBoolean()) current = DRIVE_TO_POINT;
+          finalApproach.reset(drive.getPose(), drive.getFieldVelocity());
         },
         () -> {
           // WPILib checks isFinished after execute. A newly appended point must bypass
@@ -298,13 +299,9 @@ public final class DriveControl {
           }
           if (current != DRIVE_TO_POINT || (wanted != PATHER_TRIP && wanted != DRIVE_TO_POINT)) return;
           Pose2d pose = drive.getPose();
-          Pose2d target = goal.get();
-          Translation2d error = target.getTranslation().minus(pose.getTranslation());
-          double speed = Math.min(0.5, 2.5 * error.getNorm());
-          Translation2d v = error.getNorm() < 1e-6 ? Translation2d.kZero : error.times(speed / error.getNorm());
-          double turn = 3.0 * target.getRotation().minus(pose.getRotation()).getRadians();
-          var request = Traffic.giveWayField(new ChassisSpeeds(v.getX(), v.getY(), turn), pose);
-          drive.driveFieldOriented(AvoidObstacles.adjust(pose, request, drive.getFieldVelocity()));
+          var request = Traffic.giveWayField(finalApproach.calculate(pose, goal.get(), drive.getFieldVelocity()), pose);
+          var safe = AvoidObstacles.adjust(pose, request, drive.getFieldVelocity());
+          drive.driveFieldOriented(drive.simFriction(drive.simRamp(safe)));
         },
         interrupted -> {
           if (wanted == PATHER_TRIP) current = PATHER_TRIP;

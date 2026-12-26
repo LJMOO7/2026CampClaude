@@ -2,6 +2,7 @@ package frc.robot.pathing;
 
 import com.pathplanner.lib.path.PathConstraints;
 import com.pathplanner.lib.path.PathPlannerPath;
+import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -13,6 +14,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
 import frc.robot.simulation.AutoScenarios;
+import frc.robot.subsystems.drive.FinalApproach;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.BackgroundThread;
 import java.io.IOException;
@@ -70,6 +72,11 @@ public final class RouteDrive {
   private boolean failed;
   private boolean reached;
   private boolean stopping = true;
+  /** The heading the route ends at: it can square the robot up for a trench or tower on the way. */
+  private Rotation2d finalHeading;
+  private final Debouncer onTarget = new Debouncer(Constants.FinalApproach.HOLD_SECONDS);
+  /** The final approach ran out of time, so being close is good enough. */
+  private boolean acceptClose;
 
   public RouteDrive(SwerveSubsystem drive, Pose2d goal, Rotation2d travel, Consumer<String> status) {
     this(drive, goal, travel, status, false);
@@ -79,6 +86,7 @@ public final class RouteDrive {
       boolean alignHeading) {
     this.drive = drive;
     this.goal = goal;
+    finalHeading = goal.getRotation();
     this.travel = travel;
     this.status = status;
     this.alignHeading = alignHeading;
@@ -184,6 +192,8 @@ public final class RouteDrive {
 
       private void start(PathPlannerPath path) {
         BezierRoute.record(path);
+        finalHeading = path.getGoalEndState().rotation();
+        acceptClose = false;
         routePoses = path.getPathPoses();
         showRoute();
         status.accept("Driving · tap RB to skip a point, move a stick to stop");
@@ -213,7 +223,7 @@ public final class RouteDrive {
 
       @Override
       public boolean isFinished() {
-        return replan || stalled() || follower.isFinished();
+        return replan || stalled() || follower.isFinished() || onLastStraight();
       }
 
       @Override
@@ -420,7 +430,38 @@ public final class RouteDrive {
     return legByLeg && points.size() > 1 ? points.get(0) : goal.getTranslation();
   }
 
+  /**
+   * Close to the last point with nothing but a straight line left: the final approach takes over while the robot is
+   * still slowing down. The follower runs on a timer, so left to finish it drives past the point first.
+   */
+  private boolean onLastStraight() {
+    if (points.size() > 1 || extend || extension != null || routePoses.isEmpty()) return false;
+    Translation2d here = drive.getPose().getTranslation();
+    double distance = here.getDistance(aim());
+    if (distance > Constants.FinalApproach.TAKEOVER_METERS) return false;
+    double left = 0;
+    for (int i = nearest(0, here) + 1; i < routePoses.size(); i++) {
+      left += routePoses.get(i).getTranslation().getDistance(routePoses.get(i - 1).getTranslation());
+    }
+    return left < 1.05 * distance + 0.05;
+  }
+
+  private Pose2d finalPose() {
+    return new Pose2d(aim(), travel == null ? finalHeading : goal.getRotation());
+  }
+
+  /** A driver's point, or an auto path's start that is stopped at, gets the final approach. */
+  private boolean endsPrecisely() {
+    return travel == null || (alignHeading && stopping);
+  }
+
   private boolean arrived() {
+    if (!endsPrecisely()) return isClose();
+    boolean there = onTarget.calculate(FinalApproach.onTarget(drive.getPose(), finalPose(), drive.getFieldVelocity()));
+    return there || (acceptClose && isClose());
+  }
+
+  private boolean isClose() {
     Pose2d pose = drive.getPose();
     double distance = pose.getTranslation().getDistance(aim());
     if (alignHeading && AutoStart.offsetDegrees(pose, goal) > Constants.AutoStart.MARGIN_DEGREES) {
@@ -438,8 +479,16 @@ public final class RouteDrive {
   }
 
   private Command settle() {
-    return drive.control().settleAt(() -> new Pose2d(aim(), goal.getRotation()), () -> replan)
-        .until(() -> arrived() || replan).withTimeout(1.5);
+    var time = new Timer();
+    return drive.control().settleAt(this::finalPose, () -> replan)
+        .beforeStarting(() -> {
+          time.restart();
+          acceptClose = false;
+        })
+        .until(() -> {
+          acceptClose = time.hasElapsed(Constants.FinalApproach.TIMEOUT_SECONDS);
+          return acceptClose || arrived() || replan;
+        });
   }
 
   private boolean stalled() {
@@ -483,8 +532,7 @@ public final class RouteDrive {
     if (travel != null && drive.getPose().getTranslation().getDistance(aim()) <= STOP_TOLERANCE) {
       if (alignHeading) {
         stopping = true;
-        return drive.control().settleAt(() -> goal).until(() -> arrived()
-            || drive.getPose().getTranslation().getDistance(aim()) > STOP_TOLERANCE);
+        return settle().until(() -> drive.getPose().getTranslation().getDistance(aim()) > STOP_TOLERANCE);
       }
       // A follower can finish inside the join tolerance while the drivetrain is
       // still braking. Wait for the velocity check instead of replanning a few cm.
