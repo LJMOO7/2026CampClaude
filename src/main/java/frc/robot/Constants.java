@@ -252,7 +252,7 @@ public final class Constants {
   public static final double QUICK_TURN_MAX_PUSH_DEGREES_PER_SECOND = 28;
   // Quick turn: turn rate (rad/s) = the smaller of sqrt(2 * DECEL * error) and
   // KP * error (error in rad), minus KD * measured turn rate. Tuned in sim with the real
-  // motors' ramp and 0 to 0.35 V of wheel friction
+  // motors' ramp and 0 to 0.3 V of wheel friction
   // (AimTuningTest.quickTurnReachesTheTargetDespiteWheelFriction): hardly swings past, and
   // reaches the target 0.9 to 1.7 s after the turn starts. More KP beats friction near the target;
   // KD needs to be about KP / 6, or it swings past.

@@ -591,6 +591,78 @@ class AimTuningTest {
     assertEquals("", problems.toString(), "slow, short, past or twitching");
   }
 
+  /** One quick turn's result: {seconds from its first turn command until it stays there, most past (deg), end error (deg), starts and stops}. */
+  private static double[] measureQuickTurn(double start, int direction, boolean twoStops, double spin, double stick) {
+    driver.setLeftX(0);
+    cancelQuickTurn();
+    drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(start)));
+    for (int i = 0; i < 10; i++) step();
+    driver.setLeftX(stick);
+    driver.setRightX(spin);
+    if (spin != 0 || stick != 0) for (int i = 0; i < 15; i++) step();
+    driver.setRightX(0);
+    if (spin != 0) step(); // the stick has to be let go before the press, or it cancels the turn
+    double seconds = 0, there = -1, past = 0, off = 0, want = Double.NaN;
+    int switches = 0;
+    boolean turning = false;
+    for (int i = 0; i < 170; i++) {
+      boolean press = i == 0 || direction < 0 && i == 5 || twoStops && i == 20;
+      driver.setPOV(press ? 180 : -1);
+      step();
+      if (i == 20) {
+        if (spin == 0) want = Math.round((start + direction * 90) / 90) * 90 + (twoStops ? direction * 90 : 0);
+      }
+      boolean nowTurning = Math.abs(commandedTurnDeg()) > 1e-6;
+      if (i > 12 && nowTurning != turning) switches++;
+      turning = nowTurning;
+      if (i > 12) seconds += 0.02;
+      double heading = drive.getPose().getRotation().getDegrees();
+      // Already spinning, the nearest stop depends on how far it got: whichever it ends at.
+      double target = Double.isNaN(want) ? Math.round(heading / 90) * 90 : want;
+      off = Math.IEEEremainder(target - heading, 360);
+      if (i > 25 && Math.abs(off) < 45 && !Double.isNaN(want)) past = Math.max(past, -off * direction);
+      if (Math.abs(off) > QUICK_LAND_DEGREES + 0.1) there = -1; else if (there < 0) there = seconds;
+    }
+    driver.setLeftX(0);
+    return new double[] {there, past, off, switches};
+  }
+
+  /**
+   * Short, long and half turns, both ways, from rest, already spinning and while driving, with the real
+   * motors' ramp and up to 0.3 V of wheel friction. (At 0.35 V the push near the target can run out: one
+   * 180 degree turn stopped 1.2 degrees off.) To compare other gains, run it with
+   * QUICK_GAINS=8.5:1.4,10:1.8 (KP:KD) set: it prints each result, and checks only the gains in Constants.
+   */
+  @Test
+  void quickTurnWorksFromAnyStart() throws Exception {
+    setUp();
+    drive.simRampSeconds = 0.25;
+    String inUse = Constants.QUICK_TURN_KP + ":" + Constants.QUICK_TURN_KD;
+    StringBuilder problems = new StringBuilder();
+    for (String gains : System.getenv().getOrDefault("QUICK_GAINS", inUse).split(",")) {
+      turnSettings.quickTurnKp = Double.parseDouble(gains.split(":")[0]);
+      turnSettings.quickTurnKd = Double.parseDouble(gains.split(":")[1]);
+      for (double friction : new double[] {0, 0.2, 0.3}) {
+        drive.setSimFriction(friction);
+        // {name, start heading, direction, two stops, right stick before the press, left stick during it}
+        Object[][] cases = {{"46 deg", 44.0, 1, false, 0.0, 0.0}, {"90 deg", 0.0, 1, false, 0.0, 0.0},
+            {"136 deg", -46.0, 1, false, 0.0, 0.0}, {"180 deg", 0.0, 1, true, 0.0, 0.0},
+            {"90 deg clockwise", 0.0, -1, false, 0.0, 0.0}, {"136 deg clockwise", 46.0, -1, false, 0.0, 0.0},
+            {"already turning that way", 0.0, 1, false, -0.6, 0.0}, {"turning the other way", 0.0, 1, false, 0.6, 0.0},
+            {"while driving", 0.0, 1, false, 0.0, 0.4}};
+        for (Object[] c : cases) {
+          double[] r = measureQuickTurn((double) c[1], (int) c[2], (boolean) c[3], (double) c[4], (double) c[5]);
+          String result = String.format("gains %s, friction %.2f V, %s: there in %.2f s, %.2f deg past, ended %.2f deg off, switched %.0f times",
+              gains, friction, c[0], r[0], r[1], r[2], r[3]);
+          System.out.println("QUICK START " + result);
+          // 4 switches: it stopped right at the edge of the band and made one small correction.
+          if (gains.equals(inUse) && (r[0] < 0 || r[0] > 2.2 || r[1] > 1 || r[3] > 4)) problems.append(result).append('\n');
+        }
+      }
+    }
+    assertEquals("", problems.toString(), "slow, short, past or twitching");
+  }
+
   @Test
   void disablingForgetsTheQuickTurn() throws Exception {
     setUp();
