@@ -123,7 +123,7 @@ class DriverPatherTest {
 
   static void hold(boolean down) {
     pad.setRightBumperButton(down);
-    step(2);
+    step(down ? 2 : 4); // a release counts after 0.05 s
   }
 
   @Test
@@ -766,6 +766,25 @@ class DriverPatherTest {
     assertTrue(closestToFirst < 0.4, "never got to the first point: " + closestToFirst + " " + status() + " " + drive.getPose());
     assertTrue(drive.getPose().getTranslation().getDistance(second) < 0.3, "ended at " + drive.getPose());
     assertTrue(speedAtFirst > 0.8, "stopped at the first point instead of carrying on: " + speedAtFirst);
+  }
+
+  /** In the sim the page and the controller bridge both write the controller, so a held button drops out for a loop. */
+  @Test
+  void aDropoutWhileRbIsHeldNeitherStopsTheTripNorSkipsAPoint() {
+    var first = new Translation2d(10, 6);
+    var last = new Translation2d(7, 6.5);
+    request(first.getX(), first.getY());
+    hold(true);
+    request(last.getX(), last.getY());
+    double closest = 9;
+    for (int i = 0; i < 800 && (i < 5 || active()); i++) {
+      pad.setRightBumperButton(i % 15 != 14); // one loop off, then down again
+      step(1);
+      closest = Math.min(closest, drive.getPose().getTranslation().getDistance(first));
+    }
+    assertEquals("Arrived", status());
+    assertTrue(closest < 0.36, "went past the first point " + closest + " m away");
+    assertTrue(drive.getPose().getTranslation().getDistance(last) < 0.05, drive.getPose().toString());
   }
 
   @Test

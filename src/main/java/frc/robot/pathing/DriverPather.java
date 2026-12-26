@@ -1,5 +1,6 @@
 package frc.robot.pathing;
 
+import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -86,6 +87,14 @@ public final class DriverPather {
   private RouteDrive active;
   private int drawnQueue;
   private boolean rbReleased;
+  /**
+   * RB counts as let go only once it has been up this long. In the sim the map page and the controller bridge
+   * both write the driver's controller, so a held button can drop out for a loop. Read as a second tap, that
+   * stopped the trip or skipped a point.
+   */
+  private static final double RB_RELEASE_SECONDS = 0.05;
+  private final Debouncer rbFilter = new Debouncer(RB_RELEASE_SECONDS, Debouncer.DebounceType.kFalling);
+  private boolean rbDown;
   // One preview may run and only the latest request waits. Rapid clicks must not queue
   // minutes of obsolete geometry work ahead of the current selection.
   private static final java.util.concurrent.Executor PREVIEWER = new java.util.concurrent.ThreadPoolExecutor(
@@ -360,8 +369,8 @@ public final class DriverPather {
       status("Point added · " + later.size() + " more after this one");
       return;
     }
-    boolean rbDown = DriverStation.isTeleopEnabled() && pad.getRightBumperButton();
-    if (valid && rbDown && collecting) {
+    boolean rbHeld = DriverStation.isTeleopEnabled() && rbDown;
+    if (valid && rbHeld && collecting) {
       // RB is held but it isn't driving (the point came after the press): keep adding points. Let go
       // and press again to drive through them all.
       later.add(snap(new Translation2d(xy[0], xy[1])));
@@ -372,7 +381,7 @@ public final class DriverPather {
     }
     cancelTrip(); // otherwise a new point replaces the old ones; RB must be pressed again
     rbReleased = false;
-    collecting = valid && rbDown;
+    collecting = valid && rbHeld;
     if (xy.length == 0) {
       clear();
     } else if (valid) {
@@ -430,9 +439,10 @@ public final class DriverPather {
     SmartDashboard.putBoolean(PREFIX + "Enabled", teleop);
     SmartDashboard.putBoolean(PREFIX + "Red",
         DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red);
+    rbDown = rbFilter.calculate(pad.getRightBumperButton());
     readRequests();
     showPreview();
-    boolean held = teleop && pad.getRightBumperButton();
+    boolean held = teleop && rbDown;
     if (!held) collecting = false;
     if (!teleop) {
       cancelTrip();
@@ -440,7 +450,7 @@ public final class DriverPather {
       return;
     }
     boolean pressed = held && rbReleased;
-    rbReleased = !pad.getRightBumperButton();
+    rbReleased = !rbDown;
     if (trip != null && trip.isScheduled()) {
       // One tap of RB starts the trip and it carries on by itself. Tapping again skips the point being
       // driven to (the trip goes on to the one after it, or stops if it was the last). Moving a stick,
