@@ -243,14 +243,23 @@ public final class Constants {
   // Slowest the quick turn corrects near its target; slower than about 8 deg/s the swerve
   // modules don't move at all (YAGSL ignores module speeds under 1% of max).
   public static final double QUICK_TURN_MIN_DEGREES_PER_SECOND = 15;
+  // Asking for 15 deg/s gives the drive motors only about 0.25 V, which wheel friction can use up,
+  // so the real robot crept or stalled just short of its target. While it turns slower than
+  // MIN_DEGREES_PER_SECOND near the target, the push grows: by STALL_GAIN deg/s, each second, per
+  // deg/s it is too slow. MAX_PUSH stays under Blocked.MIN_TURN_DEG_PER_S, so this push alone
+  // can't look like a blocked turn.
+  public static final double QUICK_TURN_STALL_GAIN = 20;
+  public static final double QUICK_TURN_MAX_PUSH_DEGREES_PER_SECOND = 28;
   // Quick turn: turn rate (rad/s) = the smaller of sqrt(2 * DECEL * error) and
-  // KP * error (error in rad), minus KD * measured turn rate. Tuned in sim
-  // (AimTuningTest.quickTurnSweep): no swinging past, and it ends within
-  // QUICK_TURN_SETTLE_DEGREES of the target.
+  // KP * error (error in rad), minus KD * measured turn rate. Tuned in sim with the real
+  // motors' ramp and 0 to 0.35 V of wheel friction
+  // (AimTuningTest.quickTurnReachesTheTargetDespiteWheelFriction): hardly swings past, and
+  // reaches the target 0.9 to 1.7 s after the turn starts. More KP beats friction near the target;
+  // KD needs to be about KP / 6, or it swings past.
   // DECEL is high enough that it doesn't limit anything; lower it if the real robot
   // swings past.
-  public static final double QUICK_TURN_KP = 5.56;
-  public static final double QUICK_TURN_KD = 0.45;
+  public static final double QUICK_TURN_KP = 8.5;
+  public static final double QUICK_TURN_KD = 1.4;
   public static final double QUICK_TURN_DECEL = 900.0; // rad/s^2
   // Hold driver A (reset gyro) this long (seconds) to also move to your alliance's origin
   // corner.

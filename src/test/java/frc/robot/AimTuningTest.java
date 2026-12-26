@@ -90,6 +90,7 @@ class AimTuningTest {
     turnSettings.blockedSpeedChangeAccel = Constants.Blocked.SPEED_CHANGE_ACCEL;
     drive.simFollowsRealPose = true;
     drive.simRampSeconds = 0;
+    drive.setSimFriction(0);
     quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
     secondPressLoop = 5;
     secondPressPov = 180;
@@ -391,9 +392,8 @@ class AimTuningTest {
   // A quick turn stops once within QUICK_TURN_SETTLE_DEGREES, so it can end up to that far off
   // the field heading.
   static final double QUICK_LAND_DEGREES = Constants.QUICK_TURN_SETTLE_DEGREES;
-  // The tuned quick-turn gains (QUICK_TURN_KP 5.56) take about 2.1 s for a 100 deg turn; this
-  // leaves some margin.
-  static final double QUICK_SETTLE_SECONDS = 2.3;
+  // The tuned quick-turn gains take about 1.0 s for a 100 deg turn; this leaves some margin.
+  static final double QUICK_SETTLE_SECONDS = 1.3;
   static int secondPressLoop = 5;
   static int secondPressPov = 180;
 
@@ -549,6 +549,46 @@ class AimTuningTest {
       assertTrue(switches >= 2 && switches <= 4, "turns back once, but switched " + switches + " times");
       assertEquals(0, off, QUICK_LAND_DEGREES, "turns back after a push");
     }
+  }
+
+  /**
+   * The real wheels lose some of what they're asked for to friction (SwerveSubsystem.setSimFriction),
+   * so near the target the robot used to creep, or stop 1 to 2.5 degrees short. From easy-rolling
+   * wheels to stiff ones, a quick turn gets there without a long crawl, a swing past or twitching.
+   */
+  @Test
+  void quickTurnReachesTheTargetDespiteWheelFriction() throws Exception {
+    setUp();
+    drive.simRampSeconds = 0.25; // the real motors' ramp
+    StringBuilder problems = new StringBuilder();
+    for (double friction : new double[] {0, 0.1, 0.2, 0.25, 0.3}) {
+      drive.setSimFriction(friction);
+      for (double start : new double[] {-40, 0, 40}) {
+        cancelQuickTurn();
+        drive.resetOdometry(new Pose2d(8, 4, Rotation2d.fromDegrees(start)));
+        for (int i = 0; i < 10; i++) step();
+        double want = Math.round((start + 90) / 90) * 90;
+        double seconds = 0, there = -1, past = 0, off = 0;
+        int switches = 0;
+        boolean turning = false;
+        driver.setPOV(180); step(); driver.setPOV(-1);
+        for (int i = 0; i < 150; i++) {
+          step();
+          boolean now = Math.abs(commandedTurnDeg()) > 1e-6;
+          if (now != turning) switches++;
+          turning = now;
+          if (switches > 0) seconds += 0.02; // from when it starts turning, after the double-press wait
+          off = Math.IEEEremainder(want - drive.getPose().getRotation().getDegrees(), 360);
+          past = Math.max(past, -off);
+          if (Math.abs(off) > QUICK_LAND_DEGREES + 0.1) there = -1; else if (there < 0) there = seconds;
+        }
+        String result = String.format("friction %.2f V, start %3.0f: there in %.2f s, %.2f deg past, ended %.2f deg off, switched %d times",
+            friction, start, there, past, off, switches);
+        System.out.println("QUICK FRICTION " + result);
+        if (there < 0 || there > 1.7 || past > 1 || switches != 2) problems.append(result).append('\n');
+      }
+    }
+    assertEquals("", problems.toString(), "slow, short, past or twitching");
   }
 
   @Test

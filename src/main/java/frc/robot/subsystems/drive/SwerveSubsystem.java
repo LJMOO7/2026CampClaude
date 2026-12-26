@@ -284,7 +284,7 @@ public class SwerveSubsystem extends SubsystemBase {
         drivePoseOnly(velocity.get());
         return;
       }
-      driveFieldOriented(simRamp(velocity.get()));
+      driveFieldOriented(simFriction(simRamp(velocity.get())));
     });
   }
 
@@ -377,6 +377,37 @@ public class SwerveSubsystem extends SubsystemBase {
         simRamped.vyMetersPerSecond + MathUtil.clamp(requested.vyMetersPerSecond - simRamped.vyMetersPerSecond, -dv, dv),
         simRamped.omegaRadiansPerSecond + MathUtil.clamp(requested.omegaRadiansPerSecond - simRamped.omegaRadiansPerSecond, -dw, dw));
     return simRamped;
+  }
+
+  /**
+   * Tests only: makes the sim's wheels lose this many volts to friction, like the real robot's.
+   * YAGSL's drive feedforward is only volts per m/s, with nothing extra to overcome friction, so
+   * the real wheels turn slower than asked, and small requests barely move the robot. The sim's
+   * wheels reach any speed asked for. Ignored on the real robot.
+   */
+  public void setSimFriction(double volts) {
+    simFrictionVolts = volts;
+    // YAGSL ignores wheel speeds under 1% of top speed. simFriction does that itself, on the
+    // speed asked for; YAGSL would do it on what is left after friction, and stop the wheels early.
+    for (var module : swerveDrive.getModules()) module.setAntiJitter(volts <= 0);
+  }
+
+  private double simFrictionVolts = 0;
+
+  private ChassisSpeeds simFriction(ChassisSpeeds requested) {
+    if (simFrictionVolts <= 0 || !RobotBase.isSimulation()) {
+      return requested;
+    }
+    double lost = simFrictionVolts / 12 * Constants.MAX_SPEED; // m/s
+    Rotation2d heading = getHeading();
+    var states = swerveDrive.kinematics.toSwerveModuleStates(
+        ChassisSpeeds.fromFieldRelativeSpeeds(requested, heading));
+    for (var state : states) {
+      double asked = Math.abs(state.speedMetersPerSecond);
+      double left = asked <= 0.01 * swerveDrive.getMaximumModuleDriveVelocity() ? 0 : Math.max(0, asked - lost);
+      state.speedMetersPerSecond = Math.copySign(left, state.speedMetersPerSecond);
+    }
+    return ChassisSpeeds.fromRobotRelativeSpeeds(swerveDrive.kinematics.toChassisSpeeds(states), heading);
   }
 
   public void drive(ChassisSpeeds velocity) {

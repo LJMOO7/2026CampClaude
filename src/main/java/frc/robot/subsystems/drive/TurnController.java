@@ -10,6 +10,7 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
@@ -113,6 +114,8 @@ final class TurnController {
   private boolean quickTurnSettled; // not asking to turn
   private boolean quickTurnLanded; // settled, and has come to rest on the target
   private static final double AT_REST_DEGREES_PER_SECOND = 2;
+  // Least the quick turn asks for near its target (rad/s): grows while friction holds the robot back.
+  private double quickTurnPush;
   private double quickTurnPendingPress = Double.NaN;
 
   void cancelQuickTurn() {
@@ -203,7 +206,8 @@ final class TurnController {
     // robot keeps turning for about QUICK_TURN_COAST_SECONDS at its current rate. Judged by only one of
     // them, it would undo its own stop while still coasting.
     double errorDeg = Math.abs(Math.toDegrees(error));
-    double stopErrorDeg = Math.abs(Math.toDegrees(error - measuredRate * settings.quickTurnCoastSeconds));
+    double stopError = error - measuredRate * settings.quickTurnCoastSeconds;
+    double stopErrorDeg = Math.abs(Math.toDegrees(stopError));
     if (quickTurnSettled) {
       quickTurnLanded |= Math.abs(Math.toDegrees(measuredRate)) < AT_REST_DEGREES_PER_SECOND
           && errorDeg <= settings.quickTurnSettleDegrees;
@@ -214,6 +218,7 @@ final class TurnController {
       quickTurnSettled = Math.max(errorDeg, stopErrorDeg) < settings.quickTurnSettleDegrees;
     }
     if (quickTurnSettled) {
+      quickTurnPush = 0;
       return 0;
     }
     // Slow down on the way in so it can stop on the target: no faster than it could brake from (sqrt(2 *
@@ -221,11 +226,19 @@ final class TurnController {
     double rate = Math.copySign(Math.min(Math.sqrt(2 * settings.quickTurnDecel * Math.abs(error)),
         settings.quickTurnKp * Math.abs(error)), error) - settings.quickTurnKd * measuredRate;
     // Swerve modules ignore tiny speeds (YAGSL anti-jitter), so a small correction near the target would
-    // do nothing and leave it a fraction of a degree off. Push at least QUICK_TURN_MIN_RATE toward the
-    // target.
+    // do nothing and leave it a fraction of a degree off. Push at least QUICK_TURN_MIN_DEGREES_PER_SECOND
+    // toward the target, and harder the longer friction keeps it from turning that fast (see
+    // QUICK_TURN_STALL_GAIN). Turning faster than that takes the extra push away again.
     double min = Math.toRadians(settings.quickTurnMinDegreesPerSecond);
-    if (Math.abs(rate) < min) {
-      rate = Math.copySign(min, error);
+    double rateToTarget = measuredRate * Math.signum(error);
+    quickTurnPush = MathUtil.clamp(
+        quickTurnPush + Constants.QUICK_TURN_STALL_GAIN * (min - rateToTarget) * TimedRobot.kDefaultPeriod,
+        min, Math.toRadians(Constants.QUICK_TURN_MAX_PUSH_DEGREES_PER_SECOND));
+    // Not while it is already going to coast to the target or past it: pushing then would undo KD's
+    // braking and swing it past.
+    boolean coastingIn = stopErrorDeg < settings.quickTurnSettleDegrees || stopError * error < 0;
+    if (Math.abs(rate) < quickTurnPush && !coastingIn) {
+      rate = Math.copySign(quickTurnPush, error);
     }
     double limit = ownTurnLimit(settings.maxAimTurnRate);
     return MathUtil.clamp(rate, -limit, limit);
