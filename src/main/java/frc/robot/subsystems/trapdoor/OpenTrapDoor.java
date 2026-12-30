@@ -7,12 +7,13 @@ package frc.robot.subsystems.trapdoor;
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.trajectory.TrapezoidProfile;
 import edu.wpi.first.wpilibj.DriverStation;
+import frc.robot.util.Dashboard;
+import frc.robot.util.LoopTiming;
 import org.littletonrobotics.junction.Logger;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
 
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
@@ -132,7 +133,7 @@ public class OpenTrapDoor extends SubsystemBase {
       // Retain velocity when the trigger changes or agitation reverses the goal.
       reference = profile.calculate(0.02, reference, new TrapezoidProfile.State(m_setpoint, 0));
     }
-    io.setPosition(reference.position);
+    sendPosition(reference.position);
     Logger.recordOutput("TrapDoor/ProfilePosition", reference.position);
     Logger.recordOutput("TrapDoor/ProfileVelocity", reference.velocity);
     Logger.recordOutput("TrapDoor/Open", isOpen());
@@ -140,10 +141,10 @@ public class OpenTrapDoor extends SubsystemBase {
     Logger.recordOutput("TrapDoor/Setpoint", m_setpoint);
     Logger.recordOutput("TrapDoor/WantedState", wantedState.name());
     Logger.recordOutput("TrapDoor/CurrentState", currentState.name());
-    SmartDashboard.putBoolean("TrapDoor/Open", isOpen());
-    SmartDashboard.putBoolean("TrapDoor/Agitating", isAgitating());
-    SmartDashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
-    SmartDashboard.putNumber("TrapDoor/Position", inputs.position);
+    Dashboard.putBoolean("TrapDoor/Open", isOpen());
+    Dashboard.putBoolean("TrapDoor/Agitating", isAgitating());
+    Dashboard.putNumber("TrapDoor/Setpoint", m_setpoint);
+    Dashboard.putNumber("TrapDoor/Position", inputs.position);
     m_faultAlert.set(inputs.hasFault);
     double temperature = inputs.temperatureCelsius;
     m_hot = temperature > HOT_ON_CELSIUS || (m_hot && temperature >= HOT_OFF_CELSIUS);
@@ -152,6 +153,22 @@ public class OpenTrapDoor extends SubsystemBase {
       m_lastStallTime = Timer.getFPGATimestamp();
     }
     m_stallAlert.set(Timer.getFPGATimestamp() - m_lastStallTime < 5);
+    LoopTiming.mark("Trapdoor");
+  }
+
+  // The motor keeps its last target, so a door that is staying put only needs a reminder now and then, in
+  // case the motor controller restarted. Sent while disabled too: the target follows the door by hand
+  // then, so enabling never jumps to an old one.
+  private static final double RESEND_SECONDS = 0.1;
+  private double sentPosition = Double.NaN;
+  private double sentTime = Double.NEGATIVE_INFINITY;
+
+  private void sendPosition(double position) {
+    double now = Timer.getFPGATimestamp();
+    if (position == sentPosition && now - sentTime < RESEND_SECONDS) return;
+    io.setPosition(position);
+    sentPosition = position;
+    sentTime = now;
   }
 
   public void reachSetpoint(double setPoint) {

@@ -10,6 +10,7 @@ import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 import swervelib.SwerveDrive;
+import frc.robot.util.Dashboard;
 
 /** Driver speed profiles, D-pad steps and the live Elastic speed entry, all in feet per second. */
 final class DriveSpeeds {
@@ -136,10 +137,10 @@ final class DriveSpeeds {
     publishedMaxSpeed = Math.round(Units.metersToFeet(swerveDrive.getMaximumChassisVelocity()) * 100) / 100.0;
     SmartDashboard.putNumber(MAX_SPEED_KEY, publishedMaxSpeed);
     // How fast the robot is actually moving (any direction, not turning), in feet per second.
-    SmartDashboard.putNumber("swerve/Speed (ft per s)",
+    Dashboard.putNumber("swerve/Speed (ft per s)",
         Math.round(Units.metersToFeet(Math.hypot(velocity.vxMetersPerSecond, velocity.vyMetersPerSecond)) * 100) / 100.0);
     // How fast the robot is actually turning (either direction), in degrees per second.
-    SmartDashboard.putNumber("swerve/Turn Speed (deg per s)",
+    Dashboard.putNumber("swerve/Turn Speed (deg per s)",
         Math.round(Math.abs(Math.toDegrees(velocity.omegaRadiansPerSecond)) * 10) / 10.0);
   }
 }

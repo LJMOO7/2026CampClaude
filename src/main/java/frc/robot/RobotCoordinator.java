@@ -19,6 +19,7 @@ import frc.robot.subsystems.leds.LEDSubsystem;
 import frc.robot.subsystems.questnav.QuestMountCalibrationCommand;
 import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import frc.robot.subsystems.trapdoor.OpenTrapDoor;
+import frc.robot.util.LoopTiming;
 import java.io.File;
 
 /** Maps driver intent and subsystem status to the requests for this loop. */
@@ -57,9 +58,11 @@ final class RobotCoordinator {
     SmartDashboard.putBoolean("Drive/Speed", true);
     // Run after the bindings, even when disabled or a command has taken the drive.
     var buttons = CommandScheduler.getInstance().getDefaultButtonLoop();
+    buttons.bind(() -> LoopTiming.mark("Buttons"));
     buttons.bind(() -> drivebase.control().updateDriver(inputs.aimHeld(), inputs.turningByHand()));
     buttons.bind(inputs::updateOperatorStatus);
     buttons.bind(this::updateLeds);
+    buttons.bind(() -> LoopTiming.mark("Driver status"));
     SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim);
     SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn);
     SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount);

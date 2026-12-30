@@ -12,8 +12,8 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
+import frc.robot.util.Dashboard;
 
 /** Heading controllers shared by teleop and test-mode gain searches. All rates are in rad/s. */
 final class TurnController {
@@ -296,7 +296,7 @@ final class TurnController {
     if (Math.abs(stopError) > Math.toRadians(Constants.Aim.SETTLE_DEGREES) && Math.abs(turnRate) < minRate) {
       turnRate = Math.copySign(minRate, stopError);
     }
-    SmartDashboard.putNumber("Aim/Lead Error (deg)", round(Math.toDegrees(error), 1));
+    Dashboard.putNumber("Aim/Lead Error (deg)", round(Math.toDegrees(error), 1));
     double limit = ownTurnLimit(settings.aimMaxTurnRate);
     lastAimTurnRate = MathUtil.clamp(turnRate, -limit, limit);
     return lastAimTurnRate;
@@ -315,17 +315,17 @@ final class TurnController {
     guard.updateAlert();
     Pose2d pose = drivebase.getPose();
     double errorDeg = facingHub().minus(pose.getRotation()).getDegrees();
-    SmartDashboard.putBoolean("Aim/Aiming", aiming || pathAiming);
-    SmartDashboard.putBoolean("Aim/Trigger Held", held);
-    SmartDashboard.putBoolean("Aim/In Zone", updateInZone());
-    SmartDashboard.putBoolean("Aim/On Target", Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
-    SmartDashboard.putNumber("Aim/Error (deg)", round(errorDeg, 1));
+    Dashboard.putBoolean("Aim/Aiming", aiming || pathAiming);
+    Dashboard.putBoolean("Aim/Trigger Held", held);
+    Dashboard.putBoolean("Aim/In Zone", updateInZone());
+    Dashboard.putBoolean("Aim/On Target", Math.abs(errorDeg) < AIM_ON_TARGET_DEGREES);
+    Dashboard.putNumber("Aim/Error (deg)", round(errorDeg, 1));
     double turnRate = pathAiming ? gyroTurnRate : aiming ? lastAimTurnRate : 0;
-    SmartDashboard.putNumber("Drive/Turn Rate (deg per s)", round(Math.toDegrees(turnRate), 1));
-    SmartDashboard.putNumber("Aim/Hub Distance (m)", round(hubPosition().getDistance(pose.getTranslation()), 2));
-    SmartDashboard.putNumber("Aim/Into Zone (m)", round(depthIntoZone(facingHub()), 2));
+    Dashboard.putNumber("Drive/Turn Rate (deg per s)", round(Math.toDegrees(turnRate), 1));
+    Dashboard.putNumber("Aim/Hub Distance (m)", round(hubPosition().getDistance(pose.getTranslation()), 2));
+    Dashboard.putNumber("Aim/Into Zone (m)", round(depthIntoZone(facingHub()), 2));
     if (!aiming) {
-      SmartDashboard.putNumber("Aim/Lead Error (deg)", 0);
+      Dashboard.putNumber("Aim/Lead Error (deg)", 0);
     }
   }
 

@@ -24,6 +24,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
 import frc.robot.subsystems.vision.Vision;
+import frc.robot.util.LoopTiming;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Optional;
@@ -179,6 +180,7 @@ public class SwerveSubsystem extends SubsystemBase {
     Logger.recordOutput("Drive/WantedState", wantedState());
     Logger.recordOutput("Drive/CurrentState", currentState());
     speeds.publish(getRobotVelocity());
+    LoopTiming.mark("Swerve");
   }
 
   public static void applySimField() {

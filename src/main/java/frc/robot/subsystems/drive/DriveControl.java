@@ -17,6 +17,7 @@ import edu.wpi.first.wpilibj2.command.WrapperCommand;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.simulation.Traffic;
 import frc.robot.subsystems.drive.SwerveSubsystem.DriveState;
+import frc.robot.util.Dashboard;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
@@ -173,7 +174,7 @@ public final class DriveControl {
     }
     boolean translating = Math.hypot(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond) > 0.1;
     double turn = headingHold.hold(translating, turns.gyroTurnRate, now);
-    SmartDashboard.putNumber("Drive/Heading Hold Error (deg)", Double.isNaN(headingHold.getTarget()) ? 0
+    Dashboard.putNumber("Drive/Heading Hold Error (deg)", Double.isNaN(headingHold.getTarget()) ? 0
         : Math.toDegrees(MathUtil.angleModulus(headingHold.getTarget() - headingHold.getFused())));
     return turn == 0 ? speeds : new ChassisSpeeds(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond, turn);
   }

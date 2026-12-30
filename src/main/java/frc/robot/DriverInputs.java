@@ -12,6 +12,7 @@ import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import frc.robot.Constants.OperatorConstants;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import swervelib.SwerveInputStream;
+import frc.robot.util.Dashboard;
 
 /** Reads both gamepads and applies driver priority, operator lockouts and sim centering. */
 final class DriverInputs {
@@ -77,8 +78,8 @@ final class DriverInputs {
       source = "Quick turn";
     else
       source = "Sticks centered";
-    SmartDashboard.putString("Drive/Input Source", source);
-    SmartDashboard.putString("Drive/Input Detail", inputDetail());
+    Dashboard.putString("Drive/Input Source", source);
+    Dashboard.putString("Drive/Input Detail", inputDetail());
   }
 
   /**
@@ -155,7 +156,7 @@ final class DriverInputs {
       turnOverridden |= Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
           || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND;
     }
-    SmartDashboard.putBoolean("Operator/Overridden",
+    Dashboard.putBoolean("Operator/Overridden",
         DriverStation.isEnabled() && operatorEnabled && (driverIsDriving() || turnOverridden));
   }
 

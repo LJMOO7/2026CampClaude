@@ -18,6 +18,7 @@ import frc.robot.Constants;
 import frc.robot.field.FieldGame;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.BackgroundThread;
+import frc.robot.util.Dashboard;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -436,8 +437,8 @@ public final class DriverPather {
     readFieldChoice();
     // In the sim a keyboard-only setup has no controller plugged in, and the trips still have to run.
     boolean teleop = DriverStation.isTeleopEnabled() && DriverStation.isDSAttached() && (pad.isConnected() || RobotBase.isSimulation());
-    SmartDashboard.putBoolean(PREFIX + "Enabled", teleop);
-    SmartDashboard.putBoolean(PREFIX + "Red",
+    Dashboard.putBoolean(PREFIX + "Enabled", teleop);
+    Dashboard.putBoolean(PREFIX + "Red",
         DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red);
     rbDown = rbFilter.calculate(pad.getRightBumperButton());
     readRequests();

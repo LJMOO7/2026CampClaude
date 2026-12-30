@@ -17,6 +17,8 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import frc.robot.util.Dashboard;
+import frc.robot.util.LoopTiming;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
@@ -458,9 +460,9 @@ public class QuestNavSubsystem extends SubsystemBase {
     if (lastRobotPose != null) {
       posePublisher.set(lastRobotPose);
       questField.setRobotPose(lastRobotPose);
-      SmartDashboard.putNumber("QuestNav/Pose X (m)", lastRobotPose.getX());
-      SmartDashboard.putNumber("QuestNav/Pose Y (m)", lastRobotPose.getY());
-      SmartDashboard.putNumber("QuestNav/Pose Heading (deg)", lastRobotPose.getRotation().getDegrees());
+      Dashboard.putNumber("QuestNav/Pose X (m)", lastRobotPose.getX());
+      Dashboard.putNumber("QuestNav/Pose Y (m)", lastRobotPose.getY());
+      Dashboard.putNumber("QuestNav/Pose Heading (deg)", lastRobotPose.getRotation().getDegrees());
     }
 
     if (RobotBase.isReal()) {
@@ -469,34 +471,35 @@ public class QuestNavSubsystem extends SubsystemBase {
       disconnectedAlert.set(wasConnected && !connected);
       lowBatteryAlert.set(connected && battery >= 0 && battery <= Constants.QuestNav.LOW_BATTERY_PERCENT);
     }
-    SmartDashboard.putBoolean("QuestNav/Connected", connected);
-    SmartDashboard.putBoolean("QuestNav/Tracking", tracking);
-    SmartDashboard.putBoolean("QuestNav/Fusing Pose", fusing);
+    Dashboard.putBoolean("QuestNav/Connected", connected);
+    Dashboard.putBoolean("QuestNav/Tracking", tracking);
+    Dashboard.putBoolean("QuestNav/Fusing Pose", fusing);
     // Green only while the headset's position comes from an AprilTag and the robot's pose is still there.
-    SmartDashboard.putBoolean("QuestNav/Tag Aligned",
+    Dashboard.putBoolean("QuestNav/Tag Aligned",
         tracking && alignment == ALIGNMENT_TAG_ALIGNED && !robotPoseMovedAway(now));
-    SmartDashboard.putBoolean("QuestNav/Seeing Tag", seeingTag);
-    SmartDashboard.putBoolean("QuestNav/Tag Locked", gate.tagAccepted());
+    Dashboard.putBoolean("QuestNav/Seeing Tag", seeingTag);
+    Dashboard.putBoolean("QuestNav/Tag Locked", gate.tagAccepted());
     if (!fusing) {
       disagrees = false;
     }
-    SmartDashboard.putBoolean("QuestNav/Disagrees With Pigeon", disagrees);
+    Dashboard.putBoolean("QuestNav/Disagrees With Pigeon", disagrees);
     disagreeAlert.set(disagrees);
     Logger.recordOutput("QuestNav/FusingPose", fusing);
     Logger.recordOutput("QuestNav/HeadingDisagrees", disagrees);
-    SmartDashboard.putBoolean("QuestNav/Pose Trusted", isPoseTrusted());
+    Dashboard.putBoolean("QuestNav/Pose Trusted", isPoseTrusted());
     Logger.recordOutput("QuestNav/PoseTrusted", isPoseTrusted());
     if (lastRobotPose != null) Logger.recordOutput("QuestNav/RobotPose", lastRobotPose);
-    SmartDashboard.putNumber("QuestNav/Tag Distance (m)", inputs.tagDistanceMeters);
-    SmartDashboard.putString("QuestNav/Alignment",
+    Dashboard.putNumber("QuestNav/Tag Distance (m)", inputs.tagDistanceMeters);
+    Dashboard.putString("QuestNav/Alignment",
         alignmentName(alignment) + (reportedAlignment == ALIGNMENT_UNKNOWN && connected ? " (inferred)" : ""));
     // Blank (not -1) while disconnected or unreported, so the dashboard shows nothing.
-    SmartDashboard.putString("QuestNav/Battery %", battery >= 0 ? Integer.toString(battery) : "");
+    Dashboard.putString("QuestNav/Battery %", battery >= 0 ? Integer.toString(battery) : "");
     // The library keeps counting up the time since the last frame while disconnected.
-    SmartDashboard.putNumber("QuestNav/Latency (ms)",
+    Dashboard.putNumber("QuestNav/Latency (ms)",
         Math.round(inputs.latencyMilliseconds * 10) / 10.0);
     // Near 0 when the headset got the robot's clock right. Anything else is already corrected.
-    SmartDashboard.putNumber("QuestNav/Clock Correction (ms)", Math.round(inputs.clockCorrectionMilliseconds));
+    Dashboard.putNumber("QuestNav/Clock Correction (ms)", Math.round(inputs.clockCorrectionMilliseconds));
+    LoopTiming.mark("QuestNav");
   }
 
   /**

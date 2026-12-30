@@ -20,6 +20,8 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.PageKeyboard;
+import frc.robot.util.Dashboard;
+import frc.robot.util.LoopTiming;
 import java.io.File;
 import org.littletonrobotics.junction.LogFileUtil;
 import org.littletonrobotics.junction.LoggedRobot;
@@ -124,6 +126,7 @@ public class Robot extends LoggedRobot {
   @Override
   protected void loopFunc() {
     long start = System.nanoTime();
+    LoopTiming.start();
     if (loops < LOOPS_BEFORE_PRIORITY && ++loops == LOOPS_BEFORE_PRIORITY && isReal()) {
       raiseLoopPriority();
     }
@@ -134,6 +137,7 @@ public class Robot extends LoggedRobot {
     if (pageKeyboard != null) {
       pageKeyboard.publishPad();
     }
+    LoopTiming.end("Dashboard");
     long end = System.nanoTime();
     long elapsed = end - start;
     peakLoopNs = Math.max(peakLoopNs, elapsed);
@@ -159,12 +163,15 @@ public class Robot extends LoggedRobot {
 
   @Override
   public void robotPeriodic() {
+    LoopTiming.mark("Driver Station");
     CommandScheduler.getInstance().run();
+    LoopTiming.mark("Commands");
     // Robot status: true (green) when enabled, false (red) when disabled.
-    SmartDashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
+    Dashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
     // Battery voltage for the dashboard (Elastic "Battery" gauge), rounded to 0.01 V.
-    SmartDashboard.putNumber("Robot/Battery Voltage", Math.round(RobotController.getBatteryVoltage() * 100) / 100.0);
+    Dashboard.putNumber("Robot/Battery Voltage", Math.round(RobotController.getBatteryVoltage() * 100) / 100.0);
     updateAlerts();
+    LoopTiming.mark("Alerts");
   }
 
   /** Battery, brownout and CAN bus alerts, every loop. */

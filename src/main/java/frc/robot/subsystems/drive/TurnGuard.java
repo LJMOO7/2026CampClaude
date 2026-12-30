@@ -11,6 +11,7 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import frc.robot.util.Dashboard;
 
 /** Detect a sustained failure to rotate, allowing time for wheel steering and changes of speed. */
 final class TurnGuard {
@@ -46,7 +47,7 @@ final class TurnGuard {
 
   void updateAlert() {
     boolean visible = trippedWithin(TURN_BLOCKED_SHOWN_SECONDS);
-    SmartDashboard.putBoolean("Drive/Turn Blocked", visible);
+    Dashboard.putBoolean("Drive/Turn Blocked", visible);
     turnBlockedAlert.set(visible);
   }
 
@@ -111,7 +112,7 @@ final class TurnGuard {
       turnBlockedSince = Double.NaN;
       blockedCount++;
       SmartDashboard.putNumber("Drive/Turn Blocked Count", blockedCount);
-      SmartDashboard.putBoolean("Drive/Turn Blocked", true);
+      Dashboard.putBoolean("Drive/Turn Blocked", true);
       lastBlockedTime = now;
       return true;
     }

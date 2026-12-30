@@ -49,6 +49,12 @@ Without internet, a deploy uses a complete existing copy or restores it from the
 
 The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
 
+## Loop timing
+
+Loops over 20 ms are counted in `Loop/20ms Overruns` on the dashboard. `Loop/Overrun Causes` says which part of the code took the longest in them, such as `Swerve 12, Memory cleanup 5`, and `Loop/Last Overrun` lists the time of every part in the latest one. The average and longest time of each part, every second, are under `LoopTiming` in the log and in AdvantageScope. AdvantageKit's own logging runs outside these; see `LoggedRobot/LogPeriodicMS`.
+
+Status values sent every loop go through `Dashboard`, which skips repeats. Use `SmartDashboard` for anything the dashboard can also change.
+
 ## Match logs and replay
 
 On the roboRIO, AdvantageKit writes WPILOG files to a FAT32 USB drive at `/U/logs` and publishes live telemetry to NetworkTables. Normal simulation writes to `logs/` and keeps the simulator and controller bridge available. Logs include YAGSL module positions and states, robot-relative velocity, gyro yaw and turn rate, timestamped QuestNav frames and tracking status, trapdoor sensor/command data, and the LED state, effect, priority and RGB output.

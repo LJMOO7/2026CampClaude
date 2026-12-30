@@ -13,6 +13,7 @@ import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import frc.robot.util.LoopTiming;
 
 /** Wires controller events to robot actions and exposes the robot lifecycle hooks. */
 public class RobotContainer {
@@ -153,7 +154,11 @@ public class RobotContainer {
       // later (setMotorBrake). The next teleop enable locks again.
       driverXbox.b(teleopLoop).toggleOnTrue(control.xLockCommand());
       RobotModeTriggers.teleop().onTrue(Commands.runOnce(control::restoreXLock));
-      buttons.bind(coordinator.pather::poll);
+      buttons.bind(() -> {
+        LoopTiming.mark("Buttons");
+        coordinator.pather.poll();
+        LoopTiming.mark("Field pather");
+      });
     }
 
     // When autonomous starts, forget any quick turn so it can't turn the robot back afterward. The gyro

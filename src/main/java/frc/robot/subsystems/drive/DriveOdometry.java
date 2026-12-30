@@ -18,8 +18,8 @@ import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.subsystems.vision.Vision;
+import frc.robot.util.Dashboard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -119,7 +119,7 @@ final class DriveOdometry {
     if (slide > SLIDE_SPEED || Math.abs(gyroInputs.yawRateRadiansPerSecond) > QUICK_TURN_RATE) {
       lastFastMotion = Timer.getFPGATimestamp();
     }
-    SmartDashboard.putNumber("Drive/Slide (m per s)", Math.round(slide * 100) / 100.0);
+    Dashboard.putNumber("Drive/Slide (m per s)", Math.round(slide * 100) / 100.0);
     Logger.recordOutput("Drive/SlideSpeed", slide);
     Logger.recordOutput("Drive/Pose", getPose());
     posePublisher.set(getPose());
