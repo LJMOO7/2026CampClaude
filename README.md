@@ -27,7 +27,7 @@ The Auto Chooser restores the last valid selection at startup. A fresh robot or 
 
 ## Adding a feature
 
-Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`.
+Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`. `PackageRulesTest` fails when a class uses a package it shouldn’t.
 
 | To change | Start in | Test with |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 # Refactor plan
 
 Run `refactor-1798677852`, base `2bb3e1c`. Written by the change peer from all four peers' input. Status: `fbea6cc`
-plus the edits behavior and design asked for. Agreement is recorded at the end. No application code has changed.
+plus the edits behavior and design asked for. Agreement and the outcome are at the end.
 
 ## Decision
 
@@ -203,13 +203,29 @@ Found by reading the code, not reproduced.
 
 ## Agreement
 
-No application code changes until all four agree.
+All four peers agreed to `6d3d01c` before any application code changed. Later edits filled in measurements, added step 11
+and recorded the outcome below.
 
-| Peer | Verdict |
-| --- | --- |
-| behavior | Agree `6d3d01c` |
-| design | Agree `6d3d01c` |
-| performance | Agree `6d3d01c` |
-| change | Agree `6d3d01c` |
+## Outcome
 
-Later edits fill in measurements and add step 11 (test tooling only, proposed by performance).
+| Step | Commit | State |
+| --- | --- | --- |
+| 1 Contract tests | `db27775` | Done, reviewed by change |
+| 1b Benchmarks | `44573d2`, `5b650d4` | Done, reviewed by design |
+| 1c Training wave at base | - | Done, see Baseline |
+| 2a Extract `TripPlanner` | `83da1f1`, tests before it in `008a75f`, `8682286`, `edbccc1` | Done, reviewed by behavior |
+| 2b `pather` package | `577308d`, `65c3d7b` | Done, reviewed by behavior |
+| 2c `Traffic` to `pathing` | `4cc4387` | Code reviewed by behavior. Training wave comparison **pending** |
+| Checkpoint | - | Pilot matches the plan: behavior, design and change. `DriverPather` stays whole |
+| 3 Red alliance rule | `2429fc1`, `7bca0be` | Done, reviewed by change. `ManualPoseFallback` and `followAllianceChange` keep their own, since they need to know when the alliance is unknown |
+| 4 `Vision` without `Robot` | `a3e27bf` | Done, performance's review **pending** |
+| 5 Auto helpers | `60aeba9` | Done, behavior's review **pending** |
+| 6 Unused code | `74f557c` | Done, reviewed by change |
+| 7 Package rules | `6882785` | Done, design's review **pending** |
+| 8 README | `899550f` and the commit with this table | Done, design's review **pending** |
+| 9 Sim ramp and friction | - | Skipped: only tidies test-only code, and touches the live drive path |
+| 10 Shared avoidance helper | - | Dropped: one expression at two call sites, and a helper would hide the order that matters |
+| 11a, 11b Test tooling | `89d95b7`, `3ae1e49` | Done, reviewed by change |
+
+The replay of `8da022a` above assumed step 9 for its saving in `SwerveSubsystem`. With step 9 skipped, that change would still
+touch the same files as before.
