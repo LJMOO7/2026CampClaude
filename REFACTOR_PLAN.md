@@ -74,10 +74,11 @@ tuning hubs, so this alone is not a reason to split them.
 | `./gradlew --offline clean test --profile` | 294 tests, 0 failures, 1 skipped (`AimTuningTest.maxTurnSpeed`), 71 s. One run, so flaky tests can't be ruled out |
 | Slowest test classes | `QuestNavClockTest` 16.6 s, `AutoRouteTest` 9.6, `AimTuningTest` 8.2, `RoutePlannerWaitTest` 5.0, `DriverPatherTest` 3.2 |
 | Route benchmark, 40 fixed standing starts | Mean 13.4 and 14.1 ms per plan in 2 runs, p95 about 36 ms, about 17 MB per plan, route digest `2f6eb2c0ef082db5` in both |
-| Robot loop benchmark | Not measured yet |
-| `TRAINING=1` wave | Not run yet (step 1c) |
+| Route benchmark, 40 moving starts | Route digest `3ca8f2c516d00de5` in 3 runs |
+| Robot loop benchmark, simulator, 2 runs | Medians 42 to 86 us and 75 to 123 kB per loop. Only good for spotting large regressions |
+| `TRAINING=1` wave, 20 trips, 2 runs each | 3 robots: arrived 15 and 15, hits, contacts and timeouts 0. 1 robot: arrived 20 and 20, hits 0. Routes vary from run to run, so compare totals |
 
-Measured by the performance peer on this Mac. Benchmark command, with `5349c00` applied:
+Measured by the performance peer on this Mac. Benchmark command, with `5349c00` and `e7fdd00` applied:
 `BENCHMARK=1 ./gradlew test --rerun --tests '*RoutePlanningBenchmark' --max-workers=1`.
 
 ## Target
@@ -204,7 +205,9 @@ No application code changes until all four agree.
 
 | Peer | Verdict |
 | --- | --- |
-| behavior | Agreed to `fbea6cc` with its 4 edits, applied here |
-| design | Agreed to `fbea6cc` with its edits, applied here; checking them |
-| change | Agree |
-| performance | Agreed with the approach; verdict on the plan itself still needed |
+| behavior | Agree `6d3d01c` |
+| design | Agree `6d3d01c` |
+| performance | Agree `6d3d01c` |
+| change | Agree `6d3d01c` |
+
+Later edits only fill in measurements.
