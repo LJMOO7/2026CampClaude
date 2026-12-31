@@ -15,9 +15,9 @@ import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
+import frc.robot.field.AllianceColor;
 import frc.robot.subsystems.vision.Vision;
 import frc.robot.util.Dashboard;
 import java.util.ArrayList;
@@ -270,10 +270,6 @@ final class DriveOdometry {
     poseWasReset();
   }
 
-  private boolean isRedAlliance() {
-    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
-  }
-
   /** In simulation, turn the model to match the alliance. The real robot is pointed by hand. */
   public void zeroGyroWithAlliance() {
     var simPose = swerveDrive.getSimulationDriveTrainPose();
@@ -281,10 +277,10 @@ final class DriveOdometry {
       // Sim: nobody can point the sim robot away from the wall by hand, so turn it there
       // in place (resetOdometry moves the sim robot too), keeping where it is.
       resetOdometry(new Pose2d(simPose.get().getTranslation(),
-          isRedAlliance() ? Rotation2d.k180deg : Rotation2d.kZero));
+          AllianceColor.isRed() ? Rotation2d.k180deg : Rotation2d.kZero));
       return;
     }
-    if (isRedAlliance()) {
+    if (AllianceColor.isRed()) {
       zeroGyro();
       resetOdometry(new Pose2d(getPose().getTranslation(), Rotation2d.fromDegrees(180)));
     } else {

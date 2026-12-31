@@ -10,6 +10,7 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import frc.robot.Constants;
+import frc.robot.field.AllianceColor;
 import frc.robot.lib.BLine.FollowPath;
 import frc.robot.lib.BLine.Path;
 import frc.robot.pathing.RoutePath;
@@ -51,10 +52,6 @@ public final class BLinePaths {
     });
   }
 
-  private static boolean isRed() {
-    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
-  }
-
   /** Reads deploy/autos/paths/{@code name}.json. Empty, with a warning, if it is missing or broken. */
   public static Optional<Path> load(String name) {
     try {
@@ -70,7 +67,7 @@ public final class BLinePaths {
   /** The path as this alliance drives it, in field coordinates. */
   private static Path onField(Path path) {
     Path copy = path.copy();
-    if (isRed()) copy.flip();
+    if (AllianceColor.isRed()) copy.flip();
     return copy;
   }
 
@@ -118,7 +115,7 @@ public final class BLinePaths {
 
     @Override
     public void initialize() {
-      flip = auto && isRed();
+      flip = auto && AllianceColor.isRed();
       followingAuto = auto;
       wheels.start(!auto);
       follower = builder.build(source.get());

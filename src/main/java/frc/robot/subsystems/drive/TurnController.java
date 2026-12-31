@@ -9,10 +9,10 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.Constants;
+import frc.robot.field.AllianceColor;
 import frc.robot.util.Dashboard;
 
 /** Heading controllers shared by teleop and test-mode gain searches. All rates are in rad/s. */
@@ -25,10 +25,6 @@ final class TurnController {
     this.drivebase = drivebase;
     settings = new TurnSettings(drivebase.getSwerveDrive().getMaximumChassisAngularVelocity());
     guard = new TurnGuard(drivebase, settings);
-  }
-
-  private boolean isRedAlliance() {
-    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
   }
 
   // Once in the zone, the robot counts as in until it's this far out, so small movements (and odometry
@@ -55,7 +51,7 @@ final class TurnController {
     // How far the robot's corners reach along the field's length at this heading.
     double reach = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2 * Math.abs(heading.getCos())
         + Constants.ROBOT_WIDTH_WITH_BUMPERS / 2 * Math.abs(heading.getSin());
-    return isRedAlliance()
+    return AllianceColor.isRed()
         ? pose.getX() + reach - (Constants.Field.LENGTH - Constants.Field.ALLIANCE_ZONE_DEPTH)
         : Constants.Field.ALLIANCE_ZONE_DEPTH - (pose.getX() - reach);
   }
@@ -67,7 +63,7 @@ final class TurnController {
 
   /** Your alliance's hub on the field. */
   private Translation2d hubPosition() {
-    return isRedAlliance() ? Constants.Field.RED_HUB : Constants.Field.BLUE_HUB;
+    return AllianceColor.isRed() ? Constants.Field.RED_HUB : Constants.Field.BLUE_HUB;
   }
 
   // True while a Tuning button's test is running. Tuning turns at full speed even in slow mode, so the

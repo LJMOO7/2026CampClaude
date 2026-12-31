@@ -12,6 +12,7 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
+import frc.robot.field.AllianceColor;
 import java.util.Optional;
 
 /** Driver resets, alliance changes and the two alliance-relative sim starting positions. */
@@ -27,10 +28,6 @@ public final class DriveAlignment {
 
   DriveAlignment(SwerveSubsystem drivebase) {
     this.drivebase = drivebase;
-  }
-
-  private boolean isRedAlliance() {
-    return DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red;
   }
 
   /**
@@ -92,7 +89,7 @@ public final class DriveAlignment {
   public Pose2d originCornerPose() {
     double x = Constants.ROBOT_LENGTH_WITH_BUMPERS / 2;
     double y = Constants.ROBOT_WIDTH_WITH_BUMPERS / 2;
-    return isRedAlliance()
+    return AllianceColor.isRed()
         ? new Pose2d(Constants.Field.LENGTH - x, Constants.Field.WIDTH - y, Rotation2d.k180deg)
         : new Pose2d(x, y, Rotation2d.kZero);
   }
@@ -100,7 +97,7 @@ public final class DriveAlignment {
   /** Middle of your alliance zone, on the hub's line, facing the hub. */
   public Pose2d zoneCenterPose() {
     double fromWall = Constants.Field.ALLIANCE_ZONE_DEPTH / 2;
-    return isRedAlliance()
+    return AllianceColor.isRed()
         ? new Pose2d(Constants.Field.LENGTH - fromWall, Constants.Field.RED_HUB.getY(), Rotation2d.k180deg)
         : new Pose2d(fromWall, Constants.Field.BLUE_HUB.getY(), Rotation2d.kZero);
   }
