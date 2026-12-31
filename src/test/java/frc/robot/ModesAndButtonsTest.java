@@ -549,7 +549,7 @@ class ModesAndButtonsTest {
     step(5);
     assertEquals("Auto", source());
     holdTestButtonIntoTeleop();
-    assertFalse(source().equals("Sticks centered"), "Test mode's X still has the drive");
+    assertEquals("Sticks centered", source(), "an earlier auto doesn't matter once Test mode has started");
   }
 
   private static void holdTestButtonIntoTeleop() {

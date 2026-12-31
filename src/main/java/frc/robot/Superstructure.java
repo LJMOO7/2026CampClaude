@@ -54,7 +54,10 @@ final class Superstructure {
   private final Debouncer gyroLostForLeds = new Debouncer(0.5);
   private boolean gyroSeenForLeds;
 
-  /** The last auto that enabling autonomous started, even once it has ended, or null if it started none. */
+  /**
+   * The last auto that enabling autonomous started, even once it has ended. Null if it started none, or if
+   * everything has been cancelled since.
+   */
   private DriveAction lastAuto;
 
   Superstructure() {
@@ -106,6 +109,7 @@ final class Superstructure {
   }
 
   void cancelAll() {
+    lastAuto = null; // or teleop after Test mode would cancel only that old auto, and what Test mode started would carry on
     drivebase.control().cancelAll();
     stopAgitate();
   }

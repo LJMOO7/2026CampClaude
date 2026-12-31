@@ -89,7 +89,7 @@ auto, agitation carries on.
   stops stepping on disable or a cancel-all and needs a new press.
 - The five suspected bugs in `REFACTOR_PLAN.md`, and a sixth: after an auto, holding Test mode's X while switching straight
   to teleop leaves the wheels locked after X is released. The Test buttons are no longer read, and `teleopInit` cancels only
-  the auto.
+  the auto. Calibrate Mount kept spinning the same way. Fixed after the rewrite: entering Test mode forgets the old auto.
 
 ### Intended differences
 
