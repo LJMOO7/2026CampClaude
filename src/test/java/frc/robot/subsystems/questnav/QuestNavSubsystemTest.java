@@ -127,23 +127,19 @@ class QuestNavSubsystemTest {
     var robot = new Pose2d[] {new Pose2d(16, 4, Rotation2d.k180deg)}; // where the code starts
     var headset = new TagHeadset(truth);
     var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot[0], pose -> robot[0] = pose, headset);
-    try {
-      headset.pending = true; // the first look at the headset's tag log hasn't come back yet
-      quest.periodic();
-      quest.setRobotPose(robot[0]); // the alliance arrives and zeroes the heading
-      quest.periodic();
-      assertTrue(headset.sent.isEmpty(), "the headset's own position must not be overwritten with a guess");
+    headset.pending = true; // the first look at the headset's tag log hasn't come back yet
+    quest.periodic();
+    quest.setRobotPose(robot[0]); // the alliance arrives and zeroes the heading
+    quest.periodic();
+    assertTrue(headset.sent.isEmpty(), "the headset's own position must not be overwritten with a guess");
 
-      headset.pending = false;
-      quest.periodic();
-      quest.periodic(); // the tag reading agrees with the headset's position, so it is used
-      assertTrue(headset.sent.isEmpty());
-      assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01);
-      assertEquals(0, robot[0].getRotation().minus(truth.getRotation()).getDegrees(), 0.1);
-      assertTrue(quest.isPoseTrusted());
-    } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
-    }
+    headset.pending = false;
+    quest.periodic();
+    quest.periodic(); // the tag reading agrees with the headset's position, so it is used
+    assertTrue(headset.sent.isEmpty());
+    assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01);
+    assertEquals(0, robot[0].getRotation().minus(truth.getRotation()).getDegrees(), 0.1);
+    assertTrue(quest.isPoseTrusted());
   }
 
   @Test
@@ -153,14 +149,10 @@ class QuestNavSubsystemTest {
     headset.seeingTag = false;
     var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot,
         pose -> { throw new AssertionError("nothing may reset the robot without a tag"); }, headset);
-    try {
-      quest.periodic();
-      assertEquals(1, headset.sent.size());
-      assertEquals(0, QuestNavSubsystem.robotPoseFromQuest(headset.sent.get(0)).getTranslation()
-          .getDistance(robot.getTranslation()), 0.01);
-    } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
-    }
+    quest.periodic();
+    assertEquals(1, headset.sent.size());
+    assertEquals(0, QuestNavSubsystem.robotPoseFromQuest(headset.sent.get(0)).getTranslation()
+        .getDistance(robot.getTranslation()), 0.01);
   }
 
   @Test
@@ -170,17 +162,13 @@ class QuestNavSubsystemTest {
     headset.seeingTag = false;
     headset.connected = false;
     var quest = new QuestNavSubsystem((pose, time, deviations) -> {}, () -> robot, pose -> {}, headset);
-    try {
-      quest.periodic();
-      quest.setRobotPose(robot); // the alliance arrives before the headset does
-      quest.periodic();
-      assertTrue(headset.sent.isEmpty(), "it would be refused as too old once the headset connects");
-      headset.connected = true;
-      quest.periodic();
-      assertEquals(1, headset.sent.size(), "sent as soon as the headset is there");
-    } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
-    }
+    quest.periodic();
+    quest.setRobotPose(robot); // the alliance arrives before the headset does
+    quest.periodic();
+    assertTrue(headset.sent.isEmpty(), "it would be refused as too old once the headset connects");
+    headset.connected = true;
+    quest.periodic();
+    assertEquals(1, headset.sent.size(), "sent as soon as the headset is there");
   }
 
   @Test
@@ -201,7 +189,6 @@ class QuestNavSubsystemTest {
       quest.periodic();
       assertEquals(2, headset.sent.size());
     } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
       SimHooks.resumeTiming();
     }
   }
@@ -256,7 +243,6 @@ class QuestNavSubsystemTest {
       quest.periodic();
       assertFalse(quest.isPoseTrusted());
     } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
       SimHooks.resumeTiming();
     }
   }
@@ -336,7 +322,6 @@ class QuestNavSubsystemTest {
       assertEquals(0, robot[0].getRotation().getDegrees(), 0.1);
       assertEquals(sent, headset.sent.size(), "the headset is right: it is left alone");
     } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
       SimHooks.resumeTiming();
     }
   }
@@ -391,28 +376,24 @@ class QuestNavSubsystemTest {
         robot[0] = pose;
         quest[0].setRobotPose(pose); // as the drivetrain does after every reset
       }, () -> 0, () -> true, () -> false, headset);
-      try {
-        run(quest[0], 1);
-        robot[0] = new Pose2d(12 - wrongBy, 5, truth.getRotation());
-        quest[0].setRobotPose(robot[0]);
-        run(quest[0], 2);
-        assertEquals(12 - wrongBy, robot[0].getX(), 0.01, "stays where it was put until a tag is seen");
-        headset.seeingTag = true;
-        run(quest[0], 1.2);
-        assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01, "wrong by " + wrongBy);
-        assertEquals(30, robot[0].getRotation().getDegrees(), 0.1);
-        assertEquals(0, headset.told.getTranslation().getDistance(truth.getTranslation()), 0.01, "the headset too");
-        run(quest[0], 1);
-        assertTrue(SmartDashboard.getBoolean("QuestNav/Tag Aligned", false));
-        assertTrue(quest[0].isPoseTrusted());
-        int sent = headset.sent;
-        headset.misread = 2;
-        run(quest[0], 2);
-        assertEquals(sent, headset.sent, "one misread tag moves nothing");
-        assertEquals(12, robot[0].getX(), 0.01);
-      } finally {
-        edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest[0]);
-      }
+      run(quest[0], 1);
+      robot[0] = new Pose2d(12 - wrongBy, 5, truth.getRotation());
+      quest[0].setRobotPose(robot[0]);
+      run(quest[0], 2);
+      assertEquals(12 - wrongBy, robot[0].getX(), 0.01, "stays where it was put until a tag is seen");
+      headset.seeingTag = true;
+      run(quest[0], 1.2);
+      assertEquals(0, robot[0].getTranslation().getDistance(truth.getTranslation()), 0.01, "wrong by " + wrongBy);
+      assertEquals(30, robot[0].getRotation().getDegrees(), 0.1);
+      assertEquals(0, headset.told.getTranslation().getDistance(truth.getTranslation()), 0.01, "the headset too");
+      run(quest[0], 1);
+      assertTrue(SmartDashboard.getBoolean("QuestNav/Tag Aligned", false));
+      assertTrue(quest[0].isPoseTrusted());
+      int sent = headset.sent;
+      headset.misread = 2;
+      run(quest[0], 2);
+      assertEquals(sent, headset.sent, "one misread tag moves nothing");
+      assertEquals(12, robot[0].getX(), 0.01);
     }
     SimHooks.resumeTiming();
   }
@@ -431,7 +412,6 @@ class QuestNavSubsystemTest {
       assertTrue(headset.sent.isEmpty());
     } finally {
       SmartDashboard.putBoolean(QuestNavSubsystem.USE_FOR_POSE_KEY, true);
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
       SimHooks.resumeTiming();
     }
   }

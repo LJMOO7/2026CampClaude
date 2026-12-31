@@ -12,8 +12,6 @@ import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.XboxController;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
 import frc.robot.field.AllianceColor;
 import frc.robot.field.FieldGame;
@@ -85,7 +83,7 @@ public final class DriverPather {
   private final double startedAt = edu.wpi.first.wpilibj.Timer.getFPGATimestamp();
   private final SendableChooser<Translation2d> spotChooser = new SendableChooser<>();
   private Translation2d lastSpot = NO_SPOT;
-  private Command trip;
+  private RouteDrive trip;
   private Translation2d target;
   /** Points picked during a trip, driven to one after another once the target is reached. */
   private final java.util.ArrayList<Translation2d> later = new java.util.ArrayList<>();
@@ -203,7 +201,7 @@ public final class DriverPather {
   }
 
   private void cancelTrip() {
-    if (trip != null && trip.isScheduled()) trip.cancel();
+    drive.control().cancel(trip);
   }
 
   private void clear() {
@@ -303,7 +301,7 @@ public final class DriverPather {
     var ready = previewReady;
     if (ready == null || ready.serial() != previewSerial) return;
     previewReady = null;
-    if (trip != null && trip.isScheduled()) return;
+    if (drive.control().isRunning(trip)) return;
     var field = drive.getSwerveDrive().field;
     field.getObject("Pather Route").setPoses(ready.solid());
     field.getObject("Pather Next").setPoses(ready.next());
@@ -327,9 +325,9 @@ public final class DriverPather {
     if (drive.isXLocked()) return "Unlock drive";
     if (drive.isPoseOnly()) return "Exit pose-only mode";
     if (RobotBase.isReal() && drive.isGyroDisconnected()) return "Gyro disconnected";
-    Command current = drive.getCurrentCommand();
-    if (current != null && current != drive.getDefaultCommand()) {
-      return "Drive is busy: " + current.getName();
+    String current = drive.control().actionName();
+    if (current != null) {
+      return "Drive is busy: " + current;
     }
     return null;
   }
@@ -351,16 +349,15 @@ public final class DriverPather {
     route.add(target);
     route.addAll(later);
     active = new RouteDrive(drive, goal, this::status).through(route, this::passedPoint);
-    trip = drive.control().patherTrip(new frc.robot.subsystems.drive.ActionCommand(drive, active))
-        .withName(active.name());
-    CommandScheduler.getInstance().schedule(trip);
+    trip = active;
+    drive.control().requestTrip(trip);
   }
 
   /** Applies a pick: from the field map page, the Elastic spot list or the X/Y boxes. */
   private void applyPick(double[] xy) {
     boolean valid = xy.length == 2 && Double.isFinite(xy[0]) && Double.isFinite(xy[1])
         && xy[0] >= 0 && xy[0] <= Constants.Field.LENGTH && xy[1] >= 0 && xy[1] <= Constants.Field.WIDTH;
-    if (valid && trip != null && trip.isScheduled()) {
+    if (valid && drive.control().isRunning(trip)) {
       // Picked while driving: keep going and visit this point after the current one.
       Translation2d added = snap(new Translation2d(xy[0], xy[1]));
       later.add(added);
@@ -450,7 +447,7 @@ public final class DriverPather {
     }
     boolean pressed = held && rbReleased;
     rbReleased = !rbDown;
-    if (trip != null && trip.isScheduled()) {
+    if (drive.control().isRunning(trip)) {
       // One tap of RB starts the trip and it carries on by itself. Tapping again skips the point being
       // driven to (the trip goes on to the one after it, or stops if it was the last). Moving a stick,
       // a disable or a wheel lock hands the drivebase back at once.

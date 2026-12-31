@@ -13,8 +13,6 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.FieldObject2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import frc.robot.subsystems.drive.ActionCommand;
 import frc.robot.subsystems.drive.BLinePaths;
 import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
@@ -94,9 +92,10 @@ final class Autonomous {
         Logger.processInputs("Auto", autoInputs);
       }
     });
-    var fromHere = new ActionCommand(drivebase, new Auto("Run Auto From Here", true));
-    SmartDashboard.putData("Auto/Run Auto From Here", new DashboardButton(fromHere.getName(), false,
-        fromHere::isScheduled, () -> CommandScheduler.getInstance().schedule(fromHere), fromHere::cancel));
+    var control = drivebase.control();
+    var fromHere = new Auto("Run Auto From Here", true);
+    SmartDashboard.putData("Auto/Run Auto From Here", new DashboardButton(fromHere.name(), false,
+        () -> control.isRunning(fromHere), () -> control.request(fromHere), () -> control.cancel(fromHere)));
     SmartDashboard.putString("Auto/Start Status", "Waiting for the auto to start");
   }
 

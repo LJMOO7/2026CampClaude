@@ -46,7 +46,6 @@ class TrapDoorMotionTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
-    edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(door);
   }
 
   @Test
@@ -76,7 +75,6 @@ class TrapDoorMotionTest {
       assertEquals(before + 4, sends[0]);
     } finally {
       SimHooks.resumeTiming();
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(door);
     }
   }
 }

@@ -16,7 +16,6 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.PageKeyboard;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.util.Set;
@@ -106,7 +105,7 @@ class PageKeysControlsTest {
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
-      CommandScheduler.getInstance().run();
+      container.periodic();
     }
   }
 
@@ -356,7 +355,7 @@ class PageKeysControlsTest {
       assertEquals(6, target[1], 0.1);
     } finally {
       physical.setRightBumperButton(false);
-      CommandScheduler.getInstance().cancelAll();
+      container.drivebase().control().cancelAll();
     }
   }
 
@@ -378,7 +377,7 @@ class PageKeysControlsTest {
       pageKeyboard.apply();
       step(1);
       assertFalse(DriverStation.isEnabled(), "idle is not blur: retain Return's disable override");
-      assertTrue(container.coordinator.inputs.driverXbox.getHID().getRightBumperButton(),
+      assertTrue(container.superstructure.inputs.driverXbox.getRightBumperButton(),
           "retaining enable ownership must not overwrite the physical RB button");
     } finally {
       physical.setRightBumperButton(false);

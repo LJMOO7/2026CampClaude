@@ -13,7 +13,6 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
 import frc.robot.RobotHarness;
 import frc.robot.pathing.AutoRoute;
@@ -24,7 +23,6 @@ import frc.robot.pathing.DrivenCurveHistory;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.pathing.TripPlanner;
-import frc.robot.subsystems.drive.ActionCommand;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +33,6 @@ class DriverPatherTest {
   private static XboxControllerSim pad;
   private static DoubleArrayPublisher requests;
   private static SwerveSubsystem drive;
-  private static final CommandScheduler scheduler = CommandScheduler.getInstance();
 
   @BeforeAll
   static void setup() throws Exception {
@@ -535,10 +532,10 @@ class DriverPatherTest {
     assertNull(TripPlanner.fitRoute(grid, start, java.util.List.of(Constants.Field.BLUE_HUB), null, drive.startConstraints()));
 
     place(start.getX(), start.getY(), 0);
-    var follow = new ActionCommand(drive, drive.followPath(path));
-    scheduler.schedule(follow);
+    var follow = drive.followPath(path);
+    assertTrue(drive.control().request(follow));
     double minGap = 99, slowest = 99;
-    for (int i = 0; i < 600 && follow.isScheduled(); i++) {
+    for (int i = 0; i < 600 && drive.control().isRunning(follow); i++) {
       step(1);
       var here = drive.getPose().getTranslation();
       minGap = Math.min(minGap, AvoidObstacles.gap(here));
@@ -547,7 +544,7 @@ class DriverPatherTest {
         slowest = Math.min(slowest, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond));
       }
     }
-    assertFalse(follow.isScheduled());
+    assertFalse(drive.control().isRunning(follow));
     assertTrue(slowest > 0.5 && slowest < 99, "speed through the detour " + slowest);
     assertTrue(minGap >= 0, "minimum gap " + minGap);
     assertTrue(drive.getPose().getTranslation().getDistance(target) < 0.3);

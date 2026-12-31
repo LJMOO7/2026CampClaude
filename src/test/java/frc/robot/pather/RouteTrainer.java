@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Training data: many random multi-target trips driven by the real robot code (controls, scheduler,
+ * Training data: many random multi-target trips driven by the real robot code (controls,
  * RouteDrive, path follower and maple-sim drivetrain) at its normal speeds. {@link RouteTrainingTest} starts
  * one program per robot (a "shard"), numbered by training.shard, so several run at once. Every trip is written
  * as one JSON line with the plan, the driven path and what was wrong with it, for training/analyze.py in

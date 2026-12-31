@@ -8,7 +8,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.FinalApproach;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +18,15 @@ import org.junit.jupiter.api.Test;
 
 /** How well the robot lands on a picked point or an auto path's start, in the full robot simulation. */
 class FinalApproachTest {
+  /** Only the end of a trip: settles at the goal until it is cancelled. */
+  private record Approach(Pose2d goal) implements DriveAction {
+    @Override public String name() { return "Approach"; }
+    @Override public void start() { drive.control().beginSettling(); }
+    @Override public void update() { drive.control().settle(goal); }
+    @Override public boolean done() { return false; }
+    @Override public void end(boolean interrupted) { drive.control().endSettling(); }
+  }
+
   private static SwerveSubsystem drive;
 
   @BeforeAll
@@ -83,8 +92,8 @@ class FinalApproachTest {
         DriverPatherTest.place(goal.getX() + start[0], goal.getY() + start[1], start[2]);
         drive.simRampSeconds = 0.25;
         drive.setSimFriction(friction);
-        var approach = drive.control().driveToPoint(drive.control().settleAt(() -> goal));
-        CommandScheduler.getInstance().schedule(approach);
+        var approach = new Approach(goal);
+        assertTrue(drive.control().requestTrip(approach));
         double there = -1, past = 0, wobble = 0;
         for (int i = 0; i < 150; i++) {
           DriverPatherTest.step(1);
@@ -96,7 +105,7 @@ class FinalApproachTest {
           double length = Math.hypot(start[0], start[1]);
           past = Math.max(past, -(error.getX() * start[0] + error.getY() * start[1]) / length);
         }
-        approach.cancel();
+        drive.control().cancel(approach);
         var end = drive.getPose();
         String result = String.format("friction %.1f V, from %s: there in %.2f s, %.3f m past, ended %.3f m and %.2f deg off, still turning %.2f rad/s",
             friction, java.util.Arrays.toString(start), there, past,

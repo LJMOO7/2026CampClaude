@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Which package may use which. Dependencies go one way: robot wiring, pather, drive, pathing, field. If this
- * fails, move the code to the package that owns it, or pass the value in from RobotCoordinator, before
+ * fails, move the code to the package that owns it, or pass the value in from Superstructure, before
  * adding to a list here. See "Adding a feature" in the README.
  */
 class PackageRulesTest {
