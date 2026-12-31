@@ -3,10 +3,16 @@ package frc.robot.pathing;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.management.ThreadMXBean;
+import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.simulation.DriverStationSim;
+import edu.wpi.first.wpilibj.simulation.SimHooks;
+import frc.robot.RobotContainer;
 import java.lang.management.ManagementFactory;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -60,6 +66,48 @@ class RoutePlanningBenchmark {
     var grid = AutoRoute.fromDeploy();
     var guide = AutoStart.routeThrough(grid, trip.from(), trip.points(), LIMITS);
     return RouteDrive.fitRoute(grid, trip.from(), trip.points(), guide, LIMITS);
+  }
+
+  /**
+   * The same planner as a real trip uses it: the robot is driving, so its live velocity shapes the route, and
+   * trips that don't fit one curve are planned leg by leg. Time is frozen, so the velocity can't change halfway.
+   */
+  @Test
+  void planTripsOnTheMove() throws Exception {
+    assertTrue(HAL.initialize(500, 0));
+    SimHooks.pauseTiming();
+    SimHooks.restartTiming();
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.notifyNewData();
+    DriverStation.refreshData();
+    var drive = new RobotContainer().drivebase();
+    drive.setSimGyroModel(0, 0);
+    var trips = trips();
+    var sha = MessageDigest.getInstance("SHA-256");
+    int moving = 0;
+    int unplanned = 0;
+    for (int i = 0; i < TRIPS; i++) {
+      drive.resetOdometry(new Pose2d(8.27, 4.03, Rotation2d.kZero)); // open ground in the middle
+      drive.zeroSimVelocity();
+      var way = Rotation2d.fromDegrees(i * 45);
+      for (int tick = 0; tick < 25; tick++) {
+        SimHooks.stepTiming(0.02);
+        drive.driveFieldOriented(new ChassisSpeeds(2 * way.getCos(), 2 * way.getSin(), 0));
+        drive.periodic();
+      }
+      var v = drive.getFieldVelocity();
+      if (Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) > RouteSpline.KEEP_GOING_MPS) moving++;
+      var poses = RouteDrive.planWhole(drive, drive.getPose(), trips.get(i).points(), LIMITS);
+      if (poses == null) unplanned++;
+      var text = new StringBuilder();
+      if (poses != null) poses.forEach(p -> text.append(p.getX()).append(',').append(p.getY()).append(';'));
+      sha.update(text.append('|').toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+    assertEquals(TRIPS, moving, "every trip has to start on the move");
+    System.out.printf("BENCH moving: %d trips, %d unplanned, routes %s%n", TRIPS, unplanned,
+        HexFormat.of().formatHex(sha.digest(), 0, 8));
   }
 
   private static String describe(RoutePath path) {
