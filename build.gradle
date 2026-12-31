@@ -116,6 +116,10 @@ test {
         testLogging { events 'failed' }
     } else {
         exclude '**/RouteTrainingTest*'
+        // Several classes at once: half the cores, 4 at most, because some tests run in real time and
+        // fail if starved. One at a time for benchmarks.
+        maxParallelForks = System.getenv('BENCHMARK') ? 1
+            : Math.max(1, Math.min(4, Runtime.runtime.availableProcessors().intdiv(2)))
     }
 }
 
