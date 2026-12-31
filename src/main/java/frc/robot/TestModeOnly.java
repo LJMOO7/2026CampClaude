@@ -6,10 +6,8 @@ package frc.robot;
 
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import frc.robot.subsystems.drive.ActionCommand;
 import frc.robot.subsystems.drive.DriveAction;
+import frc.robot.subsystems.drive.DriveControl;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.DashboardButton;
 
@@ -22,15 +20,17 @@ import frc.robot.util.DashboardButton;
 final class TestModeOnly {
   private final String name;
   private final String statusKey;
-  private final Command tune;
+  private final DriveControl control;
+  private final DriveAction action;
   private final DashboardButton button;
 
   /** {@code statusKey}: the dashboard text that explains a refused press. */
   TestModeOnly(SwerveSubsystem drivebase, DriveAction action, String statusKey) {
     this.statusKey = statusKey;
     name = action.name();
-    tune = new ActionCommand(drivebase, action);
-    button = new DashboardButton(name, true, this::isRunning, this::start, tune::cancel);
+    this.action = action;
+    control = drivebase.control();
+    button = new DashboardButton(name, true, this::isRunning, this::start, () -> control.cancel(action));
   }
 
   DashboardButton button() {
@@ -38,12 +38,12 @@ final class TestModeOnly {
   }
 
   boolean isRunning() {
-    return tune.isScheduled();
+    return control.isRunning(action);
   }
 
   private void start() {
     if (DriverStation.isTest() && DriverStation.isEnabled()) {
-      CommandScheduler.getInstance().schedule(tune);
+      control.request(action);
       return;
     }
     String text = DriverStation.isTest()

@@ -10,7 +10,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.util.Color;
 import frc.robot.util.LoopTiming;
 import org.littletonrobotics.junction.Logger;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants.LEDs;
 import java.util.EnumMap;
 
@@ -32,7 +31,7 @@ import java.util.EnumMap;
  * "Normal (robot state)" ends the test; "Off" shows black (even over faults) until another
  * choice is picked. LEDs/State, LEDs/Priority and LEDs/Pattern show what's on the strip.
  */
-public class LEDSubsystem extends SubsystemBase {
+public class LEDSubsystem {
   private static final LEDState[] STATES = LEDState.values();
   private static final String NORMAL = "Normal (robot state)";
   private static final String OFF = "Off";
@@ -163,7 +162,6 @@ public class LEDSubsystem extends SubsystemBase {
 
   int length() { return ledLength; }
 
-  @Override
   public void periodic() {
     double now = Timer.getFPGATimestamp();
     updateDashboardTest();

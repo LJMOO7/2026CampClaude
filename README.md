@@ -36,7 +36,7 @@ Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive
 | Where a route goes | `pathing`; `TripPlanner` is the way in | `TripPlannerTest`, `AutoRouteTest`, and the route benchmark below |
 | What happens during a driver’s trip | `pather/RouteDrive`, or `DriverPather` for picking points and the page | `DriverPatherTest`, `TripPlanningTest` |
 | An auto | JSON in `src/main/deploy/autos`; new kinds of step in `AutoSequence` and `Autonomous` | `AutoSequenceTest`, `BLineAutoTest` |
-| What one subsystem tells another | Pass it in `RobotCoordinator`, as QuestNav gets the pose, instead of importing the other subsystem | That subsystem’s tests |
+| What one subsystem tells another | Pass it in `Superstructure`, as QuestNav gets the pose, instead of importing the other subsystem | That subsystem’s tests |
 | A tuning value | `Constants` | The test for whatever uses it |
 
 Dashboard and page topic names are used outside this code. `DashboardContractTest` fails when one on an Elastic layout or the field pather page goes missing.

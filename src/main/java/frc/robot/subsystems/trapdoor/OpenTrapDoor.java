@@ -14,7 +14,6 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
 
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
 
 import com.revrobotics.PersistMode;
@@ -25,7 +24,7 @@ import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 
-public class OpenTrapDoor extends SubsystemBase {
+public class OpenTrapDoor {
   private final TrapDoorIO io;
   private final TrapDoorIOInputsAutoLogged inputs = new TrapDoorIOInputsAutoLogged();
   public OpenTrapDoor() {
@@ -114,7 +113,6 @@ public class OpenTrapDoor extends SubsystemBase {
     return currentState == CurrentState.AGITATING_IN || currentState == CurrentState.AGITATING_OUT;
   }
 
-  @Override
   public void periodic() {
     if (wantedState == WantedState.AGITATE && Timer.getFPGATimestamp() >= nextSwing) {
       swing(currentState == CurrentState.AGITATING_OUT);

@@ -10,7 +10,6 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.TurnSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,7 +78,7 @@ class DriverControlsTest {
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       edu.wpi.first.wpilibj.DriverStation.refreshData();
-      CommandScheduler.getInstance().run();
+      container.periodic();
     }
   }
 
@@ -188,7 +187,7 @@ class DriverControlsTest {
 
   @Test
   void trapdoorTransitionsBetweenPositionAgitationAndClosed() {
-    var door = container.coordinator.trapdoor;
+    var door = container.superstructure.trapdoor;
     step(2);
     driver.setLeftTriggerAxis(0.5);
     step(3);
@@ -214,9 +213,9 @@ class DriverControlsTest {
     assertEquals("Brake + Locked", mode.get(), "B locks");
     DriverStationSim.setEnabled(false); step(3);
     assertEquals("Brake + Locked", mode.get(), "still locked right after disabling");
-    container.setMotorBrake(false); step(1); // what Robot.disabledPeriodic does after 10 s
+    container.coast(); step(1); // what Robot.disabledPeriodic does after 10 s
     assertEquals("Coast", mode.get(), "released while coasting");
-    container.setMotorBrake(true); // Robot.teleopInit
+    container.teleopInit();
     DriverStationSim.setEnabled(true); step(3);
     assertEquals("Brake + Locked", mode.get(), "locks again on enable");
     driver.setBButton(true); step(1); driver.setBButton(false); step(2);
@@ -233,16 +232,16 @@ class DriverControlsTest {
     DriverStationSim.setAutonomous(true);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Blue1);
     step(2);
-    var auto = container.getAutonomousCommand();
+    var auto = container.superstructure.autos.autonomousAction();
     DriverStationSim.setEnabled(true);
     DriverStationSim.setAllianceStationId(edu.wpi.first.hal.AllianceStationID.Red1);
-    CommandScheduler.getInstance().schedule(auto); // Robot.autonomousInit: resets to the path start
+    drivebase().control().request(auto); // Robot.autonomousInit: resets to the path start
     var start = drivebase().getPose();
     step(1); // robotPeriodic sees the new alliance
     var after = drivebase().getPose();
     DriverStationSim.setEnabled(false);
     DriverStationSim.setAutonomous(false);
-    CommandScheduler.getInstance().cancel(auto);
+    drivebase().control().cancel(auto);
     assertTrue(after.getTranslation().getDistance(start.getTranslation()) < 0.5,
         "stayed at the path start " + start + " instead of jumping to the corner: " + after);
   }
@@ -258,10 +257,10 @@ class DriverControlsTest {
     DriverStationSim.setFmsAttached(fms);
     drivebase().resetOdometry(at);
     step(2);
-    var auto = container.startAutoCommand();
-    CommandScheduler.getInstance().schedule(auto);
+    var auto = container.superstructure.autos.start();
+    drivebase().control().request(auto);
     var pose = drivebase().getPose();
-    CommandScheduler.getInstance().cancel(auto);
+    drivebase().control().cancel(auto);
     return pose;
   }
 
@@ -296,11 +295,11 @@ class DriverControlsTest {
   @Test
   void testModeStartsNoAutoWhenAutonomousBeginsAndTheButtonStartsIt() {
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
-    assertEquals(null, container.getAutonomousCommand(), "switch on: nothing runs at enable, you drive");
+    assertEquals(null, container.superstructure.autos.autonomousAction(), "switch on: nothing runs at enable, you drive");
     assertTrue(startStatus().contains("Run Auto From Here"), startStatus());
-    assertTrue(container.startAutoCommand() != null, "the button still starts it");
+    assertTrue(container.superstructure.autos.start() != null, "the button still starts it");
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
-    assertTrue(container.getAutonomousCommand() != null, "switch off: autonomous runs it as usual");
+    assertTrue(container.superstructure.autos.autonomousAction() != null, "switch off: autonomous runs it as usual");
   }
 
   private static final String FIRST_PATH = "High Trench Double Swipe 1";
@@ -327,14 +326,14 @@ class DriverControlsTest {
     step(2);
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    edu.wpi.first.wpilibj.DriverStation.refreshData(); // so the scheduler sees "enabled" and initializes it now
-    var auto = container.getAutonomousCommand();
+    edu.wpi.first.wpilibj.DriverStation.refreshData(); // so the robot sees "enabled" and starts it now
+    var auto = container.superstructure.autos.autonomousAction();
     if (auto == null) {
-      auto = container.startAutoCommand(); // switch on: nothing runs at enable, so this is the button
+      auto = container.superstructure.autos.start(); // switch on: nothing runs at enable, so this is the button
     }
-    CommandScheduler.getInstance().schedule(auto);
+    drivebase().control().request(auto);
     var pose = drivebase().getPose();
-    CommandScheduler.getInstance().cancel(auto);
+    drivebase().control().cancel(auto);
     DriverStationSim.setEnabled(false);
     DriverStationSim.setAutonomous(false);
     step(2);
@@ -853,7 +852,7 @@ class DriverControlsTest {
   }
 
   static boolean opEnabled() {
-    return container.coordinator.inputs.operatorEnabled;
+    return container.superstructure.inputs.operatorEnabled;
   }
 
   static frc.robot.subsystems.drive.SwerveSubsystem drivebase() {

@@ -12,7 +12,6 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +23,7 @@ import swervelib.telemetry.SwerveDriveTelemetry;
 /** The D-pad corrects X/Y, even when the gyro's native zero differs from the field's zero. */
 class ManualPoseFallbackTest {
   private static final List<Pose2d> resets = new ArrayList<>();
+  private static RobotContainer container;
   private static SwerveSubsystem drive;
   private static XboxControllerSim pad;
 
@@ -36,7 +36,8 @@ class ManualPoseFallbackTest {
     DriverStationSim.setAutonomous(false);
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    drive = new RobotContainer().drivebase();
+    container = new RobotContainer();
+    drive = container.drivebase();
     drive.onPoseReset(resets::add);
     pad = new XboxControllerSim(0);
     SmartDashboard.putBoolean(ManualPoseFallback.MODE_KEY, true);
@@ -47,7 +48,7 @@ class ManualPoseFallbackTest {
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
-      CommandScheduler.getInstance().run();
+      container.periodic();
     }
   }
 

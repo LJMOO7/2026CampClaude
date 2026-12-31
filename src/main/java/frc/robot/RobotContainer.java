@@ -8,152 +8,151 @@ import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.XboxController;
-import edu.wpi.first.wpilibj.event.EventLoop;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import edu.wpi.first.wpilibj2.command.Commands;
-import frc.robot.subsystems.drive.ActionCommand;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.LoopTiming;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
-/** Wires controller events to robot actions and exposes the robot lifecycle hooks. */
+/** What every button does, the order of one robot loop, and what each mode change stops or starts. */
 public class RobotContainer {
-  final RobotCoordinator coordinator = new RobotCoordinator();
+  final Superstructure superstructure = new Superstructure();
 
-  private final XboxController driver = coordinator.inputs.driverXbox.getHID();
+  private final XboxController driver = superstructure.inputs.driverXbox;
 
   private final Button simStart = new Button(driver::getStartButton);
   private final Button simX = new Button(driver::getXButton);
   private final Button simXHeld = held(Constants.FAKE_VISION_CLEAR_HOLD_SECONDS, driver::getXButton);
+  private final Button testLock = new Button(driver::getXButton);
+  private final Button testDrive = new Button(driver::getYButton);
   private final Button testStart = new Button(driver::getStartButton);
+  private final Button testCenter = new Button(driver::getBackButton);
   private final Button slowSpeed = new Button(driver::getYButton);
-  private final Button quickTurn = dpad(135, 180, 225);
+  private final Button quickTurn = new Button(dpadAt(135, 180, 225));
   private final Button agitateToggle = new Button(driver::getLeftBumperButton);
-  private final Button trapdoorTrigger = new Button(coordinator.inputs::trapdoorHeld);
-  private final Button operatorAgitate = new Button(coordinator.inputs::operatorAgitateHeld);
+  private final Button trapdoorTrigger = new Button(superstructure.inputs::trapdoorHeld);
+  private final Button operatorAgitate = new Button(superstructure.inputs::operatorAgitateHeld);
   private final Button zeroHeading = new Button(driver::getAButton);
   private final Button zeroHeadingHeld = held(Constants.RESET_POSE_HOLD_SECONDS, driver::getAButton);
   private final Button poseOnly = new Button(driver::getBackButton);
-  private final Button operatorToggle = dpad(0);
+  private final Button operatorToggle = new Button(dpadAt(0));
+  private final Button xLock = new Button(driver::getBButton);
   private final Button teleopStarted = new Button(DriverStation::isTeleopEnabled);
   private final Button autonomousStarted = new Button(DriverStation::isAutonomousEnabled);
   private final Button disabledStarted = new Button(DriverStation::isDisabled);
 
-  public RobotContainer() {
-    configureBindings();
-    coordinator.installPeriodicCallbacks();
-  }
+  // D-pad left/right: top speed down/up to the next whole TOP_SPEED_STEP_FEET (1 ft/s). Hold to keep
+  // stepping. Shown as Max Speed on the dashboard.
+  private final RepeatWhileHeld slower = new RepeatWhileHeld(dpadAt(270),
+      () -> drivebase().adjustTopSpeed(-Constants.TOP_SPEED_STEP_FEET));
+  private final RepeatWhileHeld faster = new RepeatWhileHeld(dpadAt(90),
+      () -> drivebase().adjustTopSpeed(Constants.TOP_SPEED_STEP_FEET));
 
   public SwerveSubsystem drivebase() {
-    return coordinator.drivebase;
+    return superstructure.drivebase;
   }
 
-  public Command getAutonomousCommand() {
-    var auto = coordinator.autos.autonomousAction();
-    return auto == null ? null : new ActionCommand(drivebase(), auto);
+  /** One robot loop. The order matters: sensors, then buttons, then what they asked for. */
+  public void periodic() {
+    superstructure.readSensors();
+    pollButtons();
+    superstructure.updateStatus();
+    superstructure.drive();
+    if (DriverStation.isDisabled()) {
+      stopRepeating();
+    } else {
+      slower.update();
+      faster.update();
+    }
   }
 
-  Command startAutoCommand() {
-    return new ActionCommand(drivebase(), coordinator.autos.start());
+  public void autonomousInit() {
+    drivebase().setMotorBrake(true);
+    superstructure.startAutonomous();
   }
 
-  public void stopPathAutoAim() {
+  public void teleopInit() {
+    // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
+    drivebase().setMotorBrake(true);
+    drivebase().control().stopPathAutoAim();
+    // Everything else, such as agitating, carries on from autonomous into teleop.
+    if (!superstructure.cancelAuto()) cancelAll();
+  }
+
+  public void testInit() {
+    drivebase().setMotorBrake(true);
+    cancelAll();
+  }
+
+  public void disabledInit() {
+    drivebase().setMotorBrake(true);
     drivebase().control().stopPathAutoAim();
   }
 
-  public void setMotorBrake(boolean brake) {
-    drivebase().setMotorBrake(brake);
+  /** Once the robot has had time to stop. */
+  public void coast() {
+    drivebase().setMotorBrake(false);
   }
 
-  /**
-   * Runs {@code action} once right away, then, if the button is still held after
-   * Constants.TOP_SPEED_REPEAT_DELAY, again every Constants.TOP_SPEED_REPEAT_SECONDS (like holding a
-   * key). Use with whileTrue.
-   */
-  private static Command repeatWhileHeld(Runnable action) {
-    return Commands.sequence(
-        Commands.runOnce(action),
-        Commands.waitSeconds(Constants.TOP_SPEED_REPEAT_DELAY),
-        Commands.sequence(
-            Commands.runOnce(action),
-            Commands.waitSeconds(Constants.TOP_SPEED_REPEAT_SECONDS)).repeatedly());
+  private void cancelAll() {
+    superstructure.cancelAll();
+    stopRepeating();
   }
 
-  private void configureBindings() {
-    var drivebase = coordinator.drivebase;
-    var driverXbox = coordinator.inputs.driverXbox;
-    var control = drivebase.control();
-    var alignment = drivebase.alignment();
-    var buttons = CommandScheduler.getInstance().getDefaultButtonLoop();
-    drivebase.setDefaultCommand(coordinator.driverDriveCommand());
-    if (drivebase.isPhysicsSimulation()) {
-      buttons.bind(coordinator.inputs::updateSimDriveInputs);
-      buttons.bind(this::pollSimButtons);
+  private void stopRepeating() {
+    slower.cancel();
+    faster.cancel();
+  }
+
+  private void pollButtons() {
+    var control = drivebase().control();
+    var alignment = drivebase().alignment();
+    if (drivebase().isPhysicsSimulation()) {
+      superstructure.inputs.updateSimDriveInputs();
+      pollSimButtons();
       // Warning on the dashboard while fake readings are moving the robot's position.
-      buttons.bind(alignment::updateFakeVisionAlert);
+      alignment.updateFakeVisionAlert();
     }
     // When the driver station first says the alliance, and when it changes: in the sim (the bridge app's
     // Alliance Station) move to that origin corner; on the real robot, while disabled, zero the heading
     // for it like tapping A. See followAllianceChange.
-    buttons.bind(alignment::followAllianceChange);
+    alignment.followAllianceChange();
     // Two sets of buttons: Test mode's and everything else's. Each is polled only while the Driver
     // Station is in its mode, so switching modes switches the buttons (no robot restart needed).
-    EventLoop testLoop = new EventLoop();
-    EventLoop teleopLoop = new EventLoop();
-    buttons.bind(() -> (DriverStation.isTest() ? testLoop : teleopLoop).poll());
-    {
-      driverXbox.x(testLoop).whileTrue(Commands.runOnce(drivebase::lock, drivebase).repeatedly());
-      driverXbox.y(testLoop).whileTrue(drivebase.driveToDistanceCommand(1.0, 0.2));
-      testLoop.bind(() -> {
-        if (testStart.poll().pressed()) drivebase.zeroGyro();
-      });
-      driverXbox.back(testLoop).whileTrue(drivebase.centerModulesCommand());
+    if (DriverStation.isTest()) {
+      pollTestButtons();
+    } else {
+      pollTeleopButtons();
     }
-    {
-      teleopLoop.bind(this::pollTeleopButtons);
-      // D-pad left/right: top speed down/up to the next whole TOP_SPEED_STEP_FEET (1 ft/s). Hold to keep
-      // stepping: after TOP_SPEED_REPEAT_DELAY, every TOP_SPEED_REPEAT_SECONDS. Shown as Max Speed on
-      // the dashboard.
-      driverXbox.pov(0, 270, teleopLoop).and(coordinator::normalDpadAvailable)
-          .whileTrue(repeatWhileHeld(
-              () -> drivebase.adjustTopSpeed(-Constants.TOP_SPEED_STEP_FEET)));
-      driverXbox.pov(0, 90, teleopLoop).and(coordinator::normalDpadAvailable)
-          .whileTrue(repeatWhileHeld(
-              () -> drivebase.adjustTopSpeed(Constants.TOP_SPEED_STEP_FEET)));
+    if (teleopStarted.poll().started()) control.relock();
+    LoopTiming.mark("Buttons");
+    superstructure.pather.poll();
+    LoopTiming.mark("Field pather");
+    // When autonomous starts, forget any quick turn so it can't turn the robot back afterward. The gyro
+    // is not zeroed here: the auto sets the starting pose (heading included) itself.
+    if (autonomousStarted.poll().started()) control.headingWasReset();
+    // On disable, ask the drive for zero speed. The real robot's motors cut out by themselves, but the
+    // sim keeps running them at the last request, so a stick held while disabling kept the sim robot
+    // driving.
+    if (disabledStarted.poll().started()) drivebase().drive(new ChassisSpeeds());
+  }
 
-      teleopLoop.bind(this::pollMoreTeleopButtons);
-      // Defense lock (toggle): turn the wheels into an X and hold them so other robots can't push this
-      // one. Press again to unlock: the wheels straighten and the sticks drive again. While locked, this
-      // command owns the drivebase, so the sticks do nothing. Xbox B = right face button (A on a Switch
-      // controller). Disabling while locked ends this command, but the lock is remembered: the wheels
-      // stay in the X (the motors are off) and the tile keeps showing Locked until the motors coast 10 s
-      // later (setMotorBrake). The next teleop enable locks again.
-      driverXbox.b(teleopLoop).toggleOnTrue(control.xLockCommand());
-      buttons.bind(() -> {
-        if (teleopStarted.poll().started()) control.restoreXLock();
-      });
-      buttons.bind(() -> {
-        LoopTiming.mark("Buttons");
-        coordinator.pather.poll();
-        LoopTiming.mark("Field pather");
-      });
-    }
+  private void pollTestButtons() {
+    var actions = drivebase().testActions();
+    whileHeld(testLock, actions.lockWheels);
+    whileHeld(testDrive, actions.driveOneMeter);
+    if (testStart.poll().pressed()) drivebase().zeroGyro();
+    whileHeld(testCenter, actions.centerWheels);
+  }
 
-    buttons.bind(() -> {
-      // When autonomous starts, forget any quick turn so it can't turn the robot back afterward. The gyro
-      // is not zeroed here: the auto sets the starting pose (heading included) itself.
-      if (autonomousStarted.poll().started()) control.headingWasReset();
-      // On disable, ask the drive for zero speed. The real robot's motors cut out by themselves, but the
-      // sim keeps running them at the last request, so a stick held while disabling kept the sim robot
-      // driving.
-      if (disabledStarted.poll().started()) drivebase.drive(new ChassisSpeeds());
-    });
+  /** Gives the drive to the action on a press and takes it back on release. */
+  private void whileHeld(Button button, DriveAction action) {
+    if (button.poll().pressed()) drivebase().control().request(action);
+    if (button.released()) drivebase().control().cancel(action);
   }
 
   private void pollSimButtons() {
-    var drivebase = coordinator.drivebase;
+    var drivebase = drivebase();
     var alignment = drivebase.alignment();
     // Start (+ on a Switch controller): put the robot in the middle of your alliance zone, on the hub's
     // line, facing the hub.
@@ -169,25 +168,24 @@ public class RobotContainer {
 
   /** Every button of teleop and autonomous. The order matters where two act on the same thing. */
   private void pollTeleopButtons() {
-    coordinator.pollManualPoseFallback();
-    if (slowSpeed.poll().pressed()) coordinator.toggleSlowSpeed();
+    var drivebase = drivebase();
+    var alignment = drivebase.alignment();
+    superstructure.pollManualPoseFallback();
+    if (slowSpeed.poll().pressed()) superstructure.toggleSlowSpeed();
     // D-pad down: turn to the next field heading of 0, 90, 180 or 270 degrees. One press:
     // counterclockwise (starts once the double-press window, QUICK_TURN_DOUBLE_PRESS_SECONDS, passes).
     // Double press: clockwise. It then holds that heading, and the next press turns on from there. The
     // left stick still drives; moving the right stick or starting auto aim stops it. Down-left and
     // down-right count too: a quick press often lands on a diagonal.
-    if (quickTurn.poll().pressed()) coordinator.drivebase.control().quickTurnPressed();
-  }
-
-  private void pollMoreTeleopButtons() {
-    var drivebase = coordinator.drivebase;
-    var alignment = drivebase.alignment();
+    if (quickTurn.poll().pressed()) drivebase.control().quickTurnPressed();
+    slower.poll();
+    faster.poll();
     // The further-pressed left trigger wins. Agitation takes priority until released or toggled off.
-    if (agitateToggle.poll().pressed()) coordinator.toggleAgitate();
-    coordinator.followTrapdoorTrigger();
-    if (trapdoorTrigger.poll().released()) coordinator.releaseTrapdoor(); // while disabled too
-    if (operatorAgitate.poll().pressed()) coordinator.startAgitate();
-    if (operatorAgitate.released() && DriverStation.isEnabled()) coordinator.stopAgitate();
+    if (agitateToggle.poll().pressed()) superstructure.toggleAgitate();
+    superstructure.followTrapdoorTrigger();
+    if (trapdoorTrigger.poll().released()) superstructure.releaseTrapdoor(); // while disabled too
+    if (operatorAgitate.poll().pressed()) superstructure.startAgitate();
+    if (operatorAgitate.released() && DriverStation.isEnabled()) superstructure.stopAgitate();
     // Zero facing away from the driver. On red alliance that is 180 degrees, so plain zeroGyro() would
     // flip field-relative driving. Also drops any heading the D-pad quick turn was holding, so the robot
     // stays facing where it is instead of turning back.
@@ -205,7 +203,14 @@ public class RobotContainer {
     // up with). No keyboard key.
     if (poseOnly.poll().pressed()) alignment.togglePoseOnly();
     // Toggle the whole operator controller on/off (driving and trapdoor).
-    if (operatorToggle.poll().pressed()) coordinator.inputs.toggleOperator();
+    if (operatorToggle.poll().pressed()) superstructure.inputs.toggleOperator();
+    // Defense lock (toggle): turn the wheels into an X and hold them so other robots can't push this one.
+    // Press again to unlock: the wheels straighten and the sticks drive again. While locked, nothing else
+    // gets the drive, so the sticks do nothing. Xbox B = right face button (A on a Switch controller).
+    // Disabling while locked ends it, but the lock is remembered: the wheels stay in the X (the motors are
+    // off) and the tile keeps showing Locked until the motors coast 10 s later (setMotorBrake). The next
+    // teleop enable locks again.
+    if (xLock.poll().pressed()) drivebase.control().toggleXLock();
   }
 
   /** On once the button has been held this long. */
@@ -215,8 +220,8 @@ public class RobotContainer {
   }
 
   /** The D-pad at one of these angles, unless it is moving the robot's position by hand. */
-  private Button dpad(int... angles) {
-    return new Button(() -> coordinator.normalDpadAvailable()
-        && IntStream.of(angles).anyMatch(angle -> angle == driver.getPOV()));
+  private BooleanSupplier dpadAt(int... angles) {
+    return () -> superstructure.normalDpadAvailable()
+        && IntStream.of(angles).anyMatch(angle -> angle == driver.getPOV());
   }
 }
