@@ -221,6 +221,39 @@ class ModesAndButtonsTest {
     assertEquals("Sticks centered", source());
   }
 
+  // Holding and pressing
+
+  /** Which loop after the press each top speed step came in. */
+  private static java.util.List<Integer> topSpeedSteps(int loops) {
+    var steps = new java.util.ArrayList<Integer>();
+    double before = SmartDashboard.getNumber("swerve/Max Speed (ft per s)", 0);
+    for (int loop = 1; loop <= loops; loop++) {
+      step(1);
+      double now = SmartDashboard.getNumber("swerve/Max Speed (ft per s)", 0);
+      if (now != before) steps.add(loop);
+      before = now;
+    }
+    return steps;
+  }
+
+  @Test
+  void holdingTheDpadStepsTheTopSpeedAndADisableStopsIt() {
+    mode(TELEOP);
+    step(5);
+    driver.setPOV(270);
+    // The dashboard shows a step one loop after it was made.
+    assertEquals(java.util.List.of(2, 22, 29, 35, 41, 47, 53, 59), topSpeedSteps(60));
+    mode(DISABLED);
+    step(3);
+    assertTrue(topSpeedSteps(40).isEmpty());
+    mode(TELEOP);
+    assertTrue(topSpeedSteps(40).isEmpty(), "held through a disable: needs a new press");
+    driver.setPOV(-1);
+    step(2);
+    driver.setPOV(90);
+    assertEquals(java.util.List.of(2, 22, 29, 35), topSpeedSteps(40));
+  }
+
   // Agitating
 
   @Test

@@ -21,6 +21,9 @@ public final class RobotHarness {
   /** Runs before each loop, before time moves on: for work a test has to wait for. */
   public static Runnable beforeEachLoop = () -> {};
 
+  /** How long the robot's own work took in the last loop. */
+  public static long lastLoopNanos;
+
   private static Robot robot;
   public static XboxControllerSim driver;
   public static XboxControllerSim operator;
@@ -40,6 +43,9 @@ public final class RobotHarness {
     release();
     DriverStationSim.notifyNewData();
     robot = new Robot(false);
+    // WPILib's Robot starts a network server, which would share its ports and its saved settings
+    // (networktables.json, such as the chosen auto) with other test runs and with the simulator.
+    NetworkTableInstance.getDefault().stopServer();
     robot.close(); // only its loop timer, which simulated time would wait for: step() runs the loop instead
     robot.robotInit();
     mode(Mode.DISABLED);
@@ -71,7 +77,9 @@ public final class RobotHarness {
   /** One loop without moving time on. */
   public static void loop() {
     DriverStationSim.notifyNewData();
+    long start = System.nanoTime();
     robot.loopFunc();
+    lastLoopNanos = System.nanoTime() - start;
   }
 
   /** Lets go of everything, unlocks the wheels, leaves pose-only driving and disables, so nothing is left running. */
