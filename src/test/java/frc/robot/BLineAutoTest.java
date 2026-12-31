@@ -1,21 +1,25 @@
 package frc.robot;
 
+import static frc.robot.RobotHarness.Mode.AUTO;
+import static frc.robot.RobotHarness.Mode.DISABLED;
+import static frc.robot.RobotHarness.Mode.TELEOP;
+import static frc.robot.RobotHarness.dashboardButton;
+import static frc.robot.RobotHarness.drive;
+import static frc.robot.RobotHarness.flag;
+import static frc.robot.RobotHarness.mode;
+import static frc.robot.RobotHarness.step;
+import static frc.robot.RobotHarness.text;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.subsystems.drive.BLinePaths;
 import java.nio.charset.StandardCharsets;
@@ -32,71 +36,62 @@ class BLineAutoTest {
   private static final String SWEEP = "Rebuilt 1 Sweep";
   private static final List<String> AUTOS = List.of("Depot High Trench Single Swipe", "High Trench Double Swipe",
       "Low Trench Double Swipe", "New Auto", "New New Auto", SWEEP);
-  private static RobotContainer container;
-
   private record Result(double seconds, double worstMeters, double averageMeters, double endMeters,
       double endDegrees, double minGap, int aimedLoops, double worstAimDegrees) {}
 
   @BeforeAll
   static void setUp() {
-    assertTrue(HAL.initialize(500, 0));
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAutonomous(true);
-    DriverStationSim.setEnabled(false);
-    DriverStationSim.notifyNewData();
     SmartDashboard.putString("Auto/Last Selected", SWEEP);
-    container = new RobotContainer();
+    RobotHarness.start();
   }
 
   @AfterEach
   void stop() {
-    CommandScheduler.getInstance().cancelAll();
     Autonomous.autoOverride = null;
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
-    container.drivebase().setSimFriction(0);
-    container.drivebase().simRampSeconds = 0;
-    DriverStationSim.setEnabled(false);
+    drive().setSimFriction(0);
+    drive().simRampSeconds = 0;
+    mode(DISABLED);
     step(25);
   }
 
-  private static void step(int loops) {
-    for (int i = 0; i < loops; i++) {
-      SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
-      CommandScheduler.getInstance().run();
-    }
-  }
-
-  private static Command start(String auto, AllianceStationID station) {
-    DriverStationSim.setEnabled(false);
+  /** Chooses the auto and enables autonomous, which starts it unless Test Start Anywhere is on. Runs its first loop. */
+  private static void start(String auto, AllianceStationID station) {
+    mode(DISABLED);
     DriverStationSim.setAllianceStationId(station);
     step(5);
     Autonomous.autoOverride = auto;
-    DriverStationSim.setEnabled(true);
-    DriverStationSim.notifyNewData();
-    DriverStation.refreshData();
-    Command command = container.startAutoCommand();
-    CommandScheduler.getInstance().schedule(command);
-    return command;
+    mode(AUTO);
+    step(1);
+  }
+
+  /** The same with Test Start Anywhere on, where the dashboard button starts the auto. */
+  private static void startFromHere(String auto) {
+    start(auto, AllianceStationID.Blue1);
+    assertFalse(running(), "nothing runs until the button is pressed");
+    dashboardButton("Auto/Run Auto From Here", true);
+    step(2);
+    assertTrue(running());
+  }
+
+  /** The dashboard says what drove in the loop before, so this turns false one loop after the auto ends. */
+  private static boolean running() {
+    return text("Drive/Input Source").equals("Auto") || text("Drive/Input Source").equals("Run Auto From Here");
   }
 
   /** Runs the auto to its end, measuring how far the robot gets from the paths as they are drawn. */
-  private static Result drive(String auto, AllianceStationID station) throws Exception {
-    Command command = start(auto, station);
+  private static Result run(String auto, AllianceStationID station) throws Exception {
+    start(auto, station);
     var paths = AutoSequence.load(auto).paths();
     var lines = new ArrayList<List<Translation2d>>();
     for (var path : paths) lines.add(BLinePaths.points(path.path()));
     double worst = 0, total = 0, worstAim = 0, gap = 99;
-    int loops = 0, aimed = 0;
+    int loops = 1, aimed = 0;
     var trace = new CRC32(); // changes if the robot is anywhere else in any loop
-    while (command.isScheduled() && loops < 3000) {
+    while (running() && loops < 3000) {
       step(1);
       loops++;
-      Pose2d pose = container.drivebase().getPose();
+      Pose2d pose = drive().getPose();
       trace.update(String.format(Locale.ROOT, "%.6f,%.6f,%.6f;", pose.getX(), pose.getY(),
           pose.getRotation().getRadians()).getBytes(StandardCharsets.UTF_8));
       Translation2d robot = pose.getTranslation();
@@ -109,8 +104,8 @@ class BLineAutoTest {
         if (aimed > 50) worstAim = Math.max(worstAim, Math.abs(SmartDashboard.getNumber("Aim/Error (deg)", 0)));
       }
     }
-    assertFalse(command.isScheduled(), auto + " finished");
-    Pose2d end = container.drivebase().getPose();
+    assertFalse(running(), auto + " finished");
+    Pose2d end = drive().getPose();
     var last = lines.get(lines.size() - 1);
     var elements = paths.get(paths.size() - 1).path().getPathElements();
     var endHeading = ((frc.robot.lib.BLine.Path.Waypoint) elements.get(elements.size() - 1)).rotationTarget().rotation();
@@ -137,7 +132,7 @@ class BLineAutoTest {
     assertTrue(AutoSequence.names().containsAll(AUTOS));
     for (var station : List.of(AllianceStationID.Blue1, AllianceStationID.Red1)) {
       for (String auto : AUTOS) {
-        var result = drive(auto, station);
+        var result = run(auto, station);
         assertTrue(result.worstMeters < 0.25, auto + " stays near its paths: " + result);
         assertTrue(result.endMeters < 0.15, auto + " ends on the end point: " + result);
         stop();
@@ -148,7 +143,7 @@ class BLineAutoTest {
   @Test
   void theSweepFinishesInTimeAndAimsAtTheHub() throws Exception {
     for (var station : List.of(AllianceStationID.Blue1, AllianceStationID.Red1)) {
-      var result = drive(SWEEP, station);
+      var result = run(SWEEP, station);
       assertTrue(result.seconds < 23, result.toString());
       assertTrue(result.endDegrees < 5, result.toString());
       assertTrue(result.aimedLoops > 100 && result.worstAimDegrees < 10, "Auto Aim held the hub: " + result);
@@ -163,51 +158,55 @@ class BLineAutoTest {
     var path = BLinePaths.load("New Path").orElseThrow();
     var first = BLinePaths.startPose(path);
     step(5);
-    container.drivebase().resetOdometry(new Pose2d(first.getX() + 0.1, first.getY() + 1, first.getRotation()));
-    var command = start("New Auto", AllianceStationID.Blue1);
+    drive().resetOdometry(new Pose2d(first.getX() + 0.1, first.getY() + 1, first.getRotation()));
+    startFromHere("New Auto");
     int loops = 0;
-    while (command.isScheduled() && loops++ < 1000) step(1);
-    assertFalse(command.isScheduled());
+    while (running() && loops++ < 1000) step(1);
+    assertFalse(running());
     var points = BLinePaths.points(path);
-    assertTrue(container.drivebase().getPose().getTranslation().getDistance(points.get(points.size() - 1)) < 0.1);
+    assertTrue(drive().getPose().getTranslation().getDistance(points.get(points.size() - 1)) < 0.1);
   }
 
   @Test
   void finishesWithWheelFrictionAndSlowMotors() throws Exception {
-    container.drivebase().setSimFriction(0.3);
-    container.drivebase().simRampSeconds = 0.25;
-    var result = drive(SWEEP, AllianceStationID.Blue1);
+    drive().setSimFriction(0.3);
+    drive().simRampSeconds = 0.25;
+    var result = run(SWEEP, AllianceStationID.Blue1);
     assertTrue(result.worstMeters < 0.35 && result.endMeters < 0.15, result.toString());
   }
 
   /** Cancelled while aiming, nothing may keep turning the robot or steer the next auto. */
   @Test
-  void cancellingWhileAimingStopsTheRobot() {
-    Command command = start(SWEEP, AllianceStationID.Blue1);
+  void teleopWhileAimingStopsTheRobotAndClearsTheAuto() {
+    start(SWEEP, AllianceStationID.Blue1);
     int waited = 0;
-    while (!SmartDashboard.getBoolean("Aim/Aiming", false) && waited++ < 1000) step(1);
-    assertTrue(command.isScheduled() && SmartDashboard.getBoolean("Aim/Aiming", false), "aiming on the path");
-    command.cancel();
+    while (!flag("Aim/Aiming") && waited++ < 1000) step(1);
+    assertTrue(running() && flag("Aim/Aiming"), "aiming on the path");
+    var line = drive().getSwerveDrive().field.getObject("Auto Path 1 Trajectory");
+    assertFalse(line.getPoses().isEmpty(), "the path is drawn");
+    mode(TELEOP);
     step(50);
+    assertFalse(running());
     assertStopped();
     assertFalse(SmartDashboard.getBoolean("Aim/Aiming", true));
+    assertTrue(line.getPoses().isEmpty(), "the path is cleared");
   }
 
   @Test
   void disablingStopsTheAutoAndTheRobot() {
-    Command command = start(SWEEP, AllianceStationID.Blue1);
+    start(SWEEP, AllianceStationID.Blue1);
     step(100);
-    DriverStationSim.setEnabled(false);
+    mode(DISABLED);
     step(75);
-    assertFalse(command.isScheduled());
+    assertFalse(running());
     assertStopped();
-    DriverStationSim.setEnabled(true);
+    mode(TELEOP);
     step(25);
     assertStopped();
   }
 
   private static void assertStopped() {
-    ChassisSpeeds speed = container.drivebase().getFieldVelocity();
+    ChassisSpeeds speed = drive().getFieldVelocity();
     assertEquals(0, Math.hypot(speed.vxMetersPerSecond, speed.vyMetersPerSecond), 0.1);
     assertEquals(0, speed.omegaRadiansPerSecond, 0.15);
   }
@@ -219,9 +218,9 @@ class BLineAutoTest {
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     step(5);
     var far = new Pose2d(7, 5, Rotation2d.kZero);
-    container.drivebase().resetOdometry(far);
-    start(SWEEP, AllianceStationID.Blue1);
-    assertTrue(container.drivebase().getPose().getTranslation().getDistance(far.getTranslation()) < 0.05);
+    drive().resetOdometry(far);
+    startFromHere(SWEEP);
+    assertTrue(drive().getPose().getTranslation().getDistance(far.getTranslation()) < 0.05);
     assertTrue(SmartDashboard.getString("Auto/Start Status", "").contains("off the start: running"));
   }
 
