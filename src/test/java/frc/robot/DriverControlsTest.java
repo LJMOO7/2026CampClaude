@@ -410,16 +410,25 @@ class DriverControlsTest {
     startAutoAt(BLUE_START, true, false);
     startAutoAt(BLUE_START, true, false); // a fresh auto each time: no "already composed"
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
-    var button = (edu.wpi.first.wpilibj2.command.Command) edu.wpi.first.wpilibj.smartdashboard.SmartDashboard
-        .getData("Auto/Run Auto From Here");
-    CommandScheduler.getInstance().schedule(button);
+    var running = edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+        .getEntry("/SmartDashboard/Auto/Run Auto From Here/running");
+    pressRunAutoFromHere(running, true);
     step(2);
-    assertTrue(CommandScheduler.getInstance().isScheduled(button), "button starts the auto");
-    CommandScheduler.getInstance().cancel(button);
+    SmartDashboard.updateValues();
+    assertTrue(running.getBoolean(false), "button starts the auto");
+    pressRunAutoFromHere(running, false);
+    SmartDashboard.updateValues();
+    assertFalse(running.getBoolean(true), "and stops it");
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
-    CommandScheduler.getInstance().schedule(button);
+    pressRunAutoFromHere(running, true);
     step(2);
     assertTrue(startStatus().contains("Turn on Test Start Anywhere"), startStatus());
+  }
+
+  private static void pressRunAutoFromHere(edu.wpi.first.networktables.NetworkTableEntry running, boolean on) {
+    SmartDashboard.updateValues();
+    running.setBoolean(on);
+    SmartDashboard.updateValues();
   }
 
   static boolean agitating() { return SmartDashboard.getBoolean("TrapDoor/Agitating", false); }

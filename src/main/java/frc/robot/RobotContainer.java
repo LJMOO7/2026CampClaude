@@ -12,6 +12,7 @@ import edu.wpi.first.wpilibj.event.EventLoop;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
+import frc.robot.subsystems.drive.ActionCommand;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.LoopTiming;
 import java.util.function.BooleanSupplier;
@@ -50,11 +51,12 @@ public class RobotContainer {
   }
 
   public Command getAutonomousCommand() {
-    return coordinator.autos.getAutonomousCommand();
+    var auto = coordinator.autos.autonomousAction();
+    return auto == null ? null : new ActionCommand(drivebase(), auto);
   }
 
   Command startAutoCommand() {
-    return coordinator.autos.startAutoCommand();
+    return new ActionCommand(drivebase(), coordinator.autos.start());
   }
 
   public void stopPathAutoAim() {

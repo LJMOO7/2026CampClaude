@@ -14,6 +14,7 @@ import frc.robot.pathing.BezierRoute;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.pathing.TripPlanner;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.FinalApproach;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.BackgroundThread;
@@ -170,7 +171,7 @@ public final class RouteDrive {
     // Keep one drive command scheduled. Swap followers in the same tick so the new
     // trajectory starts from the pose it was planned for, before the robot coasts past it.
     return new Command() {
-      private Command follower;
+      private DriveAction follower;
 
       {
         addRequirements(drive);
@@ -186,7 +187,7 @@ public final class RouteDrive {
         lastPosition = drive.getPose().getTranslation();
         stationary.restart();
         follower = drive.followPath(path);
-        follower.initialize();
+        follower.start();
       }
 
       @Override
@@ -204,17 +205,17 @@ public final class RouteDrive {
           follower.end(true);
           start(path);
         }
-        follower.execute();
+        follower.update();
       }
 
       @Override
       public boolean isFinished() {
-        return replan || stalled() || follower.isFinished() || onLastStraight();
+        return replan || stalled() || follower.done() || onLastStraight();
       }
 
       @Override
       public void end(boolean interrupted) {
-        follower.end(interrupted || replan || !follower.isFinished());
+        follower.end(interrupted || replan || !follower.done());
         canExtend = false;
         // If the old path ended before the extension was ready, never settle across
         // the field toward the new destination. Plan from the actual pose instead.
