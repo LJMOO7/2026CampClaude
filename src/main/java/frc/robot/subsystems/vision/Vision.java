@@ -14,9 +14,9 @@ import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
-import frc.robot.Robot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +43,7 @@ public class Vision {
   public VisionSystemSim visionSim;
 
   public Vision() {
-    if (Robot.isSimulation()) {
+    if (RobotBase.isSimulation()) {
       visionSim = new VisionSystemSim("Vision");
       visionSim.addAprilTags(fieldLayout);
 
@@ -104,7 +104,7 @@ public class Vision {
    */
   public Optional<EstimatedRobotPose> getEstimatedGlobalPose(Cameras camera) {
     Optional<EstimatedRobotPose> poseEst = camera.getEstimatedGlobalPose();
-    if (Robot.isSimulation()) {
+    if (RobotBase.isSimulation()) {
       Field2d debugField = visionSim.getDebugField();
       // Uncomment to enable outputting of vision targets in sim.
       poseEst.ifPresentOrElse(
@@ -189,7 +189,7 @@ public class Vision {
       this.singleTagStdDevs = singleTagStdDevs;
       this.multiTagStdDevs = multiTagStdDevsMatrix;
 
-      if (Robot.isSimulation()) {
+      if (RobotBase.isSimulation()) {
         SimCameraProperties cameraProp = new SimCameraProperties();
         // A 640 x 480 camera with a 100 degree diagonal FOV.
         cameraProp.setCalibration(960, 720, Rotation2d.fromDegrees(100));
@@ -207,7 +207,7 @@ public class Vision {
     }
 
     public void addToVisionSim(VisionSystemSim systemSim) {
-      if (Robot.isSimulation()) {
+      if (RobotBase.isSimulation()) {
         systemSim.addCamera(cameraSim, robotToCamTransform);
       }
     }
@@ -253,7 +253,7 @@ public class Vision {
 
     /** Reads new results and sorts them by capture time. */
     private void updateUnreadResults() {
-      resultsList = Robot.isReal() ? camera.getAllUnreadResults() : cameraSim.getCamera().getAllUnreadResults();
+      resultsList = RobotBase.isReal() ? camera.getAllUnreadResults() : cameraSim.getCamera().getAllUnreadResults();
       resultsList.sort(java.util.Comparator.comparingDouble(PhotonPipelineResult::getTimestampSeconds));
       updateEstimatedGlobalPose();
     }
