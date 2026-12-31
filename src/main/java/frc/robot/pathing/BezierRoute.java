@@ -127,18 +127,6 @@ final class BezierRoute {
     return out;
   }
 
-  /** True when the trip reverses at one of its points (a hairpin): no single smooth curve can drive that. */
-  static boolean hasHairpin(Translation2d from, List<Translation2d> route) {
-    var all = new ArrayList<Translation2d>();
-    all.add(from);
-    all.addAll(route);
-    for (int i = 1; i + 1 < all.size(); i++) {
-      Translation2d in = unit(all.get(i).minus(all.get(i - 1))), out = unit(all.get(i + 1).minus(all.get(i)));
-      if (Math.toDegrees(Math.abs(in.getAngle().minus(out.getAngle()).getRadians())) > HAIRPIN_DEGREES) return true;
-    }
-    return false;
-  }
-
   private static Translation2d unit(Translation2d v) {
     return v.getNorm() < 1e-9 ? new Translation2d() : v.div(v.getNorm());
   }

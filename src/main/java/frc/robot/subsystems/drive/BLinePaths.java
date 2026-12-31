@@ -82,12 +82,6 @@ public final class BLinePaths {
     return onField(path).getTranslations();
   }
 
-  /** The way the path leaves its start, in field coordinates. */
-  public static Rotation2d startTravel(Path path) {
-    var points = points(path);
-    return points.get(1).minus(points.get(0)).getAngle();
-  }
-
   /** True while an auto's path is driving the wheels. */
   boolean isFollowingAuto() {
     return followingAuto;

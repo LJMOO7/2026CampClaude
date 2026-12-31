@@ -11,7 +11,6 @@ import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import frc.robot.simulation.AutoScenarios;
 import frc.robot.subsystems.drive.TurnSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -347,7 +346,7 @@ class DriverControlsTest {
   void testModeNeverMovesTheRobotEvenWithResetOdometryChecked() throws Exception {
     var checked = writeAuto("Temp Reset Checked", FIRST_PATH, true);
     try {
-      AutoScenarios.autoOverride = "Temp Reset Checked";
+      Autonomous.autoOverride = "Temp Reset Checked";
       // Switch off: the sim puts the robot on the start (this also tells us the start).
       SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
       var start = enableInAutoAt(new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
@@ -365,7 +364,7 @@ class DriverControlsTest {
       assertTrue(pose.getTranslation().getDistance(far.getTranslation()) < 0.05,
           "switch on, box checked, far away: stays where it is, was " + pose);
     } finally {
-      AutoScenarios.autoOverride = null;
+      Autonomous.autoOverride = null;
       checked.delete();
     }
   }
@@ -377,14 +376,14 @@ class DriverControlsTest {
     var high = writeAuto("Temp Change High", SECOND_PATH, true);
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     try {
-      AutoScenarios.autoOverride = "Temp Change Low";
+      Autonomous.autoOverride = "Temp Change Low";
       var pose = enableInAutoAt(far);
       assertEquals(pathStartY(FIRST_PATH), pose.getY(), 0.1, "first auto's start, was " + pose);
-      AutoScenarios.autoOverride = "Temp Change High"; // changed while disabled
+      Autonomous.autoOverride = "Temp Change High"; // changed while disabled
       pose = enableInAutoAt(pose);
       assertEquals(pathStartY(SECOND_PATH), pose.getY(), 0.1, "the new auto's start, was " + pose);
     } finally {
-      AutoScenarios.autoOverride = null;
+      Autonomous.autoOverride = null;
       low.delete();
       high.delete();
     }

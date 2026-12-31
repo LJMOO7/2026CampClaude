@@ -144,18 +144,6 @@ public final class AutoRoute {
     return points == null ? null : grid.shortcuts(points);
   }
 
-  /**
-   * Like {@link #route(Translation2d, Translation2d, List)}, but a smooth line of closely
-   * spaced points, not a few corners: the grid's own path with its staircase rounded off, kept
-   * on open ground. Follow it with curvature in mind (slow where it bends).
-   */
-  public List<Translation2d> smoothRoute(Translation2d from, Translation2d to,
-      List<Pair<Translation2d, Translation2d>> keepOut) {
-    AutoRoute grid = withKeepOut(keepOut);
-    var points = grid.cellRoute(from, to);
-    return points == null ? null : grid.smooth(points);
-  }
-
   /** True when y is in a trench lane (outside the bump rows). */
   static boolean inTrenchLane(double y) {
     return y < Constants.AutoStart.TRENCH_LANE_MAX_Y || y > Constants.AutoStart.TRENCH_LANE_MIN_Y_HIGH;

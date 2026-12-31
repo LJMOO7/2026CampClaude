@@ -10,7 +10,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
 | [`pathing`](src/main/java/frc/robot/pathing) | Route generation and following, obstacle clearance, and the driver’s field pather |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
-| [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
+| [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input and simulated traffic |
 | [`src/main/deploy`](src/main/deploy) | Autos and paths, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
@@ -20,7 +20,7 @@ Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK
 
 The [team guide](https://github.com/LJMOO7/1208-robot-documentation) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools, including the [CI and test guide](https://github.com/LJMOO7/1208-robot-documentation/blob/main/index.html#ci).
 
-The scenario report page and route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). **Run Scenarios** in the simulator writes its report to `logs/scenario-report/`, and training waves write to `training/batch/`; both are ignored by Git. The Python field-picker deployment regression harness also lives in that tools repo (`tests/test_field_picker.py`). Robot CI checks out a pinned tools commit and runs it against this project; the robot checkout itself needs no Python source.
+The route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). Training waves write to `training/batch/`, which is ignored by Git. The Python field-picker deployment regression harness also lives in that tools repo (`tests/test_field_picker.py`). Robot CI checks out a pinned tools commit and runs it against this project; the robot checkout itself needs no Python source.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
 
@@ -32,7 +32,7 @@ These used to live here and now have their own repos:
 | --- | --- |
 | [sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge) | macOS and Windows apps that feed controllers and the keyboard into the simulator |
 | [field-pather](https://github.com/LJMOO7/field-pather) | The field pather page; deploys download the pinned commit into `src/main/deploy/` |
-| [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | The scenario report page and route training scripts |
+| [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | Route training scripts |
 | [1208-robot-documentation](https://github.com/LJMOO7/1208-robot-documentation) | The team guide |
 
 ## Simulator controller bridge

@@ -1275,7 +1275,7 @@
             "title": "Auto Chooser",
             "x": 0.0,
             "y": 0.0,
-            "width": 384.0,
+            "width": 512.0,
             "height": 128.0,
             "type": "ComboBox Chooser",
             "properties": {
@@ -1372,61 +1372,6 @@
               "robot_color": 4294198070,
               "trajectory_color": 4294967295,
               "show_robot_outside_widget": true
-            }
-          },
-          {
-            "title": "Run Scenarios (sim)",
-            "x": 0.0,
-            "y": 512.0,
-            "width": 256.0,
-            "height": 128.0,
-            "type": "Command",
-            "properties": {
-              "topic": "/SmartDashboard/Auto/Run Scenarios",
-              "period": 0.06,
-              "show_type": false,
-              "maximize_button_space": false
-            }
-          },
-          {
-            "title": "Scenario",
-            "x": 256.0,
-            "y": 512.0,
-            "width": 256.0,
-            "height": 128.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/Auto/Scenario",
-              "period": 0.06,
-              "data_type": "string",
-              "show_submit_button": false
-            }
-          },
-          {
-            "title": "Scenario Results",
-            "x": 0.0,
-            "y": 640.0,
-            "width": 512.0,
-            "height": 384.0,
-            "type": "Text Display",
-            "properties": {
-              "topic": "/SmartDashboard/Auto/Scenario Results",
-              "period": 0.06,
-              "data_type": "string",
-              "show_submit_button": false
-            }
-          },
-          {
-            "title": "Keep Running Scenarios",
-            "x": 384.0,
-            "y": 0.0,
-            "width": 128.0,
-            "height": 128.0,
-            "type": "Boolean Checkbox",
-            "properties": {
-              "topic": "/SmartDashboard/Auto/Keep Running Scenarios",
-              "period": 0.06,
-              "data_type": "boolean"
             }
           }
         ]
@@ -1536,7 +1481,7 @@
             }
           },
           {
-            "title": "Pick a spot or X/Y here (or on pather.html)  \u2022  Tap RB in teleop to drive  \u2022  Tap again to skip a point",
+            "title": "Pick a spot or X/Y here (or on pather.html)  •  Tap RB in teleop to drive  •  Tap again to skip a point",
             "x": 0.0,
             "y": 512.0,
             "width": 1024.0,

@@ -6,7 +6,6 @@ package frc.robot;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.FieldObject2d;
@@ -15,9 +14,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.pathing.AutoStart;
-import frc.robot.pathing.AvoidObstacles;
-import frc.robot.pathing.RoutePath;
-import frc.robot.simulation.AutoScenarios;
 import frc.robot.subsystems.drive.BLinePaths;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.io.IOException;
@@ -30,18 +26,20 @@ import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 
-/** Owns auto selection, the steps of an auto and simulation scenario playback. */
+/** Owns auto selection, the steps of an auto and the pose it starts from. */
 final class Autonomous {
   private final SwerveSubsystem drivebase;
   private static final String NO_AUTO = "None";
   private static final String TEST_START_KEY = "Auto/Test Start Anywhere";
   private static final String LAST_AUTO_KEY = "Auto/Last Selected";
-  private static final String KEEP_RUNNING_KEY = "Auto/Keep Running Scenarios";
   @AutoLog
   public static class AutoSelectionInputs {
     public String selectedAuto = NO_AUTO;
     public boolean testStartAnywhere;
   }
+
+  /** Sim only: the auto a test runs instead of the chosen one. */
+  static String autoOverride;
 
   private final AutoSelectionInputsAutoLogged autoInputs = new AutoSelectionInputsAutoLogged();
   private final SendableChooser<String> autoChooser;
@@ -100,10 +98,6 @@ final class Autonomous {
             "Turn on Test Start Anywhere first (and not on the field).")),
         this::testStartEnabled).withName("Run Auto From Here"));
     SmartDashboard.putString("Auto/Start Status", "Waiting for the auto to start");
-    if (drivebase.isPhysicsSimulation()) {
-      SmartDashboard.putData("Auto/Run Scenarios", scenarioCommand());
-      SmartDashboard.putString("Auto/Scenario", "Press Run Scenarios to watch the hard starts");
-    }
   }
 
   /**
@@ -179,167 +173,14 @@ final class Autonomous {
   }
 
   /**
-   * The way the auto leaves its start (in the sim, scenarios may use another auto's).
-   */
-  private Rotation2d travelOf(String autoName) throws Exception {
-    if (drivebase.isPhysicsSimulation() && AutoScenarios.goal != null) {
-      return Rotation2d.fromDegrees(AutoScenarios.goal.travelDeg());
-    }
-    return BLinePaths.startTravel(auto(autoName).paths().get(0).path());
-  }
-
-  /**
-   * Sim only: runs the hard situations from {@link AutoScenarios} one after another with the chosen
-   * auto: puts the robot on each spot, starts the auto from there, and says how it went. Watch it on
-   * the Field widget; results are in Auto/Scenario and Auto/Scenario Results.
-   */
-  Command scenarioCommand() {
-    var fixedSpots = AutoScenarios.spots();
-    int total = fixedSpots.size() + AutoScenarios.randomCount();
-    // this pass's spots: the fixed ones, then new made-up ones each pass (filled in at the pass start)
-    var spots = new java.util.ArrayList<AutoScenarios.Spot>(fixedSpots);
-    for (int i = fixedSpots.size(); i < total; i++) {
-      spots.add(new AutoScenarios.Spot("Random", 8, 4, 0));
-    }
-    var run = new AutoScenarios.Run();
-    var lines = new java.util.ArrayList<String>();
-    var report = new java.util.ArrayList<java.util.Map<String, Object>>();
-    var reportFile = java.nio.file.Path.of("logs", "scenario-report", "data.json");
-    boolean[] previousToggle = { false };
-    int[] scenarioCycles = { 0 };
-    int[] pass = { 0 };
-    String[] currentLabel = { "" };
-    boolean[] stop = { false };
-    var controlFile = java.nio.file.Path.of("logs", "scenario-report", "control.json");
-    var steps = new java.util.ArrayList<Command>();
-    SmartDashboard.putBoolean(KEEP_RUNNING_KEY, SmartDashboard.getBoolean(KEEP_RUNNING_KEY, false));
-    steps.add(Commands.runOnce(() -> {
-      pass[0]++;
-      AutoScenarios.goal = AutoScenarios.goalForPass(pass[0]);
-      // Pass 1 is the chosen auto; later passes each use one of the made-up starts on the starting line.
-      var testAutos = new java.util.ArrayList<String>();
-      for (String n : AutoSequence.names()) {
-        if (n.startsWith(AutoScenarios.TEST_AUTO_PREFIX)) {
-          testAutos.add(n);
-        }
-      }
-      java.util.Collections.sort(testAutos);
-      AutoScenarios.autoOverride = AutoScenarios.forcedAuto() != null ? AutoScenarios.forcedAuto()
-          : (pass[0] > 1 && !testAutos.isEmpty() && AutoScenarios.ROTATE_AUTOS)
-              ? testAutos.get((pass[0] - 2) % testAutos.size())
-              : null;
-      var made = AutoScenarios.randomSpots(pass[0]);
-      for (int k = 0; k < made.size(); k++) {
-        spots.set(fixedSpots.size() + k, made.get(k));
-      }
-      lines.clear();
-      report.clear();
-      AutoScenarios.writeReport(reportFile, "Pass " + pass[0] + ": starting", report, null, total);
-      if (pass[0] == 1) {
-        previousToggle[0] = SmartDashboard.getBoolean(TEST_START_KEY, false);
-      }
-      SmartDashboard.putBoolean(TEST_START_KEY, true);
-      SmartDashboard.putString("Auto/Scenario Results", "");
-    }));
-    for (int i = 0; i < total; i++) {
-      final int index = i;
-      steps.add(Commands.runOnce(() -> {
-        var spot = spots.get(index);
-        String label = (index + 1) + "/" + total + " " + spot.name();
-        currentLabel[0] = label;
-        SmartDashboard.putString("Auto/Scenario", label);
-        try {
-          String name = selectedAuto();
-          Pose2d start = AutoScenarios.goal != null ? AutoScenarios.goal.pose() : startPoseOf(name);
-          Rotation2d travel = travelOf(name);
-          run.goalName = AutoScenarios.goal != null ? AutoScenarios.goal.name()
-              : (AutoScenarios.autoOverride != null ? AutoScenarios.autoOverride : "the auto's start");
-          drivebase.resetOdometry(AutoScenarios.pose(spot));
-          drivebase.zeroSimVelocity();
-          scenarioCycles[0] = 0;
-          drivebase.control().headingWasReset();
-          run.reset(start.getTranslation(), new Translation2d(1, 0).rotateBy(travel),
-              AvoidObstacles.gap(AutoScenarios.pose(spot).getTranslation()));
-          run.driveMeters = AutoScenarios.pose(spot).getTranslation().getDistance(start.getTranslation());
-        } catch (Exception e) {
-          DriverStation.reportWarning("Scenario setup failed: " + e, false);
-        }
-      }));
-      steps.add(Commands.waitSeconds(0.6));
-      steps.add(Commands.deadline(
-          Commands.waitUntil(() -> run.arrived).withTimeout(AutoScenarios.MAX_SECONDS),
-          Commands.defer(() -> AutoScenarios.goal == null ? startAutoCommand() : goalCommand(), Set.of(drivebase)),
-          Commands.run(() -> {
-            var p = drivebase.getPose();
-            var v = drivebase.getFieldVelocity();
-            run.sample(0.02, p.getTranslation(), new Translation2d(v.vxMetersPerSecond, v.vyMetersPerSecond),
-                p.getRotation().getRadians(), drivebase.getLastCommandedSpeed(), drivebase.getLastAvoidChange());
-            if (++scenarioCycles[0] % 10 == 0) { // live, for the report page
-              AutoScenarios.writeReport(reportFile, "Pass " + pass[0] + ": " + currentLabel[0], report,
-                  AutoScenarios.entry(spots.get(index), run, false), total);
-            }
-          })));
-      steps.add(Commands.runOnce(() -> {
-        var spot = spots.get(index);
-        String line = run.summary(spot);
-        lines.add(line);
-        System.out.println("[Scenario] " + line);
-        SmartDashboard.putString("Auto/Scenario Results", AutoScenarios.all(lines));
-        report.add(AutoScenarios.entry(spot, run, true));
-        AutoScenarios.writeReport(reportFile, "Pass " + pass[0] + ": " + currentLabel[0] + " done", report, null,
-            total);
-      }));
-    }
-    steps.add(Commands.runOnce(() -> {
-      long bad = lines.stream().filter(l -> !l.contains(": OK ")).count();
-      boolean again = AutoScenarios.keepRunning(controlFile, SmartDashboard.getBoolean(KEEP_RUNNING_KEY, false));
-      stop[0] = !again;
-      AutoScenarios.saveResults(java.nio.file.Path.of("logs", "scenario-report", "results"), pass[0], report);
-      String done = "Pass " + pass[0] + " done: " + (lines.size() - bad) + " ok, " + bad
-          + " not ok of " + lines.size() + (again ? " (running again)" : "");
-      SmartDashboard.putString("Auto/Scenario", done);
-      AutoScenarios.writeReport(reportFile, done, report, null, total);
-    }));
-    steps.add(Commands.waitSeconds(1.5)); // a moment to read the result before the next pass
-    return Commands.sequence(steps.toArray(new Command[0]))
-        .repeatedly()
-        .until(() -> stop[0])
-        .beforeStarting(() -> {
-          pass[0] = 0;
-          stop[0] = false;
-        })
-        .finallyDo(() -> {
-          AutoScenarios.goal = null;
-          AutoScenarios.autoOverride = null;
-          SmartDashboard.putBoolean(TEST_START_KEY, previousToggle[0]);
-        })
-        .withName("Run Scenarios");
-  }
-
-  /**
-   * Sim only: drives out of the scenario goal in a straight line, like an auto would.
-   */
-  private Command goalCommand() {
-    Pose2d goal = AutoScenarios.goal.pose();
-    var out = new Pose2d(goal.getTranslation().plus(new Translation2d(3.0, goal.getRotation())), goal.getRotation());
-    var leave = new RoutePath(RoutePath.waypointsFromPoses(List.of(goal, out)), List.of(), List.of(),
-        drivebase.startConstraints(), new RoutePath.End(0, goal.getRotation()));
-    return drivebase.followPath(leave);
-  }
-
-  /**
-   * The chosen auto (in the sim, scenario passes may use one of the made-up starts instead).
+   * The chosen auto (simulator tests may pick another).
    */
   String selectedAuto() {
-    if (drivebase.isPhysicsSimulation() && AutoScenarios.autoOverride != null) {
-      return AutoScenarios.autoOverride;
+    if (drivebase.isPhysicsSimulation() && autoOverride != null) {
+      return autoOverride;
     }
     String selection = Logger.hasReplaySource() ? autoInputs.selectedAuto : autoChooser.getSelected();
     return selection == null ? NO_AUTO : selection; // null: the dashboard asked for an auto that isn't here
-  }
-
-  private Pose2d startPoseOf(String name) throws IOException {
-    return BLinePaths.startPose(auto(name).paths().get(0).path());
   }
 
   private Command buildAuto() {

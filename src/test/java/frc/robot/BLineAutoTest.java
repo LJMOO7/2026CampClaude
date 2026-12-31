@@ -17,7 +17,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.pathing.AvoidObstacles;
-import frc.robot.simulation.AutoScenarios;
 import frc.robot.subsystems.drive.BLinePaths;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,7 +51,7 @@ class BLineAutoTest {
   @AfterEach
   void stop() {
     CommandScheduler.getInstance().cancelAll();
-    AutoScenarios.autoOverride = null;
+    Autonomous.autoOverride = null;
     SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     container.drivebase().setSimFriction(0);
     container.drivebase().simRampSeconds = 0;
@@ -73,7 +72,7 @@ class BLineAutoTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.setAllianceStationId(station);
     step(5);
-    AutoScenarios.autoOverride = auto;
+    Autonomous.autoOverride = auto;
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
