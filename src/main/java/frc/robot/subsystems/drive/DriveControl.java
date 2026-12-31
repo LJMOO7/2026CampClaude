@@ -10,7 +10,6 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.FunctionalCommand;
 import edu.wpi.first.wpilibj2.command.WrapperCommand;
 import frc.robot.pathing.AvoidObstacles;
@@ -41,7 +40,8 @@ public final class DriveControl {
   private final TurnController turns;
   private final HeadingHold headingHold = new HeadingHold();
   private final FinalApproach finalApproach = new FinalApproach();
-  private final Command xLock;
+  private final DriveAction xLock;
+  private final Command xLockCommand;
   private boolean relockOnEnable;
   private boolean aimBlocked;
   private boolean pathAutoAimRequested;
@@ -54,16 +54,165 @@ public final class DriveControl {
     this.drive = drive;
     turns = new TurnController(drive);
     SmartDashboard.setDefaultBoolean(HEADING_HOLD_KEY, true);
-    xLock = Commands.run(drive::holdXLock, drive)
-        .beforeStarting(() -> drive.setXLocked(true))
-        .finallyDo(() -> {
-          if (DriverStation.isDisabled()) {
-            relockOnEnable = true;
-          } else {
-            drive.straightenWheels();
-            drive.setXLocked(false);
-          }
-        }).withInterruptBehavior(Command.InterruptionBehavior.kCancelIncoming).withName("X lock");
+    xLock = new XLock();
+    xLockCommand = new ActionCommand(drive, xLock)
+        .withInterruptBehavior(Command.InterruptionBehavior.kCancelIncoming);
+  }
+
+  /** Locks the wheels in an X until B is pressed again. Remembers the lock when the robot is disabled. */
+  private final class XLock implements DriveAction {
+    private boolean started;
+
+    @Override
+    public String name() {
+      return "X lock";
+    }
+
+    @Override
+    public void start() {
+      started = false;
+      drive.setXLocked(true);
+    }
+
+    @Override
+    public void update() {
+      if (started) drive.holdXLock(); // the wheels turn from the loop after the press
+      started = true;
+    }
+
+    @Override
+    public boolean done() {
+      return false;
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+      if (DriverStation.isDisabled()) {
+        relockOnEnable = true;
+      } else {
+        drive.straightenWheels();
+        drive.setXLocked(false);
+      }
+    }
+  }
+
+  // The one action that has the drive, or null: then the driver has it (driving), or nobody (disabled).
+  private DriveAction action;
+  private boolean onTrip;
+  private boolean ending;
+  private boolean driving;
+  private Supplier<ChassisSpeeds> sticks;
+  private DoubleSupplier headset;
+  private BooleanSupplier ready;
+
+  /** What drives while no action runs. */
+  public void setDriver(Supplier<ChassisSpeeds> sticks, DoubleSupplier headset, BooleanSupplier ready) {
+    this.sticks = sticks;
+    this.headset = headset;
+    this.ready = ready;
+  }
+
+  /**
+   * Gives the drive to {@code next} at once, ending what had it. Refused while disabled, while X-locked or if
+   * it already runs. Call it from buttons, mode changes and the dashboard, never from inside an action.
+   */
+  public boolean request(DriveAction next) {
+    return take(next, false);
+  }
+
+  /** The same for a field pather trip, which pose-only driving also refuses. */
+  public boolean requestTrip(DriveAction trip) {
+    return !drive.isPoseOnly() && current != X_LOCK && take(trip, true);
+  }
+
+  private boolean take(DriveAction next, boolean trip) {
+    if (DriverStation.isDisabled() || ending || action == xLock || action == next) return false;
+    cancelAll();
+    action = next;
+    onTrip = trip;
+    if (trip) {
+      enter(PATHER_TRIP);
+      stopPathAutoAim();
+    }
+    next.start();
+    return true;
+  }
+
+  /** Ends {@code running} if it has the drive. */
+  public void cancel(DriveAction running) {
+    if (running != null && action == running) finish(true);
+  }
+
+  /** Ends whatever has the drive, driver control included. That starts again by itself while enabled. */
+  public void cancelAll() {
+    if (action != null) finish(true);
+    if (driving) {
+      driving = false;
+      requestedTurnRate = 0;
+      headingWasReset();
+    }
+  }
+
+  public boolean isRunning(DriveAction candidate) {
+    return candidate != null && action == candidate;
+  }
+
+  /** The running action's name, or null while the driver or nobody has the drive. */
+  public String actionName() {
+    return action == null ? null : action.name();
+  }
+
+  /** Once per loop, after the buttons: runs whatever has the drive. */
+  public void update() {
+    if (DriverStation.isDisabled()) {
+      cancelAll();
+      return;
+    }
+    if (action != null) {
+      if (!lostTrip()) action.update();
+      if (lostTrip()) {
+        finish(true);
+      } else if (action.done()) {
+        finish(false);
+      }
+    } else if (driving) {
+      drive.driveFromSticks(driverRequest());
+    }
+    if (action == null) driving = true; // its first output is in the next loop
+  }
+
+  /** Something else changed the drive's state, so the trip may not go on. */
+  private boolean lostTrip() {
+    return onTrip && wanted != PATHER_TRIP;
+  }
+
+  /** The action still counts as running while it ends. */
+  private void finish(boolean interrupted) {
+    if (ending) return;
+    ending = true;
+    action.end(interrupted);
+    if (onTrip) {
+      if (interrupted) drive.drive(new ChassisSpeeds());
+      if (wanted == PATHER_TRIP) enter(stickMode());
+    }
+    action = null;
+    onTrip = false;
+    ending = false;
+  }
+
+  private ChassisSpeeds driverRequest() {
+    ChassisSpeeds request = ready.getAsBoolean()
+        ? driverSpeeds(sticks.get(), headset.getAsDouble()) : new ChassisSpeeds();
+    requestedTurnRate = request.omegaRadiansPerSecond;
+    return request;
+  }
+
+  public void toggleXLock() {
+    if (action == xLock) {
+      cancel(xLock);
+    } else {
+      request(xLock);
+    }
   }
 
   DriveState wantedState() {
@@ -100,7 +249,7 @@ public final class DriveControl {
 
   private boolean sticksOwnDrive() {
     Command owner = drive.getCurrentCommand();
-    return current != X_LOCK && !followingRoute() && (owner == null || owner == drive.getDefaultCommand());
+    return action == null && current != X_LOCK && !followingRoute() && (owner == null || owner == drive.getDefaultCommand());
   }
 
   public void quickTurnPressed() {
@@ -132,12 +281,8 @@ public final class DriveControl {
   }
 
   public Command driverCommand(Supplier<ChassisSpeeds> sticks, DoubleSupplier headset, BooleanSupplier ready) {
-    return drive.driveFieldOriented(() -> {
-      ChassisSpeeds request = ready.getAsBoolean()
-          ? driverSpeeds(sticks.get(), headset.getAsDouble()) : new ChassisSpeeds();
-      requestedTurnRate = request.omegaRadiansPerSecond;
-      return request;
-    }).finallyDo(() -> {
+    setDriver(sticks, headset, ready);
+    return drive.driveFieldOriented(this::driverRequest).finallyDo(() -> {
       requestedTurnRate = 0;
       headingWasReset();
     }).withName("normal Speed");
@@ -287,30 +432,46 @@ public final class DriveControl {
   public Command settleAt(Supplier<Pose2d> goal, BooleanSupplier resumeTrip) {
     return new FunctionalCommand(
         () -> {
-          if (wanted == PATHER_TRIP && !resumeTrip.getAsBoolean()) current = DRIVE_TO_POINT;
-          finalApproach.reset(drive.getPose(), drive.getFieldVelocity());
+          if (!resumeTrip.getAsBoolean()) beginSettling();
         },
         () -> {
           // WPILib checks isFinished after execute. A newly appended point must bypass
           // this tick's slow settling request and preserve the follower's last output.
           if (resumeTrip.getAsBoolean()) {
-            if (wanted == PATHER_TRIP) current = PATHER_TRIP;
-            return;
+            endSettling();
+          } else {
+            settle(goal.get());
           }
-          if (current != DRIVE_TO_POINT || (wanted != PATHER_TRIP && wanted != DRIVE_TO_POINT)) return;
-          Pose2d pose = drive.getPose();
-          var request = Traffic.giveWayField(finalApproach.calculate(pose, goal.get(), drive.getFieldVelocity()), pose);
-          var safe = AvoidObstacles.adjust(pose, request, drive.getFieldVelocity());
-          drive.driveFieldOriented(drive.simFriction(drive.simRamp(safe)));
         },
-        interrupted -> {
-          if (wanted == PATHER_TRIP) current = PATHER_TRIP;
-        },
-        () -> (wanted != PATHER_TRIP && wanted != DRIVE_TO_POINT) || resumeTrip.getAsBoolean(), drive);
+        interrupted -> endSettling(),
+        () -> !followingRoute() || resumeTrip.getAsBoolean(), drive);
+  }
+
+  /** The trip's last few centimetres: steer by position feedback, which settle does each loop, until endSettling. */
+  public void beginSettling() {
+    if (wanted == PATHER_TRIP) current = DRIVE_TO_POINT;
+    finalApproach.reset(drive.getPose(), drive.getFieldVelocity());
+  }
+
+  public void settle(Pose2d goal) {
+    if (current != DRIVE_TO_POINT || !followingRoute()) return;
+    Pose2d pose = drive.getPose();
+    var request = Traffic.giveWayField(finalApproach.calculate(pose, goal, drive.getFieldVelocity()), pose);
+    var safe = AvoidObstacles.adjust(pose, request, drive.getFieldVelocity());
+    drive.driveFieldOriented(drive.simFriction(drive.simRamp(safe)));
+  }
+
+  /** Back to following the trip's path. */
+  public void endSettling() {
+    if (wanted == PATHER_TRIP) current = PATHER_TRIP;
   }
 
   private void interruptRoute() {
     if (!followingRoute()) return;
+    if (action != null) {
+      cancel(action);
+      return;
+    }
     Command owner = drive.getCurrentCommand();
     if (owner != null) owner.cancel();
   }
@@ -331,13 +492,22 @@ public final class DriveControl {
   }
 
   public Command xLockCommand() {
-    return xLock;
+    return xLockCommand;
   }
 
+  /** At teleop enable: locks again if disabling ended the lock. */
+  public void relock() {
+    if (relockOnEnable) {
+      relockOnEnable = false;
+      request(xLock);
+    }
+  }
+
+  /** Temporary: relock() for the old scheduler. */
   public void restoreXLock() {
     if (relockOnEnable) {
       relockOnEnable = false;
-      CommandScheduler.getInstance().schedule(xLock);
+      CommandScheduler.getInstance().schedule(xLockCommand);
     }
   }
 
