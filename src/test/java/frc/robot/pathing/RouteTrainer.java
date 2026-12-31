@@ -286,7 +286,7 @@ final class RouteTrainer {
     List<Pose2d> planned = null;
     String planError = "";
     try {
-      planned = RouteDrive.planWhole(drive, from, List.copyOf(targets), drive.startConstraints());
+      planned = TripPlanner.planWhole(drive::getFieldVelocity, from, List.copyOf(targets), drive.startConstraints());
     } catch (RuntimeException e) {
       planError = String.valueOf(e);
     }

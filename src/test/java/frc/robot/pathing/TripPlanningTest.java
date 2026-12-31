@@ -65,8 +65,8 @@ class TripPlanningTest {
   private static final Pose2d START = new Pose2d(5.45, 5.08, Rotation2d.kCCW_90deg);
   private static final Translation2d FIRST = new Translation2d(10.77, 1.96), SECOND = new Translation2d(10.77, 1.01);
 
-  private static RouteDrive planner() {
-    return new RouteDrive(DriverPatherTest.robotDrive(), START, text -> {});
+  private static TripPlanner planner() {
+    return new TripPlanner(DriverPatherTest.robotDrive()::getFieldVelocity);
   }
 
   private static String describe(List<RoutePath> routes) {
@@ -139,15 +139,15 @@ class TripPlanningTest {
   void aLegWithPointsAfterItEndsOnTheMoveAndShowsTheRest() throws Exception {
     DriverPatherTest.place(START.getX(), START.getY(), 90);
     var planner = planner();
-    assertEquals(List.of(), planner.previewPoses);
+    assertEquals(List.of(), planner.laterLegs());
     var route = planner.plan(START, LIMITS, List.of(FIRST), List.of(SECOND));
     assertTrue(route.getEnd().velocityMPS() > 0.1, "passes the first point at " + route.getEnd());
-    var later = planner.previewPoses;
+    var later = planner.laterLegs();
     assertEquals(0, later.get(0).getTranslation().getDistance(FIRST), 0.01);
     assertEquals(0, later.get(later.size() - 1).getTranslation().getDistance(SECOND), 0.01);
     var last = planner.plan(START, LIMITS, List.of(FIRST), List.of());
     assertEquals(0, last.getEnd().velocityMPS());
-    assertEquals(List.of(), planner.previewPoses);
+    assertEquals(List.of(), planner.laterLegs());
     compare("PLAN_DIGEST", describe(List.of(route, last)) + later);
   }
 
@@ -159,9 +159,9 @@ class TripPlanningTest {
     var stopped = new Pose2d(12.90, 4.95, Rotation2d.k180deg);
     var planner = planner();
     assertNull(planner.plan(stopped, LIMITS, List.of(goal), List.of()), "no way on from here");
-    planner.lastPassed = passed;
+    planner.passed(passed);
     assertNotNull(planner.plan(stopped, LIMITS, List.of(goal), List.of()));
-    planner.lastPassed = new Translation2d(12.97, 4.4); // too far back to be where the robot stopped
+    planner.passed(new Translation2d(12.97, 4.4)); // too far back to be where the robot stopped
     assertNull(planner.plan(stopped, LIMITS, List.of(goal), List.of()));
   }
 

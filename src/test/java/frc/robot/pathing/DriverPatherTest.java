@@ -564,14 +564,14 @@ class DriverPatherTest {
         java.util.List.of(start, new Pose2d(target, Rotation2d.kZero))),
         java.util.List.of(), java.util.List.of(), limits, new RoutePath.End(0, Rotation2d.kZero));
     assertNull(BezierRoute.fit(start, targets, straight, limits));
-    assertNotNull(RouteDrive.fitRoute(grid, start, targets, null, limits));
-    var path = RouteDrive.fitRoute(grid, start, targets, straight, limits);
+    assertNotNull(TripPlanner.fitRoute(grid, start, targets, null, limits));
+    var path = TripPlanner.fitRoute(grid, start, targets, straight, limits);
     assertNotNull(path);
     assertTrue(path.getWaypoints().size() >= 3);
     assertTrue(grid.forBumpers(AutoStart.pointReach(start.getRotation())).isTraversable(path.getPathPoses()));
     assertEquals(0, path.getEnd().velocityMPS());
     assertEquals(target, path.getWaypoints().get(path.getWaypoints().size() - 1).anchor());
-    assertNull(RouteDrive.fitRoute(grid, start, java.util.List.of(Constants.Field.BLUE_HUB), null, drive.startConstraints()));
+    assertNull(TripPlanner.fitRoute(grid, start, java.util.List.of(Constants.Field.BLUE_HUB), null, drive.startConstraints()));
 
     place(start.getX(), start.getY(), 0);
     var follow = drive.followPath(path);

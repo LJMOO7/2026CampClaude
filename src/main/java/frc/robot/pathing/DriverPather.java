@@ -274,7 +274,7 @@ public final class DriverPather {
     var limits = drive.startConstraints();
     PREVIEWER.execute(() -> {
       try {
-        var poses = RouteDrive.planWhole(drive, from, points, limits);
+        var poses = TripPlanner.planWhole(drive::getFieldVelocity, from, points, limits);
         if (poses != null && !poses.isEmpty()) {
           int mid = poses.size() - 1;
           if (points.size() > 1) {

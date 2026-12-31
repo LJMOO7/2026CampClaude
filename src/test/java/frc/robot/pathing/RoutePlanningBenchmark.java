@@ -65,7 +65,7 @@ class RoutePlanningBenchmark {
   private static RoutePath plan(Trip trip) throws Exception {
     var grid = AutoRoute.fromDeploy();
     var guide = AutoStart.routeThrough(grid, trip.from(), trip.points(), LIMITS);
-    return RouteDrive.fitRoute(grid, trip.from(), trip.points(), guide, LIMITS);
+    return TripPlanner.fitRoute(grid, trip.from(), trip.points(), guide, LIMITS);
   }
 
   /**
@@ -99,7 +99,7 @@ class RoutePlanningBenchmark {
       }
       var v = drive.getFieldVelocity();
       if (Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) > RouteSpline.KEEP_GOING_MPS) moving++;
-      var poses = RouteDrive.planWhole(drive, drive.getPose(), trips.get(i).points(), LIMITS);
+      var poses = TripPlanner.planWhole(drive::getFieldVelocity, drive.getPose(), trips.get(i).points(), LIMITS);
       if (poses == null) unplanned++;
       var text = new StringBuilder();
       if (poses != null) poses.forEach(p -> text.append(p.getX()).append(',').append(p.getY()).append(';'));
