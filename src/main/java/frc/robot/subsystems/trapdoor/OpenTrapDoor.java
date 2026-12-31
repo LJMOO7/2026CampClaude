@@ -14,10 +14,8 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
 
-import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
-import java.util.function.BooleanSupplier;
 
 import com.revrobotics.PersistMode;
 import com.revrobotics.ResetMode;
@@ -201,24 +199,19 @@ public class OpenTrapDoor extends SubsystemBase {
     }
   }
 
-  public Command TrapDoor(double setPoint) {
-    return runOnce(() -> reachSetpoint(setPoint));
+  /**
+   * Shakes the trapdoor so a stuck item falls out: swings a little back toward closed, then back to open,
+   * over and over until {@link #stopAgitate}. Opens the trapdoor first if it was closed.
+   */
+  public void startAgitate() {
+    if (isAgitating()) return;
+    wantedState = WantedState.AGITATE;
+    swing(true);
   }
 
-  /**
-   * Shakes the trapdoor so a stuck item falls out: swings a little back
-   * toward closed, then back to open, over and over until interrupted.
-   * Opens the trapdoor first if it was closed.
-   *
-   * @param stayOpen checked when agitating stops: true leaves the trapdoor open,
-   *                 false closes it.
-   */
-  public Command agitate(BooleanSupplier stayOpen) {
-    return startEnd(() -> {
-      wantedState = WantedState.AGITATE;
-      swing(true);
-    }, () -> reachSetpoint(stayOpen.getAsBoolean()
-        ? Constants.TrapDoor.kOpenPosition
-        : Constants.TrapDoor.kClosedPosition)).withName("Agitate trapdoor");
+  /** Stops shaking, if it is. {@code stayOpen}: true leaves the trapdoor open, false closes it. */
+  public void stopAgitate(boolean stayOpen) {
+    if (!isAgitating()) return;
+    reachSetpoint(stayOpen ? Constants.TrapDoor.kOpenPosition : Constants.TrapDoor.kClosedPosition);
   }
 }

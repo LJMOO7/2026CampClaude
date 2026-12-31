@@ -1394,15 +1394,15 @@ class AimTuningTest {
    * In Test mode (tuning only runs there), presses a Tuning button and steps until it
    * finishes (or maxSeconds). Returns the status.
    */
-  static String tune(edu.wpi.first.wpilibj2.command.Command button, double maxSeconds) {
+  static String tune(TestModeOnly button, double maxSeconds) {
     DriverStationSim.setTest(true);
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero)); // clear of the hub and walls
     for (int i = 0; i < 10; i++) step();
-    CommandScheduler.getInstance().schedule(button);
-    for (int i = 0; i < maxSeconds / 0.02 && button.isScheduled(); i++) step();
+    button.button().press(true);
+    for (int i = 0; i < maxSeconds / 0.02 && button.isRunning(); i++) step();
     return edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
   }
 
@@ -1435,9 +1435,9 @@ class AimTuningTest {
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 10; i++) step();
-    CommandScheduler.getInstance().schedule(container.coordinator.tuneAutoAim);
+    container.coordinator.tuneAutoAim.button().press(true);
     boolean aimingOnTarget = false, facedAway = false, aimingOffTarget = false;
-    for (int i = 0; i < 120 / 0.02 && container.coordinator.tuneAutoAim.isScheduled(); i++) {
+    for (int i = 0; i < 120 / 0.02 && container.coordinator.tuneAutoAim.isRunning(); i++) {
       step();
       boolean aiming = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false);
       boolean onTarget = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/On Target", false);
@@ -1465,12 +1465,12 @@ class AimTuningTest {
   void movingAStickStopsTuningAndPutsTheGainsBack() throws Exception {
     setUp();
     tune(container.coordinator.tuneAutoAim, 1.5); // part way in
-    assertTrue(container.coordinator.tuneAutoAim.isScheduled(), "still tuning");
+    assertTrue(container.coordinator.tuneAutoAim.isRunning(), "still tuning");
     driver.setLeftY(0.5);
     for (int i = 0; i < 3; i++) step();
     driver.setLeftY(0);
     String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-    assertFalse(container.coordinator.tuneAutoAim.isScheduled(), "stopped");
+    assertFalse(container.coordinator.tuneAutoAim.isRunning(), "stopped");
     assertTrue(status.contains("stopped") && status.contains("stick"), status);
     assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
     assertEquals(Constants.Aim.KD, turnSettings.aimKd, 1e-9);
@@ -1484,9 +1484,9 @@ class AimTuningTest {
     for (int i = 0; i < 10; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 25; i++) step();
-    for (var button : new edu.wpi.first.wpilibj2.command.Command[] {container.coordinator.tuneAutoAim, container.coordinator.tuneQuickTurn}) {
+    for (var button : new TestModeOnly[] {container.coordinator.tuneAutoAim, container.coordinator.tuneQuickTurn}) {
       Pose2d before = drive.getPose();
-      CommandScheduler.getInstance().schedule(button);
+      button.button().press(true);
       double mostTurn = 0, mostSpeed = 0;
       for (int i = 0; i < 100; i++) {
         step();
@@ -1495,7 +1495,7 @@ class AimTuningTest {
         mostSpeed = Math.max(mostSpeed, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond));
       }
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-      assertFalse(button.isScheduled(), "not running");
+      assertFalse(button.isRunning(), "not running");
       assertTrue(status.contains("only works in Test mode"), status);
       assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
       assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
@@ -1512,11 +1512,11 @@ class AimTuningTest {
     var operator = new XboxControllerSim(1);
     try {
       tune(container.coordinator.tuneQuickTurn, 1.5); // part way in
-      assertTrue(container.coordinator.tuneQuickTurn.isScheduled(), "still tuning");
+      assertTrue(container.coordinator.tuneQuickTurn.isRunning(), "still tuning");
       operator.setRightX(0.5);
       for (int i = 0; i < 3; i++) step();
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-      assertFalse(container.coordinator.tuneQuickTurn.isScheduled(), "stopped");
+      assertFalse(container.coordinator.tuneQuickTurn.isRunning(), "stopped");
       assertTrue(status.contains("stopped") && status.contains("operator"), status);
       assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
       assertEquals(Constants.QUICK_TURN_KD, turnSettings.quickTurnKd, 1e-9);
