@@ -81,13 +81,15 @@ auto, agitation carries on.
 - `teleopInit` cancels only the last auto started by enabling autonomous, else everything. That auto is remembered after it
   ends, so later teleop enables cancel nothing until autonomous is enabled again.
 - Each autonomous enable is a new action and Run Auto From Here is a separate one, so the button restarts a running auto.
-- A disabled X-lock comes back at teleop enable.
+- A disabled X-lock comes back at teleop enable, even after the motors coast.
 - The teleop and Test button sets are polled only in their own mode, so their last state goes stale across a switch.
 - A press while disabled is used up and does nothing, and holding it through enable doesn't start it. These still act while
   disabled: closing the trapdoor on trigger release, the zero-speed request on disable, the tuning buttons' status text, and
   the plain per-loop callbacks (pose fallback, trapdoor trigger, alliance change, pather poll). Holding D-pad left or right
   stops stepping on disable or a cancel-all and needs a new press.
-- The five suspected bugs in `REFACTOR_PLAN.md`.
+- The five suspected bugs in `REFACTOR_PLAN.md`, and a sixth: after an auto, holding Test mode's X while switching straight
+  to teleop leaves the wheels locked after X is released. The Test buttons are no longer read, and `teleopInit` cancels only
+  the auto.
 
 ### Intended differences
 
@@ -142,7 +144,7 @@ Steps 4a to 4c run in parallel through the adapter. 5a and 5b land together. Set
 
 | Peer | Verdict |
 | --- | --- |
-| behavior | |
+| behavior | Agree `000bcab` |
 | design | Agree `1d2bd7c` |
 | performance | Agree `1d2bd7c` |
 | change | Agree `1d2bd7c` with the edits now included |

@@ -51,7 +51,7 @@ public class SwerveSubsystem extends SubsystemBase {
   private final BLinePaths blinePaths;
   private final DriveControl control;
   private final DriveAlignment alignment;
-  private final SwerveCommands commands;
+  private final TestActions testActions;
   /**
    * Enable vision odometry updates while driving.
    */
@@ -108,7 +108,7 @@ public class SwerveSubsystem extends SubsystemBase {
     paths = new DrivePaths(this);
     control = new DriveControl(this);
     alignment = new DriveAlignment(this);
-    commands = new SwerveCommands(this);
+    testActions = new TestActions(this);
     blinePaths = new BLinePaths(this, paths);
   }
 
@@ -215,20 +215,18 @@ public class SwerveSubsystem extends SubsystemBase {
     return paths.startConstraints();
   }
 
-  public Command sysIdDriveMotorCommand() {
-    return commands.sysIdDriveMotorCommand();
+  public TestActions testActions() {
+    return testActions;
   }
 
-  public Command sysIdAngleMotorCommand() {
-    return commands.sysIdAngleMotorCommand();
-  }
-
+  /** Temporary, until the buttons stop using commands. */
   public Command centerModulesCommand() {
-    return commands.centerModulesCommand();
+    return new ActionCommand(this, testActions.centerWheels);
   }
 
+  /** Temporary, until the buttons stop using commands. */
   public Command driveToDistanceCommand(double distanceInMeters, double speedInMetersPerSecond) {
-    return commands.driveToDistanceCommand(distanceInMeters, speedInMetersPerSecond);
+    return new ActionCommand(this, testActions.driveOneMeter);
   }
 
   public void drive(Translation2d translation, double rotation, boolean fieldRelative) {
@@ -244,13 +242,16 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
-    return run(() -> {
-      if (poseOnlyStopsWheels()) {
-        drivePoseOnly(velocity.get());
-        return;
-      }
-      driveFieldOriented(simFriction(simRamp(velocity.get())));
-    });
+    return run(() -> driveFromSticks(velocity.get()));
+  }
+
+  /** Field-relative stick speeds: they move the robot, or only its estimated position in pose-only driving. */
+  void driveFromSticks(ChassisSpeeds velocity) {
+    if (poseOnlyStopsWheels()) {
+      drivePoseOnly(velocity);
+      return;
+    }
+    driveFieldOriented(simFriction(simRamp(velocity)));
   }
 
   // Pose-only driving (Back toggles it): the wheels stay stopped and the sticks move only
