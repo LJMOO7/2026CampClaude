@@ -3,21 +3,17 @@ package frc.robot.pather;
 import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.networktables.DoubleArrayPublisher;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
-import frc.robot.RobotContainer;
+import frc.robot.RobotHarness;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.subsystems.drive.SwerveSubsystem.DriveState;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,42 +31,23 @@ class DriveStateTest {
 
   @BeforeAll
   static void startRobot() {
-    assertTrue(HAL.initialize(500, 0));
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
-    DriverStationSim.notifyNewData();
-    drive = new RobotContainer().drivebase();
-    pad = new XboxControllerSim(0);
+    RobotHarness.start();
+    drive = RobotHarness.drive();
+    pad = RobotHarness.driver;
     picks = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
   }
 
   private static void tick(int count) {
-    for (int i = 0; i < count; i++) {
-      SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
-      scheduler.run();
-    }
+    RobotHarness.step(count);
   }
 
   @BeforeEach
   void reset() {
-    scheduler.cancelAll();
-    pad.setPOV(-1);
-    pad.setRightBumperButton(false);
-    pad.setRightTriggerAxis(0);
-    pad.setRightX(0);
-    pad.setLeftY(0);
-    pad.setBButton(false);
-    pad.setBackButton(false);
-    drive.setPoseOnly(false);
+    RobotHarness.stopEverything();
     picks.set(new double[0]);
-    DriverStationSim.setEnabled(false);
     tick(3);
-    DriverStationSim.setEnabled(true);
+    RobotHarness.mode(RobotHarness.Mode.TELEOP);
     tick(3);
     drive.resetOdometry(START);
     drive.zeroSimVelocity();

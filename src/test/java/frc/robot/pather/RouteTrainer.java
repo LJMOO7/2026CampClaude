@@ -1,20 +1,16 @@
 package frc.robot.pather;
 
 import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.networktables.DoubleArrayPublisher;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import frc.robot.RobotContainer;
+import frc.robot.RobotHarness;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.pathing.BezierRoute;
 import frc.robot.pathing.DrivenCurveHistory;
@@ -40,7 +36,6 @@ final class RouteTrainer {
   private static XboxControllerSim pad;
   private static DoubleArrayPublisher requests;
   private static SwerveSubsystem drive;
-  private static final CommandScheduler scheduler = CommandScheduler.getInstance();
   private static final double FIELD_X = 16.541, FIELD_Y = 8.052;
   private static final double TICK = 0.02;
 
@@ -132,17 +127,11 @@ final class RouteTrainer {
 
   private static void setup() throws Exception {
     DriverPather.startupQuietSeconds = 0;
-    if (!HAL.initialize(500, 0)) throw new IllegalStateException("The simulated robot hardware did not start");
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
-    DriverStationSim.notifyNewData();
-    var robot = new RobotContainer();
+    RobotHarness.start();
     requests = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
-    pad = new XboxControllerSim(0);
-    drive = robot.drivebase();
+    pad = RobotHarness.driver;
+    drive = RobotHarness.drive();
   }
 
   private static void step(int ticks) {
@@ -151,12 +140,9 @@ final class RouteTrainer {
       // (a real robot's clock doesn't run ahead of its planner).
       for (int w = 0; w < 4000 && (status().equals("Planning") || RouteDrive.PLANNING.get() > 0); w++) {
         try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        scheduler.run();
+        RobotHarness.loop();
       }
-      SimHooks.stepTiming(TICK);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
-      scheduler.run();
+      RobotHarness.step(1);
     }
   }
 
@@ -166,14 +152,8 @@ final class RouteTrainer {
   private static void hold(boolean down) { pad.setRightBumperButton(down); step(2); }
 
   private static void reset(boolean red) {
-    scheduler.cancelAll();
-    pad.setRightBumperButton(false);
-    pad.setLeftY(0);
-    pad.setRightX(0);
-    DriverStationSim.setAutonomous(false);
     DriverStationSim.setAllianceStationId(red ? AllianceStationID.Red1 : AllianceStationID.Blue1);
-    DriverStationSim.setEnabled(false);
-    step(3);
+    RobotHarness.stopEverything();
     request();
     DriverStationSim.setEnabled(true);
     step(3);

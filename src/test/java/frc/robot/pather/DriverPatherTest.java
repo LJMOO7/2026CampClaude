@@ -3,21 +3,19 @@ package frc.robot.pather;
 import static org.junit.jupiter.api.Assertions.*;
 
 import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.networktables.DoubleArrayPublisher;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
-import frc.robot.RobotContainer;
+import frc.robot.RobotHarness;
 import frc.robot.pathing.AutoRoute;
 import frc.robot.pathing.AutoStart;
 import frc.robot.pathing.AvoidObstacles;
@@ -27,75 +25,39 @@ import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.pathing.TripPlanner;
 import frc.robot.subsystems.drive.SwerveSubsystem;
-import java.util.LongSummaryStatistics;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Actual controls, scheduler, path follower and maple-sim drivetrain, stepped at 20 ms. */
+/** The whole robot program: controls, path follower and maple-sim drivetrain, stepped at 20 ms. */
 class DriverPatherTest {
   private static XboxControllerSim pad;
   private static DoubleArrayPublisher requests;
   private static SwerveSubsystem drive;
-  private static RobotContainer robot;
   private static final CommandScheduler scheduler = CommandScheduler.getInstance();
-  private static final LongSummaryStatistics schedulerTime = new LongSummaryStatistics();
-  private static long schedulerOverruns;
 
   @BeforeAll
   static void setup() throws Exception {
     DriverPather.startupQuietSeconds = 0; // tests pick spots right away
-    assertTrue(HAL.initialize(500, 0));
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
-    DriverStationSim.notifyNewData();
-    robot = new RobotContainer();
+    // Freeze simulated time until the route submitted by the previous tick is ready.
+    // A fixed sleep lets fast computers advance the robot past the hand-off while a
+    // slow planner is still working. A watchdog fails if the worker gets stuck.
+    RobotHarness.beforeEachLoop = RoutePlannerWait::awaitCompletion;
+    RobotHarness.start();
     requests = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
-    pad = new XboxControllerSim(0);
-    drive = robot.drivebase();
+    pad = RobotHarness.driver;
+    drive = RobotHarness.drive();
   }
 
   static void step(int ticks) {
-    for (int i = 0; i < ticks; i++) {
-      // Freeze simulated time until the route submitted by the previous tick is ready.
-      // A fixed sleep lets fast computers advance the robot past the hand-off while a
-      // slow planner is still working. A watchdog fails if the worker gets stuck.
-      RoutePlannerWait.awaitCompletion();
-      SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
-      long start = System.nanoTime();
-      scheduler.run();
-      long nanos = System.nanoTime() - start;
-      schedulerTime.accept(nanos);
-      if (nanos >= 20_000_000) schedulerOverruns++;
-    }
-  }
-
-  @AfterAll
-  static void reportSchedulerTiming() {
-    System.out.printf("Simulator scheduler: %,d ticks, %.3f ms average, %.3f ms peak, %d at or above 20 ms%n",
-        schedulerTime.getCount(), schedulerTime.getAverage() / 1e6, schedulerTime.getMax() / 1e6,
-        schedulerOverruns);
+    RobotHarness.step(ticks);
   }
 
   @BeforeEach
   void reset() {
-    scheduler.cancelAll();
-    pad.setPOV(-1);
-    pad.setRightBumperButton(false);
-    pad.setRightStickButton(false);
-    pad.setLeftY(0);
-    pad.setRightX(0);
-    pad.setRightY(0);
-    DriverStationSim.setAutonomous(false);
     DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
-    DriverStationSim.setEnabled(false);
-    step(3);
+    RobotHarness.stopEverything();
     request(); // the picked point outlives a disable, so every test starts with none
     DriverStationSim.setEnabled(true);
     step(3);
@@ -229,7 +191,7 @@ class DriverPatherTest {
     assertFalse(active(), "centering the stick must not restart the trip");
     hold(false);
     assertFalse(active());
-    assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());
+    assertEquals("Sticks centered", RobotHarness.text("Drive/Input Source"));
     hold(true);
     assertTrue(active());
     request(); // clearing the point stops the trip; RB must be pressed again
@@ -402,7 +364,7 @@ class DriverPatherTest {
     hold(false);
     step(35);
     assertFalse(active());
-    assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());
+    assertEquals("Sticks centered", RobotHarness.text("Drive/Input Source"));
     assertTrue(drive.getPose().getX() < 11);
     assertTrue(Math.abs(drive.getFieldVelocity().vxMetersPerSecond) < 0.1);
   }

@@ -64,9 +64,32 @@ public final class RobotHarness {
     for (int i = 0; i < loops; i++) {
       beforeEachLoop.run();
       SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      robot.loopFunc();
+      loop();
     }
+  }
+
+  /** One loop without moving time on. */
+  public static void loop() {
+    DriverStationSim.notifyNewData();
+    robot.loopFunc();
+  }
+
+  /** Lets go of everything, unlocks the wheels, leaves pose-only driving and disables, so nothing is left running. */
+  public static void stopEverything() {
+    release();
+    mode(Mode.DISABLED);
+    step(3);
+    mode(Mode.TELEOP); // an X lock is remembered until it is unlocked here
+    step(3);
+    if (flag("Drive/Locked")) {
+      driver.setBButton(true);
+      step(2);
+      driver.setBButton(false);
+      step(2);
+    }
+    drive().setPoseOnly(false);
+    mode(Mode.DISABLED);
+    step(3);
   }
 
   /** Switches the Driver Station's mode. The program sees it in the next loop. */
