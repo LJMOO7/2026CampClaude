@@ -41,9 +41,14 @@ to split them.
 
 | Check | Result at 2bb3e1c |
 | --- | --- |
-| `./gradlew clean test --profile` | PENDING, performance is running it |
-| Loop and route benchmarks | NOT MEASURED yet |
+| `./gradlew --offline clean test --profile` | 294 tests, 0 failures, 1 skipped, 71 s wall. One run, so flaky tests can't be ruled out |
+| Slowest test classes | `QuestNavClockTest` 16.6 s, `AutoRouteTest` 9.6, `AimTuningTest` 8.2, `RoutePlannerWaitTest` 5.0, `DriverPatherTest` 3.2 |
+| Route benchmark, 40 fixed standing starts (`5349c00`) | Mean 13.4 to 14.1 ms per plan, about 17 MB allocated, route digest `2f6eb2c0ef082db5` |
+| Robot loop benchmark | NOT MEASURED yet |
 | `TRAINING=1 ./gradlew test` | NOT RUN yet |
+
+Measured by the performance peer on this Mac. Benchmark command:
+`BENCHMARK=1 ./gradlew test --rerun --tests '*RoutePlanningBenchmark' --max-workers=1`.
 
 Mac timings can't show whether roboRIO loop overruns are fixed. No robot data is available.
 
@@ -98,7 +103,7 @@ Each is its own commit (3 is three) and compiles alone. Reviewer is never the au
 | --- | --- | --- | --- | --- | --- |
 | 1 | `DashboardContractTest`: topics in both Elastic layouts, page topics and loop order, on a constructed robot | behavior | change | - | Fails when a topic is removed on purpose |
 | 2 | Fixed-pose route benchmark and baseline | performance | design | - | Repeatable; saves route points for comparison |
-| 3a | Extract `TripPlanner` | change | behavior | 1, 2 | Same routes for the same inputs |
+| 3a | Extract `TripPlanner` | change | behavior | 1, 2 | Route digest identical. Tests for moving starts, leg-by-leg speed and previews, which the benchmark doesn't cover, written first and passing on the old code |
 | 3b | Move `DriverPather`, `RouteDrive` to `pather` | change | behavior | 3a | Same test count; page topics unchanged |
 | 3c | Move `Traffic` to `pathing` | change | behavior | 3b | `TRAINING=1` wave, before and after |
 | 4 | `Alliance.isRed()` replaces six copies | design | change | 3b | Unknown alliance still counts as blue |
@@ -106,10 +111,10 @@ Each is its own commit (3 is three) and compiles alone. Reviewer is never the au
 | 6 | Auto helpers out of `AutoStart` | design | change | 3b | Their tests move with them |
 | 7 | Delete uncalled drive methods and unused constants | design | behavior | 3b | No reference in code, team guide or tools |
 | 8 | Import-rule test, including fully qualified names | change | design | 3c, 5 | Fails on a deliberate bad import |
-| 9 | Grid caching, only if step 2 shows a real cost | performance | design | 3b | Same routes; before and after times |
+| 9 | Run test classes in 2 to 4 processes, only if measured faster and stable | performance | change | - | Repeated full runs, no new failures; before and after times |
 | 10 | README source map and "where the next feature goes" guide | behavior | performance | 3-8 | Paths exist |
 
-**Checkpoint after 3c:** all four peers confirm that the pilot matches this plan, or revise the remaining steps, before 4, 6, 7 and 9 start.
+**Checkpoint after 3c:** all four peers confirm that the pilot matches this plan, or revise the remaining steps, before 4, 6 and 7 start.
 
 **Every step:** no test removed or weakened. Compare the test count before and after, since a moved test can silently stop running.
 
@@ -158,15 +163,14 @@ with `BezierRouteTest`. `RouteTrainingTest` keeps its class name, because `build
 
 The gain is a clear direction, a planner that can be read and tested alone, and checks on contracts nothing tests today.
 
-## Performance hypotheses (none measured)
+## Performance
 
-| Hypothesis | Metric |
+| Hypothesis | Result |
 | --- | --- |
-| Each plan re-reads and parses `navgrid.json` | Share of plan time, bytes allocated |
-| `forBumpers` checks every grid cell more than once per plan | Share of plan time, calls per plan |
+| Parsing `navgrid.json` once and caching clearance makes planning faster | No measurable difference in performance's trial. Dropped |
+| Running test classes in 2 to 4 processes shortens the 71 s suite | Not measured yet (step 9) |
 
-Planning is off the robot loop, so caching could make routes appear sooner and reduce garbage. It is not expected to shorten loops.
-Only the Rebuilt grid is fixed; other fields also depend on the alliance and `Traffic.others`.
+No speedup of the robot code is claimed. The refactor should leave plan time within the benchmark's normal variation.
 
 ## Risks and open questions
 
