@@ -26,6 +26,7 @@ import frc.robot.pathing.DrivenCurveHistory;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.pathing.TripPlanner;
+import frc.robot.subsystems.drive.ActionCommand;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.util.LongSummaryStatistics;
 import org.junit.jupiter.api.AfterAll;
@@ -572,7 +573,7 @@ class DriverPatherTest {
     assertNull(TripPlanner.fitRoute(grid, start, java.util.List.of(Constants.Field.BLUE_HUB), null, drive.startConstraints()));
 
     place(start.getX(), start.getY(), 0);
-    var follow = drive.followPath(path);
+    var follow = new ActionCommand(drive, drive.followPath(path));
     scheduler.schedule(follow);
     double minGap = 99, slowest = 99;
     for (int i = 0; i < 600 && follow.isScheduled(); i++) {

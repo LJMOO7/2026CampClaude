@@ -197,12 +197,12 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   /** Drives a path drawn in BLine Web, flipped for the red alliance. */
-  public Command followBLinePath(frc.robot.lib.BLine.Path path) {
+  public DriveAction followBLinePath(frc.robot.lib.BLine.Path path) {
     return blinePaths.followAuto(path);
   }
 
   /** Drives a route planned on the robot. It is in field coordinates and is not flipped. */
-  public Command followPath(RoutePath route) {
+  public DriveAction followPath(RoutePath route) {
     return blinePaths.followRoute(route);
   }
 
