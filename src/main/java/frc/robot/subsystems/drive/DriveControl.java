@@ -345,7 +345,7 @@ public final class DriveControl {
     if (relockOnEnable) drive.setXLocked(false);
   }
 
-  public Command tuneTurning(boolean quick, BooleanSupplier driverMoving, BooleanSupplier operatorMoving) {
+  public DriveAction tuneTurning(boolean quick, BooleanSupplier driverMoving, BooleanSupplier operatorMoving) {
     return new TuneTurning(drive, turns, quick, driverMoving, operatorMoving);
   }
 

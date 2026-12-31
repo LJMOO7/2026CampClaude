@@ -12,11 +12,12 @@ import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.pather.DriverPather;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.subsystems.leds.LEDState;
 import frc.robot.subsystems.leds.LEDSubsystem;
-import frc.robot.subsystems.questnav.QuestMountCalibrationCommand;
+import frc.robot.subsystems.questnav.CalibrateMount;
 import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import frc.robot.subsystems.trapdoor.OpenTrapDoor;
 import frc.robot.util.LoopTiming;
@@ -41,12 +42,12 @@ final class RobotCoordinator {
       });
   final DriverPather pather = new DriverPather(drivebase, inputs.driverXbox.getHID());
   final Autonomous autos = new Autonomous(drivebase);
-  final Command tuneAutoAim = new TestModeOnly(drivebase.control().tuneTurning(false,
-      inputs::driverIsDriving, inputs::operatorIsDriving));
-  final Command tuneQuickTurn = new TestModeOnly(drivebase.control().tuneTurning(true,
-      inputs::driverIsDriving, inputs::operatorIsDriving));
-  final Command calibrateQuestMount = new TestModeOnly(
-      new QuestMountCalibrationCommand(questNav, drivebase), QuestMountCalibrationCommand.STATUS_KEY);
+  final TestModeOnly tuneAutoAim = new TestModeOnly(drivebase, drivebase.control().tuneTurning(false,
+      inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
+  final TestModeOnly tuneQuickTurn = new TestModeOnly(drivebase, drivebase.control().tuneTurning(true,
+      inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
+  final TestModeOnly calibrateQuestMount = new TestModeOnly(drivebase,
+      new CalibrateMount(questNav, drivebase), CalibrateMount.STATUS_KEY);
 
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0);
   private final Debouncer gyroLostForLeds = new Debouncer(0.5);
@@ -63,9 +64,9 @@ final class RobotCoordinator {
     buttons.bind(inputs::updateOperatorStatus);
     buttons.bind(this::updateLeds);
     buttons.bind(() -> LoopTiming.mark("Driver status"));
-    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim);
-    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn);
-    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount);
+    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim.button());
+    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn.button());
+    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount.button());
     SmartDashboard.putString("Tuning/Status",
         "In Test mode (enabled, 1 m clear), press Tune Auto Aim or Tune Quick Turn.");
     DriverStation.silenceJoystickConnectionWarning(true);
@@ -106,7 +107,7 @@ final class RobotCoordinator {
     leds.set(LEDState.TRAP_DOOR_OPEN, trapdoor.isOpen());
     leds.set(LEDState.AGITATING, trapdoor.isAgitating());
     leds.set(LEDState.SWERVE_LOCK, drivebase.isXLocked());
-    leds.set(LEDState.TUNING, tuneAutoAim.isScheduled() || tuneQuickTurn.isScheduled());
+    leds.set(LEDState.TUNING, tuneAutoAim.isRunning() || tuneQuickTurn.isRunning());
   }
 
   void toggleSlowSpeed() {
@@ -118,7 +119,8 @@ final class RobotCoordinator {
     SmartDashboard.putBoolean("Drive/Speed", !drivebase.isSlowMode());
   }
 
-  private final Command agitate = trapdoor.agitate(inputs::trapdoorHeld);
+  private final Command agitate = Commands.startEnd(trapdoor::startAgitate,
+      () -> trapdoor.stopAgitate(inputs.trapdoorHeld()), trapdoor);
 
   void startAgitate() {
     CommandScheduler.getInstance().schedule(agitate);

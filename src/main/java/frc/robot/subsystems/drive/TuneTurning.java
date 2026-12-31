@@ -11,7 +11,6 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -25,7 +24,7 @@ import java.util.function.BooleanSupplier;
  * off), so keep the space clear. Moving a driver or operator stick, the gyro disconnecting, or leaving
  * Test mode stops it and puts the gains back.
  */
-final class TuneTurning extends Command {
+final class TuneTurning implements DriveAction {
   static final double PAUSE_SECONDS = 0.5; // still, between turns
   static final double TIMEOUT_SECONDS = 3.0; // a turn that hasn't settled by then is bad
   static final double SETTLED_SECONDS = 0.5; // settled: within settledDegrees for this long
@@ -78,8 +77,11 @@ final class TuneTurning extends Command {
     this.name = quickTurn ? "Quick turn" : "Auto aim";
     this.settledDegrees = quickTurn ? 1.0 : 2.0;
     this.allowedSwingPast = quickTurn ? 1.0 : 2.0;
-    addRequirements(drivebase);
-    setName(quickTurn ? "Tune Quick Turn" : "Tune Auto Aim");
+  }
+
+  @Override
+  public String name() {
+    return quickTurn ? "Tune Quick Turn" : "Tune Auto Aim";
   }
 
   private void setGains(double kp, double kd) {
@@ -93,7 +95,7 @@ final class TuneTurning extends Command {
   }
 
   @Override
-  public void initialize() {
+  public void start() {
     startKp = quickTurn ? settings.quickTurnKp : settings.aimKp;
     startKd = quickTurn ? settings.quickTurnKd : settings.aimKd;
     search = new GainSearch(100, 20, allowedSwingPast);
@@ -109,7 +111,7 @@ final class TuneTurning extends Command {
   }
 
   @Override
-  public void execute() {
+  public void update() {
     double now = Timer.getFPGATimestamp();
     if (driverMoving.getAsBoolean()) {
       stopped = "driver moved a stick";
@@ -234,7 +236,7 @@ final class TuneTurning extends Command {
   }
 
   @Override
-  public boolean isFinished() {
+  public boolean done() {
     return stopped != null || search.done();
   }
 
