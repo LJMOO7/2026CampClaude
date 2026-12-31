@@ -35,7 +35,7 @@ public final class AutoRoute {
   }
 
   /** A driver trip holds heading, so we can exclude cells that clip a rotated bumper. */
-  AutoRoute forBumpers(double reach) {
+  public AutoRoute forBumpers(double reach) {
     boolean[][] grid = new boolean[rows()][cols()];
     for (int r = 0; r < rows(); r++) {
       for (int c = 0; c < cols(); c++) {
@@ -63,7 +63,7 @@ public final class AutoRoute {
    * The final spline may leave grid padding at the robot or enter it at the goal, but cannot
    * cut through it elsewhere. The real obstacles and field walls apply even inside padding.
    */
-  boolean isTraversable(List<Pose2d> path) {
+  public boolean isTraversable(List<Pose2d> path) {
     int first = 0, last = path.size() - 1;
     while (first < last && !isFree(path.get(first).getX(), path.get(first).getY())) {
       first++;
@@ -145,7 +145,7 @@ public final class AutoRoute {
   }
 
   /** True when y is in a trench lane (outside the bump rows). */
-  static boolean inTrenchLane(double y) {
+  public static boolean inTrenchLane(double y) {
     return y < Constants.AutoStart.TRENCH_LANE_MAX_Y || y > Constants.AutoStart.TRENCH_LANE_MIN_Y_HIGH;
   }
 

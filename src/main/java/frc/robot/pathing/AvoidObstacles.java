@@ -63,7 +63,7 @@ public final class AvoidObstacles {
   }
 
   /** The obstacles of one game's field: Crescendo's stage pads, or Rebuilt's hubs, trenches and uprights. */
-  static List<Box> boxes(String game) {
+  public static List<Box> boxes(String game) {
     String g = game.toLowerCase();
     if (g.contains("rebuilt")) {
       return FIXED;
@@ -106,11 +106,11 @@ public final class AvoidObstacles {
    * connector between the barges and the four slanted coral stations (the reefs are hexagons, {@link #REEFS}).
    */
   /** Reefscape's reef centres; each is a regular hexagon, point up, REEF_RADIUS from centre to corner. */
-  static final double[][] REEFS = {{4.48, 4.03}, {13.07, 4.03}};
+  public static final double[][] REEFS = {{4.48, 4.03}, {13.07, 4.03}};
 
-  static final double REEF_RADIUS = 0.97;
+  public static final double REEF_RADIUS = 0.97;
 
-  static List<Box> reefscape() {
+  public static List<Box> reefscape() {
     var all = new java.util.ArrayList<Box>();
     all.add(new Box(8.79, 4.03, 0.175, 0.175, 0)); // the square between the two barges (the barges are not obstacles)
     // Coral stations: the slanted walls in the four corners, thickened outward.
@@ -126,8 +126,8 @@ public final class AvoidObstacles {
   }
 
   /** Reefscape's barges: driving through the other alliance's is a penalty. Blue's is the high-Y one. */
-  static final Box BLUE_BARGE = new Box(8.774, 6.11, 0.59, 1.947, 0);
-  static final Box RED_BARGE = new Box(8.774, 1.946, 0.59, 1.947, 0);
+  public static final Box BLUE_BARGE = new Box(8.774, 6.11, 0.59, 1.947, 0);
+  public static final Box RED_BARGE = new Box(8.774, 1.946, 0.59, 1.947, 0);
 
   /**
    * Places a robot may drive through but a planned route must stay out of: Reefscape's opposing
@@ -161,13 +161,13 @@ public final class AvoidObstacles {
   }
 
   /** Half the bounding square at a fixed heading, including the exposed bumper corners. */
-  static double bumperReach(Rotation2d heading) {
+  public static double bumperReach(Rotation2d heading) {
     return Math.max(Constants.ROBOT_LENGTH_WITH_BUMPERS, Constants.ROBOT_WIDTH_WITH_BUMPERS)
         * (Math.abs(heading.getCos()) + Math.abs(heading.getSin())) / 2;
   }
 
   /** Cheap enough to check every few cm of a candidate route. No lists of contact normals. */
-  static double gap(Translation2d pos, double bumperReach) {
+  public static double gap(Translation2d pos, double bumperReach) {
     double x = pos.getX(), y = pos.getY();
     double radius = Constants.Avoid.ROBOT_RADIUS_METERS;
     double best = Math.min(Math.min(x, FIELD_X - x), Math.min(y, FIELD_Y - y))

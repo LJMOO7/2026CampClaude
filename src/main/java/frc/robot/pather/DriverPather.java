@@ -1,4 +1,4 @@
-package frc.robot.pathing;
+package frc.robot.pather;
 
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -16,6 +16,9 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
 import frc.robot.field.FieldGame;
+import frc.robot.pathing.AutoStart;
+import frc.robot.pathing.AvoidObstacles;
+import frc.robot.pathing.TripPlanner;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.BackgroundThread;
 import frc.robot.util.Dashboard;

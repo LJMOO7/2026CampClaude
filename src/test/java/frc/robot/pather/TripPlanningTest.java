@@ -1,4 +1,4 @@
-package frc.robot.pathing;
+package frc.robot.pather;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import frc.robot.pathing.BezierRoute;
+import frc.robot.pathing.RoutePath;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;

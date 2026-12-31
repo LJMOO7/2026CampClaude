@@ -5,20 +5,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The training report needs the total count and only the last three driven curves. */
-final class DrivenCurveHistory implements AutoCloseable {
+public final class DrivenCurveHistory implements AutoCloseable {
   static final int LIMIT = 3;
   private final ArrayDeque<List<double[]>> recent = new ArrayDeque<>(LIMIT);
   private int total;
 
-  DrivenCurveHistory() {
+  public DrivenCurveHistory() {
     BezierRoute.observeDrivenCurves(this::record);
   }
 
-  int total() {
+  public int total() {
     return total;
   }
 
-  List<List<double[]>> snapshot() {
+  public List<List<double[]>> snapshot() {
     return List.copyOf(recent);
   }
 

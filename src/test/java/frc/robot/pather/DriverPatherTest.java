@@ -1,4 +1,4 @@
-package frc.robot.pathing;
+package frc.robot.pather;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,6 +18,14 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
 import frc.robot.RobotContainer;
+import frc.robot.pathing.AutoRoute;
+import frc.robot.pathing.AutoStart;
+import frc.robot.pathing.AvoidObstacles;
+import frc.robot.pathing.BezierRoute;
+import frc.robot.pathing.DrivenCurveHistory;
+import frc.robot.pathing.PathLimits;
+import frc.robot.pathing.RoutePath;
+import frc.robot.pathing.TripPlanner;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.util.LongSummaryStatistics;
 import org.junit.jupiter.api.AfterAll;

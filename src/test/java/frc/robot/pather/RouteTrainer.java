@@ -1,4 +1,4 @@
-package frc.robot.pathing;
+package frc.robot.pather;
 
 import edu.wpi.first.hal.AllianceStationID;
 import edu.wpi.first.hal.HAL;
@@ -15,6 +15,10 @@ import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.RobotContainer;
+import frc.robot.pathing.AvoidObstacles;
+import frc.robot.pathing.BezierRoute;
+import frc.robot.pathing.DrivenCurveHistory;
+import frc.robot.pathing.TripPlanner;
 import frc.robot.simulation.Traffic;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.io.PrintWriter;

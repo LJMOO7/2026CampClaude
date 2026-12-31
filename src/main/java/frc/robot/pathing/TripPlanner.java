@@ -14,23 +14,23 @@ import java.util.function.Supplier;
  * Plans the routes of one driver's trip. It never moves the robot. {@link #plan} runs on a background thread
  * while the robot loop calls the other methods, so what they share is volatile.
  */
-final class TripPlanner {
+public final class TripPlanner {
   /** Read each time a route is planned, on the planning thread, since the robot moves on while a plan waits. */
   private final Supplier<ChassisSpeeds> fieldVelocity;
   private volatile Translation2d lastPassed;
   private volatile List<Pose2d> previewPoses = List.of();
 
-  TripPlanner(Supplier<ChassisSpeeds> fieldVelocity) {
+  public TripPlanner(Supplier<ChassisSpeeds> fieldVelocity) {
     this.fieldVelocity = fieldVelocity;
   }
 
   /** The robot went through this point of the trip. */
-  void passed(Translation2d point) {
+  public void passed(Translation2d point) {
     lastPassed = point;
   }
 
   /** The legs after the one last planned, for the dashboard. Empty when that plan had no points after it. */
-  List<Pose2d> laterLegs() {
+  public List<Pose2d> laterLegs() {
     return previewPoses;
   }
 
@@ -40,7 +40,7 @@ final class TripPlanner {
    * every leg planned the way the trip plans it (including the speed it passes the next point at). Used by the
    * path picker to preview selected points. Returns null when the trip can't be planned.
    */
-  static List<Pose2d> planWhole(Supplier<ChassisSpeeds> fieldVelocity, Pose2d from,
+  public static List<Pose2d> planWhole(Supplier<ChassisSpeeds> fieldVelocity, Pose2d from,
       List<Translation2d> pts, PathLimits limits) {
     var trip = new TripPlanner(fieldVelocity);
     var path = trip.plan(from, limits, List.copyOf(pts), List.of());
@@ -63,7 +63,7 @@ final class TripPlanner {
    * Plans one curve through {@code route}. With {@code rest}, the points after it, the curve ends at the speed
    * the robot can pass its last point at, and {@link #laterLegs()} shows the way on. Null when there is no route.
    */
-  RoutePath plan(Pose2d from, PathLimits constraints, List<Translation2d> route,
+  public RoutePath plan(Pose2d from, PathLimits constraints, List<Translation2d> route,
       List<Translation2d> rest) {
     try {
       var grid = AutoRoute.fromDeploy();
@@ -129,7 +129,7 @@ final class TripPlanner {
     }
   }
 
-  static RoutePath fitRoute(AutoRoute grid, Pose2d from, List<Translation2d> route,
+  public static RoutePath fitRoute(AutoRoute grid, Pose2d from, List<Translation2d> route,
       RoutePath guide, PathLimits constraints) {
     var curve = guide == null ? null : BezierRoute.fit(from, route, guide, constraints);
     if (curve == null) curve = BezierRoute.split(grid, from, route, constraints);

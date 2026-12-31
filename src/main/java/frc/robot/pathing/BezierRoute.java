@@ -12,18 +12,18 @@ import java.util.function.Consumer;
  * along the way through the waypoint, a third of the way to its neighbour. Wherever a leg would run into
  * something, a waypoint taken from the planner's clear route is added until every leg is clear.
  */
-final class BezierRoute {
+public final class BezierRoute {
   private static final int STEPS = 24;
   private static final int MAX_ADDED = 120;
   /** Legs longer than this get a waypoint on the planner's route, so a long curve can't wander off it. */
-  static final double MAX_LEG = Double.parseDouble(System.getProperty("bezier.maxLeg", "2.0"));
+  public static final double MAX_LEG = Double.parseDouble(System.getProperty("bezier.maxLeg", "2.0"));
   /** How far each handle reaches toward its neighbour (a third is the usual default). Tuned by the training waves. */
-  static final double HANDLE = Double.parseDouble(System.getProperty("bezier.handle", "0.3333333"));
+  public static final double HANDLE = Double.parseDouble(System.getProperty("bezier.handle", "0.3333333"));
 
   private BezierRoute() {}
 
   /** The curves through {@code pts} from {@code from}, or null when no clear set of curves was found. */
-  static RoutePath fit(Pose2d from, List<Translation2d> pts, RoutePath planned, PathLimits limits) {
+  public static RoutePath fit(Pose2d from, List<Translation2d> pts, RoutePath planned, PathLimits limits) {
     var guide = planned.getPathPoses();
     if (pts.isEmpty() || guide.size() < 2) return null;
     var anchors = new ArrayList<Translation2d>();
@@ -102,7 +102,7 @@ final class BezierRoute {
     return null;
   }
 
-  static final java.util.concurrent.atomic.AtomicInteger fallbacks = new java.util.concurrent.atomic.AtomicInteger();
+  public static final java.util.concurrent.atomic.AtomicInteger fallbacks = new java.util.concurrent.atomic.AtomicInteger();
   static final double HAIRPIN_SPEED = Double.parseDouble(System.getProperty("bezier.hairpinSpeed", "1.2"));
   static final double HAIRPIN_DEGREES = Double.parseDouble(System.getProperty("bezier.hairpin", "100"));
 
@@ -197,11 +197,11 @@ final class BezierRoute {
   // an observer. The robot and normal simulation never copy or keep a curve for diagnostics.
   private static volatile Consumer<RoutePath> observer;
 
-  static void observeDrivenCurves(Consumer<RoutePath> listener) {
+  public static void observeDrivenCurves(Consumer<RoutePath> listener) {
     observer = listener;
   }
 
-  static void record(RoutePath path) {
+  public static void record(RoutePath path) {
     var listener = observer;
     if (listener != null) listener.accept(path);
   }

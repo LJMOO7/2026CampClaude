@@ -74,7 +74,7 @@ public final class AutoStart {
     return null;
   }
 
-  static double pointReach(Rotation2d heading) {
+  public static double pointReach(Rotation2d heading) {
     return AvoidObstacles.bumperReach(heading) + Constants.AutoStart.POINT_MARGIN_METERS;
   }
 
@@ -333,7 +333,7 @@ public final class AutoStart {
   }
 
   /** The squaring zone at a tower upright {x1, y1, x2, y2}: wall to the upright (not past it), wider than the upright at each end. */
-  static double[] towerZone(double[] upright) {
+  public static double[] towerZone(double[] upright) {
     double wide = Constants.AutoStart.TOWER_ZONE_METERS;
     double past = Constants.AutoStart.TOWER_ZONE_PAST_METERS;
     boolean left = upright[0] < Constants.AutoStart.FIELD_MAX_X / 2;

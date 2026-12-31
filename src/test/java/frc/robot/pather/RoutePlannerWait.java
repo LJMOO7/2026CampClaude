@@ -1,4 +1,4 @@
-package frc.robot.pathing;
+package frc.robot.pather;
 
 import static org.junit.jupiter.api.Assertions.*;
 
