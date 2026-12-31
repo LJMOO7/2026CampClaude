@@ -137,6 +137,9 @@ Steps 4a to 4c run in parallel through the adapter. 5a and 5b land together. Set
 - Harness tests pass unchanged before and after.
 - Every auto, both alliances: same end loop and same pose fingerprint as `406cbeb`.
 - Route digests `2f6eb2c0ef082db5` and `3ca8f2c516d00de5`.
+- Trip digests on the harness: `SKIP_DIGEST=8ec22b89fcbf5e8a LEGS_DIGEST=bb803a130ba15a18`, the same with the old trip
+  code. They differ from the refactor's values because the harness runs more loops before each test, so trips start from
+  a slightly different place: 7 extra loops change the digests of `406cbeb` too.
 - Full suite, training waves, loop benchmark before and after.
 - Not provable here: real robot timing.
 
@@ -148,3 +151,15 @@ Steps 4a to 4c run in parallel through the adapter. 5a and 5b land together. Set
 | design | Agree `1d2bd7c` |
 | performance | Agree `1d2bd7c` |
 | change | Agree `1d2bd7c` with the edits now included |
+
+## Outcome
+
+Steps 1 to 7 are done. Final checks and measurements are in the handoff, not here.
+
+- 1 `1d2bd7c`. 2 `2254b9b`, `9de01d2`, `22c4c5a`. 3 `eca2bce`, `fdbc83d`. 4a and 5a `2babef9`, `45b7e91`, `9076de6`.
+  4b `046bd33`. 4c `6138bac`, `ef9679f`, `8a768dd`, `9a2dd82`, `f156104`. 5b `dfa9a8c`, `c04608d`. 6 with each part.
+  7 `9076de6` and the commit with this section.
+- Four tests of settling used made-up commands. They now settle through a real trip.
+- Found on the way, in the old code too, not fixed: adding points while driving can slow the robot down. From 24 starts
+  within 2.2 cm, `repeatedPointAdditionsWhileDriving` dropped to 2.5 m/s or less in 8, once to 1.67 m/s, exactly alike
+  before and after. The planner swerves when it replans from a slightly different place.

@@ -27,11 +27,12 @@ The Auto Chooser restores the last valid selection at startup. A fresh robot or 
 
 ## Adding a feature
 
-Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`. `PackageRulesTest` fails when a class uses a package it shouldn’t.
+Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`. `PackageRulesTest` fails when a class uses a package it shouldn’t, or WPILib’s command framework, which this robot doesn’t use.
 
 | To change | Start in | Test with |
 | --- | --- | --- |
-| A button or trigger | `RobotContainer`; read new inputs in `DriverInputs` | `DriverControlsTest` |
+| A button or trigger | `RobotContainer`, whose `periodic()` is the whole robot loop in order; read new inputs in `DriverInputs` | `ModesAndButtonsTest`, `DriverControlsTest` |
+| Something new that takes the drive from the sticks | A `DriveAction`, started with `DriveControl.request`. Only one runs at a time. Give it an enum if it has steps, as `RouteDrive` does | `ModesAndButtonsTest`: what interrupts it, and what disabling does |
 | How the robot turns, aims or holds its heading | `subsystems/drive`: `DriveControl` decides what drives, `TurnController` how it turns to a target, `HeadingHold` how it keeps its heading | `AimTuningTest`, `HeadingHoldTest`, `DriveStateTest` |
 | Where a route goes | `pathing`; `TripPlanner` is the way in | `TripPlannerTest`, `AutoRouteTest`, and the route benchmark below |
 | What happens during a driver’s trip | `pather/RouteDrive`, or `DriverPather` for picking points and the page | `DriverPatherTest`, `TripPlanningTest` |
