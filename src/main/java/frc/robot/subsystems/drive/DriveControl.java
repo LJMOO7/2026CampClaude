@@ -170,7 +170,9 @@ public final class DriveControl {
     }
     if (action != null) {
       if (!lostTrip()) action.update();
-      if (lostTrip()) {
+      if (action == null) {
+        // Its own update ended it, for example by turning on pose-only driving.
+      } else if (lostTrip()) {
         finish(true);
       } else if (action.done()) {
         finish(false);
