@@ -48,8 +48,8 @@ public final class RouteDrive {
   private boolean extend;
   private record Extension(Pose2d start, Translation2d first, CompletableFuture<RoutePath> path) {}
   private Extension extension;
-  private volatile Translation2d lastPassed;
-  private volatile java.util.List<Pose2d> previewPoses = java.util.List.of();
+  volatile Translation2d lastPassed;
+  volatile java.util.List<Pose2d> previewPoses = java.util.List.of();
   /** If the full trip cannot be fitted, use individual legs with a rolling handoff. */
   private boolean legByLeg;
   private boolean retriedCombined;
@@ -295,7 +295,7 @@ public final class RouteDrive {
     return all;
   }
 
-  private RoutePath plan(Pose2d from, PathLimits constraints, java.util.List<Translation2d> route,
+  RoutePath plan(Pose2d from, PathLimits constraints, java.util.List<Translation2d> route,
       java.util.List<Translation2d> rest) {
     try {
       var grid = AutoRoute.fromDeploy();
