@@ -174,7 +174,8 @@ The gain is a clear direction and a planner that can be tested without a drivetr
 No speedup is claimed. The hypothesis is that planning time, loop work and suite time stay within the baseline's normal
 variation. Any optimization needs a measured hot spot first and its own step.
 Caching the parsed grid and the clearance map made no measurable difference in the performance peer's trial, so it is dropped.
-Running test classes in 4 processes took 27 to 29 s against 69 s with 1, but isn't shown to be stable yet (step 11). Mac and simulator timing can't show whether
+Running test classes in up to 4 processes took 27 to 35 s against 69 s with 1, and passed every repeat after the port fix
+(step 11). GitHub's CI hasn't run it. Mac and simulator timing can't show whether
 roboRIO overruns are fixed.
 
 ## Risks
