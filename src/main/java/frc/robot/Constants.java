@@ -42,8 +42,6 @@ public final class Constants {
     public static final double ROBOT_RADIUS_METERS = 0.46;
     /** How hard the robot can brake, m/s^2 (less than it can do, to leave margin). */
     public static final double BRAKE_DECEL = 5.0;
-    /** Ignore obstacles farther than this beyond the robot's radius. */
-    public static final double LOOK_RANGE_METERS = 3.0;
     public static final double MAX_PUSH_OUT_MPS = 1.0;
   }
 
@@ -107,8 +105,6 @@ public final class Constants {
      * is reset to the start. Ignored in test mode.
      */
     public static final double MAX_CORRECTION_METERS = 3.0;
-    /** How far before and after a corner the route starts to curve. */
-    public static final double CORNER_METERS = 1.0;
     /**
      * The tower's uprights as thin walls (x1, y1, x2, y2), as the sim has them. The grid draws
      * the whole tower as one block, but a robot beside an upright can only leave along it.
@@ -244,7 +240,6 @@ public final class Constants {
 
   public static final double ROBOT_MASS = (148 - 20.3) * 0.453592; // 32lbs * kg per pound
   public static final Matter CHASSIS = new Matter(new Translation3d(0, 0, Units.inchesToMeters(8)), ROBOT_MASS);
-  public static final double LOOP_TIME = 0.13; // s, 20ms + 110ms sprk max velocity lag
   public static final double MAX_SPEED = Units.feetToMeters(15);
   // D-pad down: a second press within this many seconds of the first is a double press
   // (turn clockwise). A single press waits this long before turning counterclockwise.
@@ -305,9 +300,6 @@ public final class Constants {
   public static class OperatorConstants {
 
     public static final double DEADBAND = 0.1;
-    public static final double LEFT_Y_DEADBAND = 0.1;
-    public static final double RIGHT_X_DEADBAND = 0.1;
-    public static final double TURN_CONSTANT = 6;
   }
 
   public class TrapDoor {
@@ -318,18 +310,8 @@ public final class Constants {
     public static final double kArmEncoderGearing = 1.0;
     public static final double kArmKs = 0;
     public static final double kArmCos = 0;
-    public static final double kArmKv = 0.0;
     public static final double kArmMaxSpeed = 10; // mechanism rotations/second
     public static final double kArmMaxAcceleration = 15; // mechanism rotations/second squared
-    public static final double kArmMaxError = Units.degreesToRotations(180);
-    public static final double kDefaultArmKp = 50.0;
-    public static final double kArmMass = 8.0; // Kilograms
-    public static final double kArmLength = Units.inchesToMeters(30);
-    public static final double kMinAngleRads = Units.degreesToRadians(-15);
-    public static final double kMaxAngleRads = Units.degreesToRadians(100);
-    public static final double kArmReduction = 64.0;
-    public static final double kArmEncoderDistPerPulse = 2.0 * Math.PI / 4096;
-    public static final String kArmPKey = "ArmP";
     public static final double kClosedPosition = 0.0;
     public static final double kOpenPosition = -0.167; // rotations, about -60 degrees
     // Agitate (driver left bumper): swing between open and this

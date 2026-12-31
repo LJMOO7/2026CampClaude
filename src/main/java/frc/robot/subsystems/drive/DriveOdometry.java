@@ -214,23 +214,6 @@ final class DriveOdometry {
     }
   }
 
-  /**
-   * Tells the code the robot is at {@code pose}. On the real robot that's resetOdometry. In
-   * the sim the sim robot stays where it is (resetOdometry would move it there, and a spot
-   * like (0, 0) is inside the field walls); the code keeps the difference as simPoseOffset,
-   * so its position still follows the sim robot as it drives (followSimPose).
-   */
-  public void setPoseKeepingSimRobot(Pose2d pose) {
-    var real = swerveDrive.getSimulationDriveTrainPose();
-    if (real.isEmpty() || replay) {
-      resetOdometry(pose);
-      return;
-    }
-    simulation.setOffset(pose, real.get());
-    resetEstimator(pose);
-    poseWasReset();
-  }
-
   /** Sets only the code's pose estimate (not the sim robot). */
   void resetEstimator(Pose2d pose) {
     if (replay) {

@@ -165,9 +165,9 @@ final class DriveSimulation {
   public void removeFakeVisionReadings() {
     var real = swerveDrive.getSimulationDriveTrainPose();
     if (real.isPresent()) {
-      // Sim: back on the sim robot (plus any pose offset), without moving the sim robot.
+      // Sim: back on the sim robot, without moving the sim robot.
       fakeVisionShift = Pose2d.kZero;
-      drive.resetEstimator(compose(simPoseOffset, real.get()));
+      drive.resetEstimator(real.get());
       return;
     }
     drive.resetOdometry(compose(inverse(fakeVisionShift), drive.getPose()));
@@ -251,16 +251,13 @@ final class DriveSimulation {
     });
   }
 
-  // Sim: where the code says the robot is, relative to the sim robot (setPoseKeepingSimRobot).
-  private Pose2d simPoseOffset = Pose2d.kZero;
   private static final double SIM_FOLLOW_BELOW_METERS_PER_S = 0.2;
   private static final double SIM_FOLLOW_BELOW_DEG_PER_S = 2;
 
   /**
    * Sim only: whenever the robot is nearly still, put the code's position on the sim
-   * robot's real position (plus any pose offset from resetting the gyro or pose, and any
-   * fake vision readings, driver X). Pushing or sliding against the hub, tower, walls or trench
-   * moves the robot without turning its wheels, so plain odometry drifted 0.5 to 1 m in a
+   * robot's real position (plus any fake vision readings, driver X). Pushing or sliding
+   * against the hub, tower, walls or trench moves the robot without turning its wheels, so plain odometry drifted 0.5 to 1 m in a
    * minute of driving and auto aim pointed off center. The real robot has no camera to
    * correct that, so on the real robot this does nothing and the drift is real.
    */
@@ -280,7 +277,7 @@ final class DriveSimulation {
       }
       // Only when it has drifted: a reset clears the estimator's history, and a vision
       // reading (fake vision, X) is ignored until there's history again.
-      Pose2d target = compose(fakeVisionShift, compose(simPoseOffset, real));
+      Pose2d target = compose(fakeVisionShift, real);
       Pose2d now = drive.getPose();
       if (now.getTranslation().getDistance(target.getTranslation()) < 0.01
           && Math.abs(now.getRotation().minus(target.getRotation()).getDegrees()) < 0.2) {
@@ -297,11 +294,5 @@ final class DriveSimulation {
 
   void resetOffsets() {
     fakeVisionShift = Pose2d.kZero;
-    simPoseOffset = Pose2d.kZero;
-  }
-
-  void setOffset(Pose2d pose, Pose2d real) {
-    fakeVisionShift = Pose2d.kZero;
-    simPoseOffset = compose(pose, inverse(real));
   }
 }

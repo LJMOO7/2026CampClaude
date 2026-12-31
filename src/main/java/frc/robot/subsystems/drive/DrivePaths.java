@@ -26,21 +26,9 @@ final class DrivePaths {
   private boolean avoidObstacles;
   private double lastRequest; // m/s
 
-  /** For the sim report: what the path follower asked for last loop, and how far avoidance moved it. */
-  private volatile double lastCommandedSpeed;
-  private volatile double lastAvoidChange;
-
   DrivePaths(SwerveSubsystem drive) {
     this.drive = drive;
     this.swerveDrive = drive.getSwerveDrive();
-  }
-
-  public double getLastCommandedSpeed() {
-    return lastCommandedSpeed;
-  }
-
-  public double getLastAvoidChange() {
-    return lastAvoidChange;
   }
 
   private ChassisSpeeds avoid(ChassisSpeeds robotRelative) {
@@ -55,9 +43,6 @@ final class DrivePaths {
     var safe = AvoidObstacles.adjust(pose,
         new ChassisSpeeds(wanted.getX(), wanted.getY(), field.omegaRadiansPerSecond),
         drive.getFieldVelocity());
-    lastCommandedSpeed = Math.hypot(field.vxMetersPerSecond, field.vyMetersPerSecond);
-    lastAvoidChange = Math.hypot(safe.vxMetersPerSecond - wanted.getX(), safe.vyMetersPerSecond - wanted.getY())
-        + Math.abs(safe.omegaRadiansPerSecond - field.omegaRadiansPerSecond);
     return ChassisSpeeds.fromFieldRelativeSpeeds(safe, pose.getRotation());
   }
 
@@ -73,7 +58,6 @@ final class DrivePaths {
   /** @param avoidObstacles steer clear of obstacles, a safety net on top of a planned route */
   void start(boolean avoidObstacles) {
     this.avoidObstacles = avoidObstacles;
-    lastAvoidChange = 0;
     var speed = drive.getRobotVelocity();
     if (Math.hypot(speed.vxMetersPerSecond, speed.vyMetersPerSecond) < 0.3) {
       lastRequest = 0;

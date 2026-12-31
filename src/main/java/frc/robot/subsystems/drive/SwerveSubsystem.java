@@ -13,7 +13,6 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
-import edu.wpi.first.math.trajectory.Trajectory;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
@@ -27,7 +26,6 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import swervelib.SwerveDrive;
@@ -185,14 +183,6 @@ public class SwerveSubsystem extends SubsystemBase {
     DriveSimulation.applySimField();
   }
 
-  public double getLastCommandedSpeed() {
-    return paths.getLastCommandedSpeed();
-  }
-
-  public double getLastAvoidChange() {
-    return paths.getLastAvoidChange();
-  }
-
   /** Sim only: stops the simulated robot dead, so a teleport doesn't carry the old speed. */
   public void zeroSimVelocity() {
     if (isPhysicsSimulation()) {
@@ -239,18 +229,6 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public Command driveToDistanceCommand(double distanceInMeters, double speedInMetersPerSecond) {
     return commands.driveToDistanceCommand(distanceInMeters, speedInMetersPerSecond);
-  }
-
-  public void replaceSwerveModuleFeedforward(double kS, double kV, double kA) {
-    commands.replaceSwerveModuleFeedforward(kS, kV, kA);
-  }
-
-  public Command driveCommand(DoubleSupplier x, DoubleSupplier y, DoubleSupplier rotation) {
-    return commands.driveCommand(x, y, rotation);
-  }
-
-  public Command driveCommand(DoubleSupplier x, DoubleSupplier y, DoubleSupplier headingX, DoubleSupplier headingY) {
-    return commands.driveCommand(x, y, headingX, headingY);
   }
 
   public void drive(Translation2d translation, double rotation, boolean fieldRelative) {
@@ -420,10 +398,6 @@ public class SwerveSubsystem extends SubsystemBase {
     odometry.addVisionMeasurement(pose, timestampSeconds, stdDevs);
   }
 
-  public void setPoseKeepingSimRobot(Pose2d pose) {
-    odometry.setPoseKeepingSimRobot(pose);
-  }
-
   void resetEstimator(Pose2d pose) {
     odometry.resetEstimator(pose);
   }
@@ -434,10 +408,6 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public void setChassisSpeeds(ChassisSpeeds chassisSpeeds) {
     swerveDrive.setChassisSpeeds(chassisSpeeds);
-  }
-
-  public void postTrajectory(Trajectory trajectory) {
-    swerveDrive.postTrajectory(trajectory);
   }
 
   public void zeroGyro() {
@@ -500,14 +470,6 @@ public class SwerveSubsystem extends SubsystemBase {
     return getPose().getRotation();
   }
 
-  public ChassisSpeeds getTargetSpeeds(double x, double y, double headingX, double headingY) {
-    return commands.getTargetSpeeds(x, y, headingX, headingY);
-  }
-
-  public ChassisSpeeds getTargetSpeeds(double x, double y, Rotation2d angle) {
-    return commands.getTargetSpeeds(x, y, angle);
-  }
-
   public ChassisSpeeds getFieldVelocity() {
     return odometry.getFieldVelocity();
   }
@@ -536,10 +498,6 @@ public class SwerveSubsystem extends SubsystemBase {
     for (var module : swerveDrive.getModules()) {
       module.setDesiredState(new SwerveModuleState(0, Rotation2d.kZero), false, true);
     }
-  }
-
-  public Rotation2d getPitch() {
-    return swerveDrive.getPitch();
   }
 
   // Sim gyro: maple-sim's numbers for a Pigeon 2 (COTS.ofPigeon2): drifts about 0.5
