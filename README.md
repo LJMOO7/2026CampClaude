@@ -8,9 +8,10 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | --- | --- |
 | [`frc.robot`](src/main/java/frc/robot) | Robot lifecycle, controller bindings, subsystem coordination, manual pose fallback, and shared constants |
 | [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
-| [`pathing`](src/main/java/frc/robot/pathing) | Route generation and following, obstacle clearance, and the driver’s field pather |
+| [`pather`](src/main/java/frc/robot/pather) | The driver’s field pather: picked points and the trip through them |
+| [`pathing`](src/main/java/frc/robot/pathing) | Route planning, obstacle clearance and giving way to other robots. Nothing here moves the robot |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
-| [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input and simulated traffic |
+| [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input |
 | [`src/main/deploy`](src/main/deploy) | Autos and paths, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
@@ -23,6 +24,30 @@ The [team guide](https://github.com/LJMOO7/1208-robot-documentation) covers driv
 The route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). Training waves write to `training/batch/`, which is ignored by Git. The Python field-picker deployment regression harness also lives in that tools repo (`tests/test_field_picker.py`). Robot CI checks out a pinned tools commit and runs it against this project; the robot checkout itself needs no Python source.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
+
+## Adding a feature
+
+Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`.
+
+| To change | Start in | Test with |
+| --- | --- | --- |
+| A button or trigger | `RobotContainer`; read new inputs in `DriverInputs` | `DriverControlsTest` |
+| How the robot turns, aims or holds its heading | `subsystems/drive`: `DriveControl` decides what drives, `TurnController` how it turns | `AimTuningTest`, `DriveStateTest` |
+| Where a route goes | `pathing`; `TripPlanner` is the way in | `TripPlannerTest`, `AutoRouteTest`, and the route benchmark below |
+| What happens during a driver’s trip | `pather/RouteDrive`, or `DriverPather` for picking points and the page | `DriverPatherTest`, `TripPlanningTest` |
+| An auto | JSON in `src/main/deploy/autos`; new kinds of step in `AutoSequence` and `Autonomous` | `AutoSequenceTest`, `BLineAutoTest` |
+| What one subsystem tells another | Pass it in `RobotCoordinator`, as QuestNav gets the pose, instead of importing the other subsystem | That subsystem’s tests |
+| A tuning value | `Constants` | The test for whatever uses it |
+
+Dashboard and page topic names are used outside this code. `DashboardContractTest` fails when one on an Elastic layout or the field pather page goes missing.
+
+After changing route planning, compare its routes and speed with the version before, on the same computer:
+
+```sh
+BENCHMARK=1 ./gradlew test --rerun --tests '*RoutePlanningBenchmark' --max-workers=1 -i
+```
+
+A change that shouldn’t alter routes must print the same `routes` values. Passing in the simulator doesn’t show that a change works on the robot.
 
 ## Related repositories
 
