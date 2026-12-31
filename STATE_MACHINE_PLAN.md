@@ -63,7 +63,10 @@ one finished and first updates one loop later. That includes X-lock: the wheels 
 
 - Run Auto From Here takes the drive even when it only shows "Turn on Test Start Anywhere first", so it still ends a trip,
   and X-lock or disabled still refuses it.
-- `teleopInit` cancels only the auto if there was one, else everything. A disabled X-lock comes back at teleop enable.
+- `teleopInit` cancels only the last auto started by enabling autonomous, else everything. That auto is remembered after it
+  ends, so later teleop enables cancel nothing until autonomous is enabled again.
+- Each autonomous enable is a new action and Run Auto From Here is a separate one, so the button restarts a running auto.
+- A disabled X-lock comes back at teleop enable.
 - The teleop and Test button sets are polled only in their own mode, so their last state goes stale across a switch.
 - The five suspected bugs in `REFACTOR_PLAN.md`.
 
@@ -117,6 +120,6 @@ Steps 4a to 4c run in parallel through the adapter. 5a and 5b land together. Set
 | Peer | Verdict |
 | --- | --- |
 | behavior | |
-| design | Agree |
-| performance | |
+| design | Agree `1d2bd7c` |
+| performance | Agree `1d2bd7c` |
 | change | |

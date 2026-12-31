@@ -9,7 +9,10 @@ public interface DriveAction {
   /** Shown on the dashboard while it runs, such as in Drive/Input Source. */
   String name();
 
-  /** Called once when it takes the drive. The first update() follows in the same loop. */
+  /**
+   * Called once when it takes the drive. Started by a controller button or a mode change, its first update()
+   * is in the same loop. Started by a dashboard button, which is read after the loop's work, it is in the next.
+   */
   void start();
 
   /** Called every loop. */
