@@ -38,7 +38,7 @@ import java.util.Map;
  * </ul>
  */
 public final class DriverPather {
-  private static final String PREFIX = "Pather/";
+  static final String PREFIX = "Pather/";
   private static final double[] EMPTY = {};
   private final SwerveSubsystem drive;
   private final XboxController pad;
@@ -351,13 +351,8 @@ public final class DriverPather {
     route.add(target);
     route.addAll(later);
     active = new RouteDrive(drive, goal, this::status).through(route, this::passedPoint);
-    trip = active.command()
-        .beforeStarting(() -> {
-          SmartDashboard.putBoolean(PREFIX + "Active", true);
-          status("Planning");
-        })
-        .finallyDo(() -> SmartDashboard.putBoolean(PREFIX + "Active", false))
-        .withName("Drive to field point");
+    trip = drive.control().patherTrip(new frc.robot.subsystems.drive.ActionCommand(drive, active))
+        .withName(active.name());
     CommandScheduler.getInstance().schedule(trip);
   }
 
