@@ -196,7 +196,8 @@ roboRIO overruns are fixed.
 
 Found by reading the code, not reproduced.
 
-- Test-mode Y measures its distance from the field origin, not from where the robot started.
+- Test-mode Y measures its distance from the field origin, not from where the robot started. Reproduced, and
+  fixed after the state machine rewrite.
 - Test-mode Start zeroes the gyro without clearing heading requests.
 - `LearnedRoutes` may keep the first field's corrections after a field switch in the simulator.
 - The Heading Hold switch is read outside the replay log.
