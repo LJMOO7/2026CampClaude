@@ -33,8 +33,8 @@ class PackageRulesTest {
       "subsystems.questnav", Set.of("subsystems.drive", "subsystems.vision"),
       "pather", Set.of("subsystems.drive", "pathing", "field"));
 
-  /** A class of ours by its full name, imported or written out: package, then class. (lib is BLine's.) */
-  private static final Pattern OURS = Pattern.compile("\\bfrc\\.robot\\.((?:[a-z]\\w*\\.)*)([A-Z]\\w*)");
+  /** A class of ours by its full name, imported or written out: package, then class or *. (lib is BLine's.) */
+  private static final Pattern OURS = Pattern.compile("\\bfrc\\.robot\\.((?:[a-z]\\w*\\.)*)([A-Z]\\w*|\\*)");
 
   @Test
   void packagesOnlyUseTheOnesBelowThem() throws IOException {
