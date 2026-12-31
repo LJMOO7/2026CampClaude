@@ -15,6 +15,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.Constants;
+import frc.robot.field.AllianceColor;
 import frc.robot.field.FieldGame;
 import frc.robot.pathing.AutoStart;
 import frc.robot.pathing.AvoidObstacles;
@@ -441,8 +442,7 @@ public final class DriverPather {
     // In the sim a keyboard-only setup has no controller plugged in, and the trips still have to run.
     boolean teleop = DriverStation.isTeleopEnabled() && DriverStation.isDSAttached() && (pad.isConnected() || RobotBase.isSimulation());
     Dashboard.putBoolean(PREFIX + "Enabled", teleop);
-    Dashboard.putBoolean(PREFIX + "Red",
-        DriverStation.getAlliance().orElse(DriverStation.Alliance.Blue) == DriverStation.Alliance.Red);
+    Dashboard.putBoolean(PREFIX + "Red", AllianceColor.isRed());
     rbDown = rbFilter.calculate(pad.getRightBumperButton());
     readRequests();
     showPreview();

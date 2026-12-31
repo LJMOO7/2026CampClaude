@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj.Filesystem;
 import frc.robot.Constants;
+import frc.robot.field.AllianceColor;
 import frc.robot.field.FieldGame;
 import java.io.File;
 import java.io.IOException;
@@ -82,10 +83,8 @@ final class NavigationGrid {
 
   /** Block every cell an obstacle box touches (a little roomy where the box is turned). */
   private static void blockBoxes(boolean[][] blocked, double node) {
-    boolean red = edu.wpi.first.wpilibj.DriverStation.getAlliance()
-        .orElse(edu.wpi.first.wpilibj.DriverStation.Alliance.Blue) == edu.wpi.first.wpilibj.DriverStation.Alliance.Red;
     var avoid = new java.util.ArrayList<>(AvoidObstacles.BOXES);
-    avoid.addAll(AvoidObstacles.softBoxes(red)); // drivable, but routes keep out
+    avoid.addAll(AvoidObstacles.softBoxes(AllianceColor.isRed())); // drivable, but routes keep out
     for (var other : Traffic.others) { // other robots where they are now: plan around them
       avoid.add(new AvoidObstacles.Box(other.at().getX(), other.at().getY(), 0.95, 0.95));
     }
