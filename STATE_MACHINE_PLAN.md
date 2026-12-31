@@ -59,6 +59,21 @@ running while its `end` runs. Requests come from buttons, mode changes and the d
 Mode inits run before all of this, dashboard buttons after it. Inside a sequence, the next step starts in the loop the last
 one finished and first updates one loop later. That includes X-lock: the wheels turn in the loop after the press.
 
+Agitation runs next to the drive, held by `Superstructure`. Like an action it ends in step 3 when disabled, and a cancel-all
+at `teleopInit` or `testInit` ends it too, closing the door unless a left trigger is held. When `teleopInit` cancels only the
+auto, agitation carries on.
+
+### Pather trips
+
+`patherTrip(DriveAction)` puts a trip in the slot without wrapping it:
+
+1. Refuse if disabled, X-locked or pose-only.
+2. End the old action, another trip included. `enter(PATHER_TRIP)`, `stopPathAutoAim()`, then `action.start()`.
+3. At the end: `action.end(interrupted)`, zero speed if interrupted, then `enter(stickMode())`. A state change away from the
+   trip counts as interrupted.
+
+`driveToPoint()` goes: only tests call it. `DRIVE_TO_POINT` stays as the settling state inside a trip.
+
 ### Kept on purpose
 
 - Run Auto From Here takes the drive even when it only shows "Turn on Test Start Anywhere first", so it still ends a trip,
@@ -68,6 +83,10 @@ one finished and first updates one loop later. That includes X-lock: the wheels 
 - Each autonomous enable is a new action and Run Auto From Here is a separate one, so the button restarts a running auto.
 - A disabled X-lock comes back at teleop enable.
 - The teleop and Test button sets are polled only in their own mode, so their last state goes stale across a switch.
+- A press while disabled is used up and does nothing, and holding it through enable doesn't start it. These still act while
+  disabled: closing the trapdoor on trigger release, the zero-speed request on disable, the tuning buttons' status text, and
+  the plain per-loop callbacks (pose fallback, trapdoor trigger, alliance change, pather poll). Holding D-pad left or right
+  stops stepping on disable or a cancel-all and needs a new press.
 - The five suspected bugs in `REFACTOR_PLAN.md`.
 
 ### Intended differences
@@ -76,6 +95,10 @@ one finished and first updates one loop later. That includes X-lock: the wheels 
   "Center wheels", not "Repeat(InstantCommand)", "ParallelRaceGroup" and "RunCommand".
 - The scheduler's own overrun printout and the `/LiveWindow` subsystem entries go. No layout uses them. `Loop/*` stays.
 - `sysIdDriveMotorCommand` and `sysIdAngleMotorCommand` go: nothing calls them and YAGSL's SysId needs the framework.
+- The tuning and calibration buttons, and the tuning LED, go off one loop earlier when the work ends. A dashboard press that
+  only shows a message no longer shows as running for one loop.
+- A refused pather trip leaves the running action alone. Today it has already ended it. `DriverPather` checks first, so no
+  driver can reach this.
 
 Any other difference is a bug.
 
@@ -122,4 +145,4 @@ Steps 4a to 4c run in parallel through the adapter. 5a and 5b land together. Set
 | behavior | |
 | design | Agree `1d2bd7c` |
 | performance | Agree `1d2bd7c` |
-| change | |
+| change | Agree `1d2bd7c` with the edits now included |
