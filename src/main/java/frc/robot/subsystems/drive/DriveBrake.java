@@ -15,7 +15,7 @@ import frc.robot.util.BackgroundThread;
 import swervelib.SwerveDrive;
 import swervelib.SwerveModule;
 
-/** Serializes SPARK MAX brake/coast writes outside the 20 ms scheduler loop. */
+/** Serializes SPARK MAX brake/coast writes outside the 20 ms robot loop. */
 final class DriveBrake {
   private final SwerveDrive swerveDrive;
 

@@ -15,8 +15,6 @@ import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.Constants;
@@ -35,7 +33,7 @@ import swervelib.parser.SwerveParser;
 import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 import swervelib.telemetry.SwerveDriveTelemetry;
 
-public class SwerveSubsystem extends SubsystemBase {
+public class SwerveSubsystem {
 
   private final SwerveDrive swerveDrive;
   private final DriveOdometry odometry;
@@ -170,7 +168,7 @@ public class SwerveSubsystem extends SubsystemBase {
     vision = new Vision();
   }
 
-  @Override
+  /** Once per loop, first: reads the sensors, updates the pose and publishes both. */
   public void periodic() {
     odometry.periodic(visionDriveTest ? vision : null);
     Logger.recordOutput("Drive/WantedState", wantedState());
@@ -219,16 +217,6 @@ public class SwerveSubsystem extends SubsystemBase {
     return testActions;
   }
 
-  /** Temporary, until the buttons stop using commands. */
-  public Command centerModulesCommand() {
-    return new ActionCommand(this, testActions.centerWheels);
-  }
-
-  /** Temporary, until the buttons stop using commands. */
-  public Command driveToDistanceCommand(double distanceInMeters, double speedInMetersPerSecond) {
-    return new ActionCommand(this, testActions.driveOneMeter);
-  }
-
   public void drive(Translation2d translation, double rotation, boolean fieldRelative) {
     swerveDrive.drive(translation,
         rotation,
@@ -239,10 +227,6 @@ public class SwerveSubsystem extends SubsystemBase {
   public void driveFieldOriented(ChassisSpeeds velocity) {
     Logger.recordOutput("Drive/FieldRelativeRequest", velocity);
     swerveDrive.driveFieldOriented(velocity);
-  }
-
-  public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
-    return run(() -> driveFromSticks(velocity.get()));
   }
 
   /** Field-relative stick speeds: they move the robot, or only its estimated position in pose-only driving. */

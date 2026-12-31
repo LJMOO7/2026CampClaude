@@ -59,7 +59,7 @@ public class OpenTrapDoor {
         .reverseSoftLimit(-120)
         .forwardSoftLimit(5);
 
-    // The scheduler profiles in mechanism rotations and seconds; SPARK position control
+    // The robot loop profiles in mechanism rotations and seconds; SPARK position control
     // tracks that reference. This avoids MAXMotion's RPM units changing our limits.
     spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
     return TrapDoorIO.sparkMax(spark2, spark2.getAbsoluteEncoder());

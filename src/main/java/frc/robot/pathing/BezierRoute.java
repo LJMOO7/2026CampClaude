@@ -193,7 +193,7 @@ public final class BezierRoute {
     return new RoutePath(waypoints, turns, zones, limits, planned.getEnd());
   }
 
-  // The scheduler reports only curves actually handed to the follower. Tests can attach
+  // The trip reports only curves actually handed to the follower. Tests can attach
   // an observer. The robot and normal simulation never copy or keep a curve for diagnostics.
   private static volatile Consumer<RoutePath> observer;
 

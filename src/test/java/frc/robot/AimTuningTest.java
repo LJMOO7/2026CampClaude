@@ -1501,7 +1501,7 @@ class AimTuningTest {
       assertTrue(mostTurn < 2 && mostSpeed < 0.05, "didn't move: " + mostTurn + " deg/s, " + mostSpeed + " m/s");
       assertEquals(0, drive.getPose().getRotation().minus(before.getRotation()).getDegrees(), 1.0, "same heading");
       assertTrue(drive.getPose().getTranslation().getDistance(before.getTranslation()) < 0.02, "same place");
-      assertEquals(drive.getDefaultCommand(), drive.getCurrentCommand(), "sticks still drive");
+      assertEquals(null, drive.control().actionName(), "sticks still drive");
     }
   }
 

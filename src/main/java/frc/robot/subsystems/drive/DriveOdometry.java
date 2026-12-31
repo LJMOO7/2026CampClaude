@@ -70,7 +70,7 @@ final class DriveOdometry {
     gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
     if (RobotBase.isSimulation()) {
       // In sim, resetOdometry also teleports the MapleSim chassis. Stop YAGSL's notifier
-      // once so the scheduler can safely reset just the public estimator when needed.
+      // once so the robot loop can safely reset just the public estimator when needed.
       // YAGSL then uses five physics substeps per manual 20 ms update. Replay uses none.
       swerveDrive.stopOdometryThread();
     }
@@ -89,7 +89,7 @@ final class DriveOdometry {
     if (slideOdometry != null) slideOdometry.setEnabled(slideCorrection.get());
     if (replayEstimator != null) replayEstimator.setEnabled(slideCorrection.get());
     if (isPhysicsSimulation()) {
-      // Training can poll the scheduler several times while simulation time is frozen.
+      // Training can run the robot loop several times while simulation time is frozen.
       double now = Timer.getFPGATimestamp();
       if (now != lastSimUpdate) {
         swerveDrive.updateOdometry();
@@ -225,7 +225,7 @@ final class DriveOdometry {
       return;
     }
     if (isPhysicsSimulation()) {
-      // All estimator writes now run on the scheduler thread. Preserve simulated ground
+      // All estimator writes now run on the robot loop's thread. Preserve simulated ground
       // truth and velocity during drift correction, fake vision and pose-offset tests.
       swerveDrive.swerveDrivePoseEstimator.resetPosition(swerveDrive.getYaw(), swerveDrive.getModulePositions(), pose);
     } else {

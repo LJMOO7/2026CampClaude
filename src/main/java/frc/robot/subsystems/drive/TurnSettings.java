@@ -7,7 +7,7 @@ package frc.robot.subsystems.drive;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 
-/** The active gains shared by steering, the tuning commands and the dashboard. */
+/** The active gains shared by steering, the tuning actions and the dashboard. */
 public final class TurnSettings {
   final double maxAimTurnRate;
 

@@ -428,7 +428,7 @@ public final class DriverPather {
     }
   }
 
-  /** Polled in every mode, before commands are scheduled each loop. */
+  /** Polled in every mode, before the drive is updated each loop. */
   public void poll() {
     readFieldChoice();
     // In the sim a keyboard-only setup has no controller plugged in, and the trips still have to run.

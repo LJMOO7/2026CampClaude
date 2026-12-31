@@ -55,7 +55,6 @@ class PathFollowerTest {
     for (int i = 0; i < loops; i++) {
       SimHooks.stepTiming(0.02);
       drive.periodic();
-      drive.simulationPeriodic();
       follower.update();
       if (follower.done()) return true;
     }

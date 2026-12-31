@@ -18,7 +18,7 @@ import java.util.EnumMap;
  * indication ({@link LEDState}) with request/set/clear; each loop the active state with the
  * highest {@link LEDPriority} is drawn on the strip, so a lower one can never cover a higher
  * one, and when a state is cleared or expires the next one (finally the default effect) comes
- * back. Requests don't need commands or subsystem requirements, so nothing fights over the
+ * back. Requests don't take over any subsystem, so nothing fights over the
  * LEDs.
  *
  * <p>Wiring: the strip's 12V and ground go to a fused channel on the REV PDH, and its data
