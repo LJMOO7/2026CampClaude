@@ -1,197 +1,210 @@
-# Refactor plan (run refactor-1798677852, base 2bb3e1c)
+# Refactor plan
 
-Recorded for four equal peers: behavior, design, performance, change. This is design's draft (`e3d42ad`) merged with change's
-(`fbea6cc`), and it replaces both. Status: **proposed**, not yet agreed.
+Run `refactor-1798677852`, base `2bb3e1c`. Written by the change peer from all four peers' input. Status: `fbea6cc`
+plus the edits behavior and design asked for. Agreement is recorded at the end. No application code has changed.
 
-A small refactor, not a rewrite. The packages mostly fit the product; a few dependencies point backwards. Everything a
-driver, dashboard, log or the field pather page can see stays the same.
+## Decision
 
-## The product
+A small refactor, not a rewrite. The feature packages, `RobotCoordinator` wiring and input/output layers already fit
+the product. The structural faults are two package cycles, some repeated rules and some unused code.
 
-Robot code for a swerve demo robot and its simulator. Core concepts and who owns their state:
+| | Small refactor (chosen) | Deeper redesign (state machines, split `Constants`, new layers) |
+| --- | --- | --- |
+| Correctness risk | Moves and one extraction, covered by tests | Rewrites tuned driving code that has only been tested in simulation |
+| Coupling | Removes both package cycles | Could go further, but no change in the history needed it |
+| Performance | No gain claimed | No robot timing exists to justify it |
+| Cost to undo | Revert single commits | Large |
 
-| Concept | Owner |
+### Fixed constraints
+
+- BLine follows every path. PathPlanner, the custom speed correction, and drive-to-start or corrections between auto
+  paths stay removed. The state-machine rewrite waits for loop timing from the real robot. (Relayed by another of the
+  user's sessions as the user's decisions; PathPlanner's removal is also in commit `5b7e4e4`.)
+- No tuning value changes. No deploy to the robot, no push.
+- `Constants.java` stays one file with its nested names. The team tunes there and the team guide cites them.
+
+### Must not change
+
+- Dashboard and page topic names, types and write behavior. `swerve/Max Speed (ft per s)`, `Tuning/*`, `Pather/X`, `Y`,
+  `Set X Y` and `Clear` are written from both sides and must not go through `Dashboard`'s repeat filter.
+- Persistent settings `Auto/Last Selected` and `Auto/Test Start Anywhere`.
+- Controller bindings, joystick 0 = driver and 1 = operator, `ws://localhost:3300/wpilibws`.
+- Loop order (buttons, pather, driver control, operator status, LEDs) and the order of pose reset listeners.
+- Which resets clear a held heading or turn. `resetOdometry`, `poseWasReset` and `resetEstimator` never clear by themselves.
+- Log roots `Drive`, `Gyro`, `QuestNav`, `TrapDoor`, `LEDs`, `Auto` and the `@AutoLog` field names (replay).
+- Deploy paths `autos/`, `pather/`, `swerve/neo`, and auto file names. `elastic-layout.json` is robot input, since
+  `FieldGame` reads it.
+- For robot-sim-tools: the `TRAINING*`, `TRAIN_SHARDS` and `BEZIER_*` variables, `training/batch/` output, the
+  `fetchFieldPicker` task, `gradle/field-picker.gradle`, and the test class name `RouteTrainingTest`.
+- Tuning values, including the three slightly different field widths.
+
+## What the product is
+
+| Concept | Rule that must hold | Owner of the state |
+| --- | --- | --- |
+| Drive ownership | One of sticks, aim, quick turn, trip, pose-only or X lock moves the robot | `DriveControl` |
+| Pose | A reset reaches the pather and the headset | `DriveOdometry` |
+| Headset trust | Tags, then Pigeon and wheels, then headset tracking | `questnav` |
+| Route planning | A driver path must pass the Bézier fit; planning never blocks the loop | `pathing` |
+| A trip | Picking a point never moves the robot; stick, disable or lock stops it | `DriverPather`, `RouteDrive` |
+| Autos | Read before enable, chosen by file name | `Autonomous` |
+| Trap door, LEDs | Requests go through the coordinator | their subsystems |
+
+## Pain points
+
+| Priority | Problem | Evidence |
+| --- | --- | --- |
+| 1 | `subsystems.drive` and `pathing` import each other | Only `DriverPather` and `RouteDrive` import drive from `pathing` |
+| 1 | `pathing` and `simulation` import each other | `NavigationGrid` uses `Traffic`, which uses `AvoidObstacles`. `Traffic` is on the live drive path |
+| 1 | Page topics, Field Choice switching and stale-preview discard have no direct test | Behavior peer's inventory |
+| 2 | Planning and trip driving are mixed | `RouteDrive.java` is 573 lines and does both |
+| 2 | The red alliance rule is written 6 times | `NavigationGrid`, `DriverPather`, `DriveAlignment`, `DriveOdometry`, `BLinePaths`, `TurnController` |
+| 2 | `Vision` imports `Robot` | `Vision.java:19` |
+| 3 | Unused drivetrain methods and constants | Name search; the compiler must confirm |
+| 3 | Test-only sim ramp and friction live in `SwerveSubsystem` | `8da022a` changed that file only to make them visible |
+
+Commits that changed two files together (90 commits, leaving out any touching over 25 main classes): `Constants` +
+`SwerveSubsystem` 17, `RobotContainer` + `SwerveSubsystem` 15, `Constants` + `RobotContainer` 15. These are the wiring and
+tuning hubs, so this alone is not a reason to split them.
+
+### Baseline
+
+| Check | Result at `2bb3e1c` |
 | --- | --- |
-| Pose estimate, and telling others it was reset | `DriveOdometry` |
-| Who drives the wheels (sticks, hub aim, quick turn, trip, pose-only, X lock) | `DriveControl` |
-| Picked points, queue and page topics | `DriverPather` |
-| One trip: plan, follow, extend, settle | `RouteDrive` |
-| Route planning, a calculation from pose, points, field and limits | `pathing` |
-| Chosen auto and its steps | `Autonomous`, `AutoSequence` |
-| Which field is in use | `FieldGame` (`AvoidObstacles.refresh` must follow a change) |
-| Headset trust and alignment | `QuestNavSubsystem`, `QuestPoseGate` |
-| Tuning values | `Constants`, the file the team guide points to |
-
-## Pain points, in priority order
-
-1. **`pathing` and `subsystems/drive` depend on each other.** In `pathing`, only `DriverPather` and `RouteDrive` use the drive.
-   Route planning can't be understood or changed apart from the drivetrain.
-2. **`RouteDrive` (573 lines) mixes planning with running a trip.** `plan` runs on a background thread but reads the live drive.
-3. **`pathing` and `simulation` depend on each other** through `Traffic`, which is on the live drive path, not just the simulator's.
-4. **`Vision` imports `Robot`** only for `isSimulation()`/`isReal()`. That edge pulls `Robot` into a 22-class cycle.
-5. **The red alliance check is copied six times:** `TurnController`, `DriveAlignment`, `DriveOdometry`, `BLinePaths`, `DriverPather`, `NavigationGrid`.
-6. **Leftovers:** auto helpers in the route planner (`AutoStart`), drive methods nothing calls, constants nothing uses.
-7. **No test** checks that dashboard and page topics exist, or that packages keep their direction.
-
-Co-change, for context (90 commits, leaving out any touching over 25 main classes): `Constants` + `SwerveSubsystem` 17,
-`RobotContainer` + `SwerveSubsystem` 15, `Constants` + `RobotContainer` 15. These are wiring and tuning hubs. That alone is no reason
-to split them.
-
-## Baseline
-
-| Check | Result at 2bb3e1c |
-| --- | --- |
-| `./gradlew --offline clean test --profile` | 294 tests, 0 failures, 1 skipped, 71 s wall. One run, so flaky tests can't be ruled out |
+| `./gradlew --offline clean test --profile` | 294 tests, 0 failures, 1 skipped (`AimTuningTest.maxTurnSpeed`), 71 s. One run, so flaky tests can't be ruled out |
 | Slowest test classes | `QuestNavClockTest` 16.6 s, `AutoRouteTest` 9.6, `AimTuningTest` 8.2, `RoutePlannerWaitTest` 5.0, `DriverPatherTest` 3.2 |
-| Route benchmark, 40 fixed standing starts (`5349c00`) | Mean 13.4 to 14.1 ms per plan, about 17 MB allocated, route digest `2f6eb2c0ef082db5` |
-| Robot loop benchmark | NOT MEASURED yet |
-| `TRAINING=1 ./gradlew test` | NOT RUN yet |
+| Route benchmark, 40 fixed standing starts | Mean 13.4 and 14.1 ms per plan in 2 runs, p95 about 36 ms, about 17 MB per plan, route digest `2f6eb2c0ef082db5` in both |
+| Robot loop benchmark | Not measured yet |
+| `TRAINING=1` wave | Not run yet (step 1c) |
 
-Measured by the performance peer on this Mac. Benchmark command:
+Measured by the performance peer on this Mac. Benchmark command, with `5349c00` applied:
 `BENCHMARK=1 ./gradlew test --rerun --tests '*RoutePlanningBenchmark' --max-workers=1`.
-
-Mac timings can't show whether roboRIO loop overruns are fixed. No robot data is available.
 
 ## Target
 
 ```
-frc.robot               Robot, wiring, inputs, autos, ManualPoseFallback, Constants
-  pather/       (new)   DriverPather, RouteDrive: picked points and the trip
-  subsystems/drive/     wheels, pose, drive modes, BLine following
-  subsystems/{questnav,vision,leds,trapdoor}/
-  pathing/              TripPlanner (new), route planner, AvoidObstacles, Traffic
-  field/                FieldGame, Alliance (new)
-  simulation/           PageKeyboard
+src/main/java/frc/robot/
+  Robot, RobotContainer, RobotCoordinator, DriverInputs, Autonomous, ...   wiring and lifecycle
+  Constants                 tuning values, one file
+  pather/                   NEW: DriverPather, RouteDrive (a driver's trip)
+  subsystems/drive/         moving the robot, pose, heading, path following
+  subsystems/questnav, vision, leds, trapdoor/
+  pathing/                  planning only, plus obstacles and Traffic; NEW: TripPlanner
+  field/                    field choice, and the alliance helper
+  simulation/               PageKeyboard
   util/
 ```
 
-Allowed direction: `frc.robot` -> `pather` -> `subsystems/drive` -> `pathing` -> `field`. Any package may use `util` and
-`Constants`. `Constants` is a named exception: it uses `FieldGame` and `LEDEffect` and stays one file. No package below
-`frc.robot` may use `Robot`, `RobotContainer` or `RobotCoordinator`.
+Allowed direction: wiring -> `pather` -> `subsystems.drive` -> `pathing` -> `field`. Any of them may use `Constants` and
+`util`. Nothing outside the root package may use `Robot`, `RobotContainer` or `RobotCoordinator`. `Constants` keeps
+its existing use of `FieldGame` and `LEDEffect`. Between subsystems, only today's edges are allowed: drive -> vision,
+questnav -> drive, questnav -> vision. Drive must never use questnav. `frc.robot.lib.BLine` is the BLine library, not our code.
 
-**One trip, end to end:** the page writes `Pather/Request` -> `DriverPather` queues the point -> RB starts a `RouteDrive` ->
-`TripPlanner` plans on the background thread -> `SwerveSubsystem.followPath` follows it with BLine -> `DrivePaths` applies
-`Traffic` and `AvoidObstacles` -> `DriveControl.settleAt` lands on the point.
+**One trip, end to end.** The page writes `Pather/Request`. `DriverPather` snaps the point and asks `TripPlanner` for a
+preview. RB starts `RouteDrive`, which plans on its background thread through `TripPlanner`. `SwerveSubsystem.followPath`
+drives the route with BLine, and `DriveControl.settleAt` finishes it. Status goes back out on `Pather/Status`.
 
-### Compared with a full redesign
+### Where things go
 
-The strongest alternative: feature packages with their own constants, interfaces around the drive, autos in their own package.
-
-| | Full redesign | This plan |
+| Now | New home | Why |
 | --- | --- | --- |
-| Correctness risk | High: tuned planner and drive code all moves | Low: two classes and `Traffic` move |
-| Clarity, coupling | No cycles, more types to learn | Removes the package cycles above with one new class and one new package |
-| Testability | Fakes possible for the drive | Planner testable without a drivetrain |
-| Performance | No measured benefit | No measured benefit claimed |
-| Migration cost | Most files and tests; team guide goes stale | About 10 main files plus the pather tests |
-
-### Module mapping
-
-| Now | Then | Why |
-| --- | --- | --- |
-| `RouteDrive` planning half | `pathing/TripPlanner` | Planning without the drive |
-| `DriverPather`, rest of `RouteDrive` | `pather/` | Only pathing classes that use the drive |
-| `simulation/Traffic` | `pathing/Traffic` | Used with `AvoidObstacles` on every path |
-| `AutoStart.rememberedAuto`, `offsetMeters`, `offsetDegrees` | `frc.robot`, by `Autonomous` | Only `Autonomous` uses them |
-| Everything else | Stays | Already fits |
+| `pathing.DriverPather`, `pathing.RouteDrive` (trip part) | `pather` | They drive the robot |
+| `RouteDrive.plan`, `routeOnce`, `fitRoute`, `passSpeed`, `planWhole` | `pathing.TripPlanner` | Planning needs only a velocity |
+| `simulation.Traffic` | `pathing` | Works with obstacles, runs on the live path |
+| 6 `isRed` copies | one helper in `field` | One rule |
+| `AutoStart.offsetMeters`, `offsetDegrees`, `rememberedAuto` | `frc.robot`, next to `Autonomous` | Auto start rules, not planning |
+| Rest of `AutoStart`, all other classes | stay | They fit. The `AutoStart` name stays because `Constants.AutoStart` and tests use it |
 
 ## Steps
 
-Each is its own commit (3 is three) and compiles alone. Reviewer is never the author.
+Every step is its own local commit, reviewed by a peer who didn't write it. Unless noted, acceptance is: it compiles, the
+affected test classes pass, and the full suite passes on the combined branch with no test removed or weakened. Rollback is
+`git revert` of that commit, newest first.
 
-| # | Step | Owner | Reviewer | Needs | Acceptance beyond a passing suite |
+| # | Step | Owner / reviewer | Needs | Files | Extra acceptance |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `DashboardContractTest`: topics in both Elastic layouts, page topics and loop order, on a constructed robot | behavior | change | - | Fails when a topic is removed on purpose |
-| 2 | Fixed-pose route benchmark and baseline | performance | design | - | Repeatable; saves route points for comparison |
-| 3a | Extract `TripPlanner` | change | behavior | 1, 2 | Route digest identical. Tests for moving starts, leg-by-leg speed and previews, which the benchmark doesn't cover, written first and passing on the old code |
-| 3b | Move `DriverPather`, `RouteDrive` to `pather` | change | behavior | 3a | Same test count; page topics unchanged |
-| 3c | Move `Traffic` to `pathing` | change | behavior | 3b | `TRAINING=1` wave, before and after |
-| 4 | `Alliance.isRed()` replaces six copies | design | change | 3b | Unknown alliance still counts as blue |
-| 5 | `Vision` uses `RobotBase` | design | behavior | - | Compiles (vision is switched off, so no test runs it) |
-| 6 | Auto helpers out of `AutoStart` | design | change | 3b | Their tests move with them |
-| 7 | Delete uncalled drive methods and unused constants | design | behavior | 3b | No reference in code, team guide or tools |
-| 8 | Import-rule test, including fully qualified names | change | design | 3c, 5 | Fails on a deliberate bad import |
-| 9 | Run test classes in 2 to 4 processes, only if measured faster and stable | performance | change | - | Repeated full runs, no new failures; before and after times |
-| 10 | README source map and "where the next feature goes" guide | behavior | performance | 3-8 | Paths exist |
+| 1 | Contract tests: Elastic and page topics, Field Choice switching, button-loop order | behavior / change | - | new tests | Pass on the unchanged base code |
+| 1b | Land the route and loop benchmarks (`5349c00`, test files only) | performance / design | - | new tests | Skipped in a normal test run |
+| 1c | Run the `TRAINING=1` wave at base | performance / change | - | none | Result kept, to compare with 2c |
+| 2a | **Pilot.** Extract `TripPlanner` | change / behavior | 1, 1b | `RouteDrive`, `DriverPather`, new `TripPlanner`, tests calling `fitRoute` or `planWhole` | Same route digest. Moving starts, leg-by-leg speed and previews, which it doesn't cover, get tests that pass on the old code first |
+| 2b | Move `DriverPather` and `RouteDrive` to `pather` | change / behavior | 2a | those two, `RobotCoordinator`, pathing visibility, pather tests | Move only, no logic change. Same route digest |
+| 2c | Move `Traffic` to `pathing` | change / behavior | 2b, 1c | `Traffic`, `NavigationGrid`, `DrivePaths`, `DriveControl`, `RouteTrainer` | Same route digest. `TRAINING=1` wave compared with 1c |
+| | **Checkpoint:** all peers confirm the pilot matches the plan, or revise it | all | 2c | | |
+| 3 | One red alliance helper | design / change | 1; 2c for `DriverPather` and `NavigationGrid` | the 6 files | No alliance still means blue. May be two commits: the 4 drive files first |
+| 4 | `Vision` uses `RobotBase` | design / performance | - | `Vision` | |
+| 5 | Move the auto helpers out of `AutoStart` | design / behavior | 2c | `AutoStart`, `Autonomous`, their tests | |
+| 6 | Delete uncalled methods and constants | design / change | 2c | `SwerveSubsystem`, `SwerveCommands`, `DrivePaths`, `DriveOdometry`, `DriveSimulation`, `Constants` | Compiles; each name also checked against the team guide |
+| 7 | Import-rule JUnit test | behavior / design | 2c, 4 | new test | Also scans fully qualified names, since `Constants` uses `LEDEffect` without an import. Fails when a forbidden use is added on purpose |
+| 8 | README: package table, where the next feature goes, how to test it | change / design | 1-7 | `README.md` | |
+| 9 | Optional: sim ramp and friction to `DriveSimulation` | change / behavior | 6 | `SwerveSubsystem`, `DriveControl`, `DriveSimulation` | Keep the ramp clears in `drivePoseOnly` and `zeroSimVelocity`, and access to `simRampSeconds` |
+| 10 | Optional: share `giveWayField` + `adjust` inside `DriveControl` | design / behavior | 2c | `DriveControl` | Drop it if it doesn't read better. `DrivePaths` is not touched |
 
-**Checkpoint after 3c:** all four peers confirm that the pilot matches this plan, or revise the remaining steps, before 4, 6 and 7 start.
+### Pilot details
 
-**Every step:** no test removed or weakened. Compare the test count before and after, since a moved test can silently stop running.
+- `TripPlanner` takes a `Supplier<ChassisSpeeds>`, read on the planner thread each time `routeOnce` runs, up to twice per
+  plan. That is when `RouteDrive` reads it today. A value captured earlier could change routes.
+- One `TripPlanner` per `RouteDrive`, and a fresh one per preview. It holds the volatile preview and last-passed point,
+  written and read when they are today.
+- `RouteDrive` keeps the executor, the `PLANNING` counter, `planAsync` and the trip lifecycle.
+- Pathing members become public only where the compiler requires it.
+- `DriverPatherTest`, `RouteTrainer` and `RoutePlannerWait` use package-private pather members, and `FinalApproachTest` uses
+  `DriverPatherTest` helpers, so they are expected to move too. `DrivenCurveHistory` is shared with `BezierRouteTest`.
 
-Optional, dropped if the result doesn't read better: share `giveWayField` + `AvoidObstacles.adjust` between `aimBetweenPaths`
-and `settleAt` only; move test-only `simRamp`/`simFriction` to `DriveSimulation`, keeping the resets in `drivePoseOnly` and `zeroSimVelocity`.
+### Step 6 candidates
 
-**Step 3a details.** Moves `plan`, `routeOnce`, `fitRoute`, `passSpeed`, `planWhole`. One planner per `RouteDrive`, and a fresh one per
-preview, as today. It takes a `Supplier<ChassisSpeeds>` read on the planner thread each time `routeOnce` runs; a value captured
-earlier could change routes. The volatile preview and last-passed point keep today's timing. `RouteSpline.END_SPEED` and
-`MOTION` are still cleared in `finally`. `RouteDrive` keeps the executor, `PLANNING`, `planAsync` and the trip lifecycle.
+- Methods: `driveCommand` (2), `getTargetSpeeds` (2), `postTrajectory`, `getPitch`, `replaceSwerveModuleFeedforward`,
+  `getLastCommandedSpeed`, `getLastAvoidChange`, `setPoseKeepingSimRobot` and then `DriveSimulation.setOffset`.
+- Constants: the 18 with no user outside `Constants.java`, except `ROBOT_MASS` (named in the guide) and `CHASSIS`.
+- Kept although unused: SysId commands and `setupPhotonVision`, which are hardware tools.
 
-**Step 3b details.** `pathing` members become public only where the compiler requires it. `DriverPatherTest`, `RouteTrainer`, `RoutePlannerWait`
-and its test use package-private pather members, `FinalApproachTest` uses `DriverPatherTest` helpers, and `DrivenCurveHistory` is shared
-with `BezierRouteTest`. `RouteTrainingTest` keeps its class name, because `build.gradle` filters on it.
+## Two real changes, replayed
 
-**Step 7 details.** Methods: `driveCommand` (2), `getTargetSpeeds` (2), `postTrajectory`, `getPitch`, `replaceSwerveModuleFeedforward`,
-`getLastCommandedSpeed`, `getLastAvoidChange`, `setPoseKeepingSimRobot` and what only they use. Keep SysId (hardware calibration),
-`setupPhotonVision`, `ROBOT_MASS` and `CHASSIS` (team guide). The other 16 constants with no user are checked against the guide first.
+| | Today | In this design |
+| --- | --- | --- |
+| `8da022a` final approach | `Constants`, `RouteDrive`, `DriveControl`, `FinalApproach`, `SwerveSubsystem`, 2 tests | The same files, with `RouteDrive` in `pather`. Step 9 would likely remove `SwerveSubsystem` |
+| `859633a` slide odometry and headset clock | drive and questnav files, `Constants`, one `RobotCoordinator` statement, `Robot` (a separate loop warning) | Unchanged. The two features already meet only through wiring |
 
-**Rollback.** `git revert` the step's commit, newest first. Step 3 reverts as 3c, 3b, 3a. The last passing combined commit is always kept.
-
-## Must not change
-
-- Dashboard and page topic names, types and write behavior. `swerve/Max Speed (ft per s)`, `Tuning/*`, `Pather/X`, `Y`, `Set X Y` and
-  `Clear` are written from both sides and must not go through `Dashboard`'s repeat filter.
-- AdvantageKit roots (`Drive`, `Gyro`, `QuestNav`, `TrapDoor`, `LEDs`, `Auto`) and their field names, or old logs stop replaying.
-- Controller bindings, joystick 0 = driver and 1 = operator, `ws://localhost:3300/wpilibws`.
-- Persistent settings `Auto/Last Selected` and `Auto/Test Start Anywhere`.
-- For robot-sim-tools: the `TRAINING*`, `TRAIN_SHARDS` and `BEZIER_*` variables, `training/batch/` output, the `fetchFieldPicker` task and
-  `gradle/field-picker.gradle`.
-- Auto, path and deploy file names. `FieldGame` reads `elastic-layout.json`, so that file is robot input.
-- Loop order (buttons, pather, driver control, operator status, LEDs) and the order of pose reset listeners.
-- Which resets clear a held heading or turn. `resetOdometry`, `poseWasReset` and `resetEstimator` never clear by themselves.
-- Tuning values, including three slightly different field widths (8.069, 8.052, 8.07 m).
-- Decisions reported to us as the user's: BLine only; no custom speed correction; no drive-to-start or correction between
-  auto paths; no state-machine rewrite until there is loop data from the real robot.
-
-## Two real changes replayed
-
-- **8da022a, final approach.** Touched `Constants`, `RouteDrive`, `DriveControl`, `FinalApproach`, `SwerveSubsystem` and 2 tests. In the target the
-  same files change except that `RouteDrive` is in `pather`; the planner isn't touched. `SwerveSubsystem` changed only to expose
-  `simRamp`/`simFriction`, so the optional move would likely spare it. Tests: `FinalApproachTest`, `DriverPatherTest`.
-  No rule was duplicated. **No large saving claimed.**
-- **859633a, slide correction and headset clock.** Several fixes in one commit. The drive and QuestNav parts meet through suppliers passed in
-  `RobotCoordinator`, which stays. The target changes the same files. The new contract test would have checked its two rearranged layouts.
-
-The gain is a clear direction, a planner that can be read and tested alone, and checks on contracts nothing tests today.
+The gain is a clear direction and a planner that can be tested without a drivetrain. It is not fewer files per feature.
 
 ## Performance
 
-| Hypothesis | Result |
-| --- | --- |
-| Parsing `navgrid.json` once and caching clearance makes planning faster | No measurable difference in performance's trial. Dropped |
-| Running test classes in 2 to 4 processes shortens the 71 s suite | Not measured yet (step 9) |
+No speedup is claimed. The hypothesis is that planning time, loop work and suite time stay within the baseline's normal
+variation. Any optimization needs a measured hot spot first and its own step.
+Caching the parsed grid and the clearance map made no measurable difference in the performance peer's trial, so it is dropped.
+Running test classes in 2 to 4 processes is still to be measured. Mac and simulator timing can't show whether
+roboRIO overruns are fixed.
 
-No speedup of the robot code is claimed. The refactor should leave plan time within the benchmark's normal variation.
+## Risks
 
-## Risks and open questions
+- **Threading in the pilot.** Covered by the supplier, fixed-pose routes and a review aimed at it.
+- **Tests that move may silently stop running.** Compare test counts before and after.
+- **Team guide paths** (`pathing/`, class paths) live in another repo. We flag them and don't edit it.
+- **Real robot.** Everything here is checked in simulation only.
 
-- The page and simulator bridge aren't exercised by Java tests beyond their topics.
-- The team guide is in another repository and names source paths. We flag it to the user and don't edit it.
-- Deferred: replacing the planner's `ThreadLocal`s with arguments, splitting `DriverPather`, splitting `Constants`, and merging the reset + `headingWasReset()` pairs
-  (the sites differ in order, and history shows no bug from them).
+## Deferred
 
-## Suspected bugs (for the user; from reading, not reproduced, not fixed here)
+- `RouteSpline.END_SPEED` and `MOTION`, and `RouteGeometry.KEEP`: thread-local values that act as hidden arguments. Changing
+  them touches tuned planner code for no visible gain.
+- Splitting `DriverPather`: decide at the checkpoint; the default is no.
+- One method for "reset the pose, then clear heading requests": the call sites differ on purpose.
 
-1. Test-mode Y (drive 1 m) measures from the field origin, not from the start, so it ends at once nearly everywhere.
-2. Test-mode Start zeroes the gyro without clearing a held heading or turn, unlike the other reset buttons.
-3. After the simulator switches fields, `LearnedRoutes` keeps the first field's hand-drawn corrections.
-4. Heading Hold is read straight from the dashboard, so replay doesn't use the recorded setting.
-5. Field width has three values: 8.069, 8.052 and 8.07 m.
+## Suspected bugs, not fixed here
+
+Found by reading the code, not reproduced.
+
+- Test-mode Y measures its distance from the field origin, not from where the robot started.
+- Test-mode Start zeroes the gyro without clearing heading requests.
+- `LearnedRoutes` may keep the first field's corrections after a field switch in the simulator.
+- The Heading Hold switch is read outside the replay log.
+- The field width appears as 8.069, 8.052 and 8.07.
 
 ## Agreement
 
-| Peer | Revision reviewed | Verdict |
-| --- | --- | --- |
-| behavior | | |
-| performance | | |
-| change | | |
-| design | | |
+No application code changes until all four agree.
+
+| Peer | Verdict |
+| --- | --- |
+| behavior | Agreed to `fbea6cc` with its 4 edits, applied here |
+| design | Agreed to `fbea6cc` with its edits, applied here; checking them |
+| change | Agree |
+| performance | Agreed with the approach; verdict on the plan itself still needed |
