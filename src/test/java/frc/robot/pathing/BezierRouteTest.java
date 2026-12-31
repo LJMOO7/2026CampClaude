@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Translation2d;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -42,5 +43,15 @@ class BezierRouteTest {
       assertTrue(next.snapshot().isEmpty());
       assertEquals(0, next.total());
     }
+  }
+
+  @Test
+  void bezierCannotCutBackIntoWallPaddingOrCrossTheHub() {
+    var corner = new Translation2d(0.425, 0.425);
+    var open = new Translation2d(2, 3);
+    var backToWall = java.util.List.of(corner, open, corner);
+    assertEquals(1, BezierRoute.badLeg(backToWall, BezierRoute.handles(backToWall)));
+    var acrossHub = java.util.List.of(new Translation2d(2, 4), new Translation2d(8, 4));
+    assertEquals(0, BezierRoute.badLeg(acrossHub, BezierRoute.handles(acrossHub)));
   }
 }

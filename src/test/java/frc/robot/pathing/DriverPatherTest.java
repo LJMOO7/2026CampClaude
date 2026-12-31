@@ -305,16 +305,6 @@ class DriverPatherTest {
   }
 
   @Test
-  void bezierCannotCutBackIntoWallPaddingOrCrossTheHub() {
-    var corner = new Translation2d(0.425, 0.425);
-    var open = new Translation2d(2, 3);
-    var backToWall = java.util.List.of(corner, open, corner);
-    assertEquals(1, BezierRoute.badLeg(backToWall, BezierRoute.handles(backToWall)));
-    var acrossHub = java.util.List.of(new Translation2d(2, 4), new Translation2d(8, 4));
-    assertEquals(0, BezierRoute.badLeg(acrossHub, BezierRoute.handles(acrossHub)));
-  }
-
-  @Test
   void previewAndDriveUseTheSameBezierFromTheOriginCorner() throws Exception {
     place(0.425, 0.425, 0);
     var from = drive.getPose();
