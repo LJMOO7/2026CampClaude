@@ -200,6 +200,8 @@ Found by reading the code, not reproduced.
 - `LearnedRoutes` may keep the first field's corrections after a field switch in the simulator.
 - The Heading Hold switch is read outside the replay log.
 - The field width appears as 8.069, 8.052 and 8.07.
+- Measured, not from reading: with 3 robots in simulator training, two robots touched in 1 of 20 waves, before and after the
+  refactor alike.
 
 ## Agreement
 
@@ -215,17 +217,19 @@ and recorded the outcome below.
 | 1c Training wave at base | - | Done, see Baseline |
 | 2a Extract `TripPlanner` | `83da1f1`, tests before it in `008a75f`, `8682286`, `edbccc1` | Done, reviewed by behavior |
 | 2b `pather` package | `577308d`, `65c3d7b` | Done, reviewed by behavior |
-| 2c `Traffic` to `pathing` | `4cc4387` | Code reviewed by behavior. Training wave comparison **pending** |
-| Checkpoint | - | Pilot matches the plan: behavior, design and change. `DriverPather` stays whole |
+| 2c `Traffic` to `pathing` | `4cc4387` | Done, reviewed by behavior. Training waves, 3 robots, 20 each, base and `3ae1e49`: arrived 14.8 and 14.9 of 20, missed points 11.1 and 10.9, hits and timeouts 0, one wave with robot contact on each side |
+| Checkpoint | - | Pilot matches the plan: behavior, design and change. Performance approved 2c after the training waves. `DriverPather` stays whole |
 | 3 Red alliance rule | `2429fc1`, `7bca0be` | Done, reviewed by change. `ManualPoseFallback` and `followAllianceChange` keep their own, since they need to know when the alliance is unknown |
-| 4 `Vision` without `Robot` | `a3e27bf` | Done, performance's review **pending** |
-| 5 Auto helpers | `60aeba9` | Done, behavior's review **pending** |
+| 4 `Vision` without `Robot` | `a3e27bf` | Done, reviewed by performance. Compile-checked only, since vision is switched off |
+| 5 Auto helpers | `60aeba9` | Done, reviewed by behavior |
 | 6 Unused code | `74f557c` | Done, reviewed by change |
-| 7 Package rules | `6882785` | Done, design's review **pending** |
-| 8 README | `899550f` and the commit with this table | Done, design's review **pending** |
+| 7 Package rules | `6882785`, `b8f5b7d` | Done, reviewed by design. Known gap: code after a `//` inside a string on the same line isn't checked |
+| 8 README | `899550f`, `d59a3f5` and the commit after `b8f5b7d` | Done, reviewed by design |
 | 9 Sim ramp and friction | - | Skipped: only tidies test-only code, and touches the live drive path |
 | 10 Shared avoidance helper | - | Dropped: one expression at two call sites, and a helper would hide the order that matters |
 | 11a, 11b Test tooling | `89d95b7`, `3ae1e49` | Done, reviewed by change |
 
 The replay of `8da022a` above assumed step 9 for its saving in `SwerveSubsystem`. With step 9 skipped, that change would still
 touch the same files as before.
+
+Final measurements and the independent check are in the handoff, not here, so this file doesn't change after verification.

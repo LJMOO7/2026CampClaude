@@ -32,7 +32,7 @@ Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive
 | To change | Start in | Test with |
 | --- | --- | --- |
 | A button or trigger | `RobotContainer`; read new inputs in `DriverInputs` | `DriverControlsTest` |
-| How the robot turns, aims or holds its heading | `subsystems/drive`: `DriveControl` decides what drives, `TurnController` how it turns | `AimTuningTest`, `DriveStateTest` |
+| How the robot turns, aims or holds its heading | `subsystems/drive`: `DriveControl` decides what drives, `TurnController` how it turns to a target, `HeadingHold` how it keeps its heading | `AimTuningTest`, `HeadingHoldTest`, `DriveStateTest` |
 | Where a route goes | `pathing`; `TripPlanner` is the way in | `TripPlannerTest`, `AutoRouteTest`, and the route benchmark below |
 | What happens during a driver’s trip | `pather/RouteDrive`, or `DriverPather` for picking points and the page | `DriverPatherTest`, `TripPlanningTest` |
 | An auto | JSON in `src/main/deploy/autos`; new kinds of step in `AutoSequence` and `Autonomous` | `AutoSequenceTest`, `BLineAutoTest` |
