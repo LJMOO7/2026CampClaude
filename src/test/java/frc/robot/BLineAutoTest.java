@@ -18,8 +18,11 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.subsystems.drive.BLinePaths;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.CRC32;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -89,10 +92,14 @@ class BLineAutoTest {
     for (var path : paths) lines.add(BLinePaths.points(path.path()));
     double worst = 0, total = 0, worstAim = 0, gap = 99;
     int loops = 0, aimed = 0;
+    var trace = new CRC32(); // changes if the robot is anywhere else in any loop
     while (command.isScheduled() && loops < 3000) {
       step(1);
       loops++;
-      Translation2d robot = container.drivebase().getPose().getTranslation();
+      Pose2d pose = container.drivebase().getPose();
+      trace.update(String.format(Locale.ROOT, "%.6f,%.6f,%.6f;", pose.getX(), pose.getY(),
+          pose.getRotation().getRadians()).getBytes(StandardCharsets.UTF_8));
+      Translation2d robot = pose.getTranslation();
       double error = lines.stream().mapToDouble(line -> distance(line, robot)).min().orElseThrow();
       worst = Math.max(worst, error);
       total += error;
@@ -110,7 +117,7 @@ class BLineAutoTest {
     if (station == AllianceStationID.Red1) endHeading = endHeading.plus(Rotation2d.kPi);
     var result = new Result(loops * 0.02, worst, total / loops, end.getTranslation().getDistance(last.get(last.size() - 1)),
         Math.abs(end.getRotation().minus(endHeading).getDegrees()), gap, aimed, worstAim);
-    System.out.println("[BLine] " + auto + " " + station + " " + result);
+    System.out.println("[BLine] " + auto + " " + station + " " + result + " trace " + Long.toHexString(trace.getValue()));
     return result;
   }
 
