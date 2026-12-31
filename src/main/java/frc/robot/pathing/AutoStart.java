@@ -1,6 +1,5 @@
 package frc.robot.pathing;
 
-import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -8,32 +7,9 @@ import frc.robot.Constants;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Decides what to do when an auto starts somewhere other than its first path point. */
+/** Plans routes to picked points, and tells which points the robot fits on. Autos no longer use it. */
 public final class AutoStart {
   private AutoStart() {}
-
-  /** Meters between the two poses. */
-  public static double offsetMeters(Pose2d current, Pose2d start) {
-    return current.getTranslation().getDistance(start.getTranslation());
-  }
-
-  /** Degrees (0 to 180) between the two headings. */
-  public static double offsetDegrees(Pose2d current, Pose2d start) {
-    return Math.abs(MathUtil.inputModulus(
-        current.getRotation().minus(start.getRotation()).getDegrees(), -180, 180));
-  }
-
-  /**
-   * The auto to start with: the one remembered from the last pick if it still exists (or is the
-   * "none" choice), otherwise the fallback.
-   */
-  public static String rememberedAuto(String remembered, java.util.Collection<String> existing,
-      String none, String fallback) {
-    if (remembered != null && (remembered.equals(none) || existing.contains(remembered))) {
-      return remembered;
-    }
-    return fallback;
-  }
 
   /**
    * Whether a driver's point has room for the bumpers at this heading, with a small margin for

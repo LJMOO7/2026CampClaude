@@ -4,6 +4,7 @@
 
 package frc.robot;
 
+import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
@@ -13,11 +14,11 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
-import frc.robot.pathing.AutoStart;
 import frc.robot.subsystems.drive.BLinePaths;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +64,7 @@ final class Autonomous {
       }
     }
     // Fresh installations start on None. Restore a valid choice saved by the dashboard.
-    String defaultAuto = AutoStart.rememberedAuto(
+    String defaultAuto = rememberedAuto(
         SmartDashboard.getString(LAST_AUTO_KEY, NO_AUTO), autoNames, NO_AUTO, NO_AUTO);
     SmartDashboard.putString(LAST_AUTO_KEY, defaultAuto);
     SmartDashboard.setPersistent(LAST_AUTO_KEY);
@@ -217,8 +218,8 @@ final class Autonomous {
       drivebase.control().headingWasReset();
     }
     Pose2d now = drivebase.getPose();
-    double meters = AutoStart.offsetMeters(now, start);
-    double degrees = AutoStart.offsetDegrees(now, start);
+    double meters = offsetMeters(now, start);
+    double degrees = offsetDegrees(now, start);
     SmartDashboard.putNumber("Auto/Start Offset (m)", round(meters, 2));
     SmartDashboard.putNumber("Auto/Start Offset (deg)", round(degrees, 1));
     String off = String.format("%.2f m, %.0f deg off the start", meters, degrees);
@@ -232,6 +233,29 @@ final class Autonomous {
     SmartDashboard.putString("Auto/Start Status", resetsPose && !testing
         ? "Pose set to the start, running" : off + ": running");
     return auto;
+  }
+
+  /** Meters between the two poses. */
+  static double offsetMeters(Pose2d current, Pose2d start) {
+    return current.getTranslation().getDistance(start.getTranslation());
+  }
+
+  /** Degrees (0 to 180) between the two headings. */
+  static double offsetDegrees(Pose2d current, Pose2d start) {
+    return Math.abs(MathUtil.inputModulus(
+        current.getRotation().minus(start.getRotation()).getDegrees(), -180, 180));
+  }
+
+  /**
+   * The auto to start with: the one remembered from the last pick if it still exists (or is the
+   * "none" choice), otherwise the fallback.
+   */
+  static String rememberedAuto(String remembered, Collection<String> existing,
+      String none, String fallback) {
+    if (remembered != null && (remembered.equals(none) || existing.contains(remembered))) {
+      return remembered;
+    }
+    return fallback;
   }
 
   private static double round(double value, int decimals) {

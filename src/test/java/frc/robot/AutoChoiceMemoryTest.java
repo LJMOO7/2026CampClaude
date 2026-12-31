@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import frc.robot.pathing.AutoStart;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -15,10 +14,10 @@ class AutoChoiceMemoryTest {
   @Test
   void rememberedAutoIsUsedOnlyWhenItStillExists() {
     List<String> names = List.of("A", "B");
-    assertEquals("B", AutoStart.rememberedAuto("B", names, "None", "A"));
-    assertEquals("None", AutoStart.rememberedAuto("None", names, "None", "A"));
-    assertEquals("A", AutoStart.rememberedAuto("Deleted Auto", names, "None", "A"));
-    assertEquals("A", AutoStart.rememberedAuto(null, names, "None", "A"));
+    assertEquals("B", Autonomous.rememberedAuto("B", names, "None", "A"));
+    assertEquals("None", Autonomous.rememberedAuto("None", names, "None", "A"));
+    assertEquals("A", Autonomous.rememberedAuto("Deleted Auto", names, "None", "A"));
+    assertEquals("A", Autonomous.rememberedAuto(null, names, "None", "A"));
   }
 
   @Test
