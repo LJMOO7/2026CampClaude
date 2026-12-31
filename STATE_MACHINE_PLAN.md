@@ -101,6 +101,9 @@ auto, agitation carries on.
   only shows a message no longer shows as running for one loop.
 - A refused pather trip leaves the running action alone. Today it has already ended it. `DriverPather` checks first, so no
   driver can reach this.
+- Found when comparing afterwards, both inside one loop: holding D-pad left or right now always steps the top speed after
+  the drive's turn in the loop, so if an action ended while it was held, the new speed reaches the wheels one loop (20 ms)
+  later. Test mode's X first asks for the wheel lock at the end of the loop it is pressed in, not among the buttons.
 
 Any other difference is a bug.
 
