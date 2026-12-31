@@ -10,8 +10,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.util.Color;
 import frc.robot.util.LoopTiming;
 import org.littletonrobotics.junction.Logger;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants.LEDs;
 import java.util.EnumMap;
@@ -124,17 +122,6 @@ public class LEDSubsystem extends SubsystemBase {
 
   public void clearCustomPattern() {
     clear(LEDState.CUSTOM_PATTERN);
-  }
-
-  /** Command that shows the state while it runs. Requires nothing, so it never interrupts anything. */
-  public Command indicate(LEDState state) {
-    return Commands.startEnd(() -> request(state), () -> clear(state)).ignoringDisable(true)
-        .withName("LEDs " + state);
-  }
-
-  /** Command that shows the state for a few seconds and ends at once. */
-  public Command flash(LEDState state, double seconds) {
-    return Commands.runOnce(() -> request(state, seconds)).ignoringDisable(true).withName("LEDs flash " + state);
   }
 
   /** Highest-priority active robot indication. */
