@@ -12,7 +12,7 @@ import edu.wpi.first.math.util.Units;
 import frc.robot.Constants;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.pathing.PathLimits;
-import frc.robot.simulation.Traffic;
+import frc.robot.pathing.Traffic;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;

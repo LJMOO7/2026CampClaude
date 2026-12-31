@@ -14,7 +14,7 @@ import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.FunctionalCommand;
 import edu.wpi.first.wpilibj2.command.WrapperCommand;
 import frc.robot.pathing.AvoidObstacles;
-import frc.robot.simulation.Traffic;
+import frc.robot.pathing.Traffic;
 import frc.robot.subsystems.drive.SwerveSubsystem.DriveState;
 import frc.robot.util.Dashboard;
 import java.util.Optional;
