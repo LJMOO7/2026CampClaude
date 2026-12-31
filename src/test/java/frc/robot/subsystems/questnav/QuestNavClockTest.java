@@ -17,6 +17,8 @@ import gg.questnav.questnav.protos.generated.Data;
 import gg.questnav.questnav.protos.wpilib.CommandProto;
 import gg.questnav.questnav.protos.wpilib.CommandResponseProto;
 import gg.questnav.questnav.protos.wpilib.FrameDataProto;
+import java.io.IOException;
+import java.net.ServerSocket;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -27,12 +29,16 @@ import org.junit.jupiter.api.Test;
  * pretend headset, over a real network connection, whose clock is off.
  */
 class QuestNavClockTest {
-  private static final int PORT = 25810;
+  /** A free one each time, so two test runs on one computer don't connect to each other. */
+  private static int port;
 
   @BeforeAll
-  static void server() {
+  static void server() throws IOException {
     assertTrue(HAL.initialize(500, 0));
-    NetworkTableInstance.getDefault().startServer("", "127.0.0.1", 0, PORT);
+    try (var free = new ServerSocket(0)) {
+      port = free.getLocalPort();
+    }
+    NetworkTableInstance.getDefault().startServer("", "127.0.0.1", 0, port);
   }
 
   @AfterAll
@@ -54,7 +60,7 @@ class QuestNavClockTest {
     Headset(double clockOff) {
       this.clockOff = clockOff;
       network.startClient4("QuestNav");
-      network.setServer("127.0.0.1", PORT);
+      network.setServer("127.0.0.1", port);
       thread.setDaemon(true);
       thread.start();
     }
