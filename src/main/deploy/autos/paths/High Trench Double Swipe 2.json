@@ -1,0 +1,291 @@
+{
+  "path_elements" : [ {
+    "type" : "waypoint",
+    "translation_target" : {
+      "x_meters" : 3.0,
+      "y_meters" : 2.896
+    },
+    "rotation_target" : {
+      "rotation_radians" : 1.5708,
+      "t_ratio" : 0.0,
+      "profiled_rotation" : true
+    }
+  }, {
+    "type" : "rotation",
+    "rotation_radians" : 1.5708,
+    "t_ratio" : 0.633,
+    "profiled_rotation" : true
+  }, {
+    "type" : "translation",
+    "x_meters" : 2.91,
+    "y_meters" : 2.285,
+    "intermediate_handoff_radius_meters" : 0.309
+  }, {
+    "type" : "translation",
+    "x_meters" : 2.909,
+    "y_meters" : 1.673,
+    "intermediate_handoff_radius_meters" : 0.306
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.005,
+    "y_meters" : 1.247,
+    "intermediate_handoff_radius_meters" : 0.219
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.171,
+    "y_meters" : 0.949,
+    "intermediate_handoff_radius_meters" : 0.171
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.481,
+    "y_meters" : 0.707,
+    "intermediate_handoff_radius_meters" : 0.198
+  }, {
+    "type" : "translation",
+    "x_meters" : 4.059,
+    "y_meters" : 0.602,
+    "intermediate_handoff_radius_meters" : 0.296
+  }, {
+    "type" : "translation",
+    "x_meters" : 4.636,
+    "y_meters" : 0.631,
+    "intermediate_handoff_radius_meters" : 0.289
+  }, {
+    "type" : "translation",
+    "x_meters" : 5.656,
+    "y_meters" : 0.676,
+    "intermediate_handoff_radius_meters" : 0.4
+  }, {
+    "type" : "translation",
+    "x_meters" : 6.323,
+    "y_meters" : 0.779,
+    "intermediate_handoff_radius_meters" : 0.338
+  }, {
+    "type" : "translation",
+    "x_meters" : 6.94,
+    "y_meters" : 0.975,
+    "intermediate_handoff_radius_meters" : 0.324
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.431,
+    "y_meters" : 1.295,
+    "intermediate_handoff_radius_meters" : 0.295
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.653,
+    "y_meters" : 1.592,
+    "intermediate_handoff_radius_meters" : 0.186
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.771,
+    "y_meters" : 2.182,
+    "intermediate_handoff_radius_meters" : 0.304
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.771,
+    "y_meters" : 2.711,
+    "intermediate_handoff_radius_meters" : 0.264
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.771,
+    "y_meters" : 2.865,
+    "intermediate_handoff_radius_meters" : 0.077
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.771,
+    "y_meters" : 3.261,
+    "intermediate_handoff_radius_meters" : 0.198
+  }, {
+    "type" : "rotation",
+    "rotation_radians" : 1.5708,
+    "t_ratio" : 0.755,
+    "profiled_rotation" : true
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.771,
+    "y_meters" : 3.471,
+    "intermediate_handoff_radius_meters" : 0.105
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.767,
+    "y_meters" : 3.571,
+    "intermediate_handoff_radius_meters" : 0.05
+  }, {
+    "type" : "translation",
+    "x_meters" : 7.14,
+    "y_meters" : 3.32,
+    "intermediate_handoff_radius_meters" : 0.255
+  }, {
+    "type" : "translation",
+    "x_meters" : 6.547,
+    "y_meters" : 2.977,
+    "intermediate_handoff_radius_meters" : 0.343
+  }, {
+    "type" : "translation",
+    "x_meters" : 6.118,
+    "y_meters" : 2.729,
+    "intermediate_handoff_radius_meters" : 0.247
+  }, {
+    "type" : "translation",
+    "x_meters" : 5.778,
+    "y_meters" : 2.551,
+    "intermediate_handoff_radius_meters" : 0.173
+  }, {
+    "type" : "rotation",
+    "rotation_radians" : 0.7854,
+    "t_ratio" : 0.228,
+    "profiled_rotation" : true
+  }, {
+    "type" : "translation",
+    "x_meters" : 5.121,
+    "y_meters" : 2.589,
+    "intermediate_handoff_radius_meters" : 0.282
+  }, {
+    "type" : "translation",
+    "x_meters" : 4.405,
+    "y_meters" : 2.725,
+    "intermediate_handoff_radius_meters" : 0.364
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.894,
+    "y_meters" : 2.807,
+    "intermediate_handoff_radius_meters" : 0.259
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.373,
+    "y_meters" : 2.87,
+    "intermediate_handoff_radius_meters" : 0.262
+  }, {
+    "type" : "translation",
+    "x_meters" : 3.036,
+    "y_meters" : 2.892,
+    "intermediate_handoff_radius_meters" : 0.169
+  }, {
+    "type" : "waypoint",
+    "translation_target" : {
+      "x_meters" : 2.849,
+      "y_meters" : 2.896
+    },
+    "rotation_target" : {
+      "rotation_radians" : 0.69813,
+      "t_ratio" : 0.0,
+      "profiled_rotation" : true
+    }
+  } ],
+  "constraints" : {
+    "max_velocity_meters_per_sec" : [ {
+      "value" : 3.0,
+      "start_ordinal" : 0,
+      "end_ordinal" : 1
+    }, {
+      "value" : 2.64,
+      "start_ordinal" : 2,
+      "end_ordinal" : 2
+    }, {
+      "value" : 2.03,
+      "start_ordinal" : 3,
+      "end_ordinal" : 3
+    }, {
+      "value" : 1.7,
+      "start_ordinal" : 4,
+      "end_ordinal" : 4
+    }, {
+      "value" : 1.65,
+      "start_ordinal" : 5,
+      "end_ordinal" : 5
+    }, {
+      "value" : 2.07,
+      "start_ordinal" : 6,
+      "end_ordinal" : 6
+    }, {
+      "value" : 2.73,
+      "start_ordinal" : 7,
+      "end_ordinal" : 7
+    }, {
+      "value" : 3.0,
+      "start_ordinal" : 8,
+      "end_ordinal" : 9
+    }, {
+      "value" : 2.69,
+      "start_ordinal" : 10,
+      "end_ordinal" : 10
+    }, {
+      "value" : 2.1,
+      "start_ordinal" : 11,
+      "end_ordinal" : 11
+    }, {
+      "value" : 1.8,
+      "start_ordinal" : 12,
+      "end_ordinal" : 12
+    }, {
+      "value" : 2.16,
+      "start_ordinal" : 13,
+      "end_ordinal" : 13
+    }, {
+      "value" : 2.33,
+      "start_ordinal" : 14,
+      "end_ordinal" : 14
+    }, {
+      "value" : 2.11,
+      "start_ordinal" : 15,
+      "end_ordinal" : 15
+    }, {
+      "value" : 1.56,
+      "start_ordinal" : 16,
+      "end_ordinal" : 16
+    }, {
+      "value" : 0.73,
+      "start_ordinal" : 17,
+      "end_ordinal" : 17
+    }, {
+      "value" : 0.45,
+      "start_ordinal" : 18,
+      "end_ordinal" : 18
+    }, {
+      "value" : 1.7,
+      "start_ordinal" : 19,
+      "end_ordinal" : 19
+    }, {
+      "value" : 2.65,
+      "start_ordinal" : 20,
+      "end_ordinal" : 20
+    }, {
+      "value" : 1.95,
+      "start_ordinal" : 21,
+      "end_ordinal" : 21
+    }, {
+      "value" : 1.15,
+      "start_ordinal" : 22,
+      "end_ordinal" : 22
+    }, {
+      "value" : 1.88,
+      "start_ordinal" : 23,
+      "end_ordinal" : 23
+    }, {
+      "value" : 2.86,
+      "start_ordinal" : 24,
+      "end_ordinal" : 24
+    }, {
+      "value" : 2.5,
+      "start_ordinal" : 25,
+      "end_ordinal" : 25
+    }, {
+      "value" : 1.87,
+      "start_ordinal" : 26,
+      "end_ordinal" : 26
+    }, {
+      "value" : 1.26,
+      "start_ordinal" : 27,
+      "end_ordinal" : 27
+    }, {
+      "value" : 0.53,
+      "start_ordinal" : 28,
+      "end_ordinal" : 28
+    } ],
+    "max_acceleration_meters_per_sec2" : [ {
+      "value" : 6.0,
+      "start_ordinal" : 0,
+      "end_ordinal" : 28
+    } ]
+  }
+}

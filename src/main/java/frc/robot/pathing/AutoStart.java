@@ -1,12 +1,6 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.auto.AutoBuilder;
-import com.pathplanner.lib.commands.PathPlannerAuto;
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
-import com.pathplanner.lib.util.FlippingUtil;
 import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.Pair;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -17,15 +11,6 @@ import java.util.List;
 /** Decides what to do when an auto starts somewhere other than its first path point. */
 public final class AutoStart {
   private AutoStart() {}
-
-  public enum Plan {
-    /** Close enough: run the auto and let it pull back onto the path. */
-    RUN,
-    /** Too far for that: drive to the start first, then run the auto. */
-    DRIVE_TO_START,
-    /** So far off that the pose itself is probably wrong: set the pose to the start. */
-    RESET_TO_START
-  }
 
   /** Meters between the two poses. */
   public static double offsetMeters(Pose2d current, Pose2d start) {
@@ -39,21 +24,6 @@ public final class AutoStart {
   }
 
   /**
-   * @param anywhere test mode: any distance is a wrongly placed robot, never a wrong pose
-   */
-  public static Plan plan(Pose2d current, Pose2d start, boolean anywhere) {
-    double meters = offsetMeters(current, start);
-    if (meters <= Constants.AutoStart.MARGIN_METERS
-        && offsetDegrees(current, start) <= Constants.AutoStart.MARGIN_DEGREES) {
-      return Plan.RUN;
-    }
-    if (!anywhere && meters > Constants.AutoStart.MAX_CORRECTION_METERS) {
-      return Plan.RESET_TO_START;
-    }
-    return Plan.DRIVE_TO_START;
-  }
-
-  /**
    * The auto to start with: the one remembered from the last pick if it still exists (or is the
    * "none" choice), otherwise the fallback.
    */
@@ -63,45 +33,6 @@ public final class AutoStart {
       return remembered;
     }
     return fallback;
-  }
-
-  /** True if the auto has Reset Odometry checked in PathPlanner (its file's "resetOdom"). */
-  public static boolean resetsOdometry(String autoName) {
-    return resetsOdometry(new java.io.File(
-        edu.wpi.first.wpilibj.Filesystem.getDeployDirectory(), "pathplanner/autos/" + autoName + ".auto"));
-  }
-
-  static boolean resetsOdometry(java.io.File autoFile) {
-    try {
-      return new com.fasterxml.jackson.databind.ObjectMapper().readTree(autoFile).path("resetOdom").asBoolean(false);
-    } catch (java.io.IOException e) {
-      return false;
-    }
-  }
-
-  /** Where the auto's first path starts on the field for this alliance, or null if it has none. */
-  public static Pose2d startPose(PathPlannerAuto auto) {
-    Pose2d pose = auto.getStartingPose();
-    if (pose == null) {
-      return null;
-    }
-    return AutoBuilder.shouldFlip() ? FlippingUtil.flipFieldPose(pose) : pose;
-  }
-
-  /**
-   * One path from the robot to the auto's first point: around the obstacles on the grid, in
-   * through the start the way the auto leaves it when practical, otherwise stopping on it.
-   * All in field coordinates (already flipped for the alliance), so it must
-   * not be flipped again. Null if there is no way.
-   *
-   * @param travel the way the auto's first path heads as it leaves the start
-   */
-  public static PathPlannerPath routeToStart(AutoRoute grid, Pose2d robot, Pose2d start,
-      Rotation2d travel, PathConstraints constraints) {
-    Translation2d lead = start.getTranslation()
-        .minus(new Translation2d(Constants.AutoStart.LEAD_IN_METERS, travel));
-    return RouteCandidates.bestRoute(grid, robot.getTranslation(), start.getTranslation(), lead,
-        candidate -> RouteCandidates.routeVia(candidate, robot, start, lead, travel, constraints));
   }
 
   /**
@@ -151,8 +82,8 @@ public final class AutoStart {
    * Drive to a field point with the robot's current heading and stop there. As for a correction
    * path, the coordinates are already in the field frame. Null if there is no safe path.
    */
-  public static PathPlannerPath routeToPoint(AutoRoute grid, Pose2d robot, Translation2d target,
-      PathConstraints constraints) {
+  public static RoutePath routeToPoint(AutoRoute grid, Pose2d robot, Translation2d target,
+      PathLimits constraints) {
     var learned = LearnedRoutes.learnedRoute(grid, robot, target, constraints);
     if (learned != null) {
       return learned;
@@ -177,7 +108,7 @@ public final class AutoStart {
   }
 
   /** Outside the tight spots (where it squares up) the robot keeps its own heading: is the route clear for that? */
-  private static boolean clearWhenTurned(AutoRoute grid, PathPlannerPath path, Rotation2d heading) {
+  private static boolean clearWhenTurned(AutoRoute grid, RoutePath path, Rotation2d heading) {
     var turned = grid.forBumpers(pointReach(heading));
     for (var pose : path.getPathPoses()) {
       var p = pose.getTranslation();
@@ -188,12 +119,12 @@ public final class AutoStart {
     return true;
   }
 
-  private static boolean usesTightSpot(PathPlannerPath path) {
+  private static boolean usesTightSpot(RoutePath path) {
     return path.getPathPoses().stream().anyMatch(p -> tightSpot(p.getTranslation()));
   }
 
   /** How many times the path drives onto a bump. */
-  static int bumpEntries(PathPlannerPath path) {
+  static int bumpEntries(RoutePath path) {
     int count = 0;
     boolean on = false;
     for (var pose : path.getPathPoses()) {
@@ -207,8 +138,8 @@ public final class AutoStart {
     return count;
   }
 
-  private static PathPlannerPath routeToPoint(AutoRoute grid, Pose2d robot, Translation2d target,
-      PathConstraints constraints, Rotation2d footprint) {
+  private static RoutePath routeToPoint(AutoRoute grid, Pose2d robot, Translation2d target,
+      PathLimits constraints, Rotation2d footprint) {
     Pose2d goal = new Pose2d(target, arrivalHeading(target, robot.getRotation()));
     if (!pointIsReachable(target, robot.getRotation())) return null;
     return RouteCandidates.bestRoute(grid.forBumpers(pointReach(footprint)), robot.getTranslation(), target, target,
@@ -221,8 +152,8 @@ public final class AutoStart {
    * (the curve still touches the point) so the robot carries its speed through instead of
    * stopping. Null if any leg has no safe route.
    */
-  public static PathPlannerPath routeThrough(AutoRoute grid, Pose2d robot, List<Translation2d> points,
-      PathConstraints constraints) {
+  public static RoutePath routeThrough(AutoRoute grid, Pose2d robot, List<Translation2d> points,
+      PathLimits constraints) {
     if (points.size() == 1) {
       return routeToPoint(grid, robot, points.get(0), constraints);
     }
@@ -343,13 +274,13 @@ public final class AutoStart {
     }
   }
 
-  private static PathPlannerPath throughLegs(AutoRoute roomy, AutoRoute squaredGrid, List<List<Translation2d>> legs,
-      List<Translation2d> points, Rotation2d facing, PathConstraints constraints, boolean anySquared) {
+  private static RoutePath throughLegs(AutoRoute roomy, AutoRoute squaredGrid, List<List<Translation2d>> legs,
+      List<Translation2d> points, Rotation2d facing, PathLimits constraints, boolean anySquared) {
     Pose2d goal = new Pose2d(points.get(points.size() - 1), arrivalHeading(points.get(points.size() - 1), facing)); // stays square if it ends in a zone
     // A point in a trench or by the tower can only be reached squared up: judge clearance as that then.
     boolean pointsFit = !anySquared && points.stream().allMatch(t -> roomy.isFree(t.getX(), t.getY()));
     var judge = pointsFit ? roomy : squaredGrid;
-    PathPlannerPath best = null;
+    RoutePath best = null;
     double bestKey = Double.MAX_VALUE;
     for (double setback : new double[] {0, 0.8, 2.6, 6.0}) { // wider turns too: they still touch each point
       List<Translation2d> line = new ArrayList<>(legs.get(0));
@@ -390,9 +321,6 @@ public final class AutoStart {
     return best;
   }
 
-  /** The drive to the start is done once the robot is this close to it. */
-  public static final double JOIN_RADIUS_METERS = 0.6;
-
   /**
    * The heading to arrive at a point with: the robot's own, except in a trench or by a tower,
    * where it squares up (to the nearest field axis) so it fits and doesn't dodge the post.
@@ -428,22 +356,5 @@ public final class AutoStart {
       }
     }
     return false;
-  }
-
-  /**
-   * A box over the first stretch of the auto's path, just past its start (field coordinates,
-   * already flipped for the alliance). While driving to the start, routes must not run through
-   * it: the robot would come at the start from the wrong way and have to turn round (the
-   * start can sit in a narrow lane like a trench).
-   */
-  public static Pair<Translation2d, Translation2d> keepOutAhead(Pose2d start, Rotation2d travelHeading) {
-    Translation2d dir = new Translation2d(1, travelHeading);
-    Translation2d side = new Translation2d(Constants.AutoStart.KEEP_OUT_HALF_WIDTH_METERS,
-        travelHeading.plus(Rotation2d.kCCW_Pi_2));
-    Translation2d near = start.getTranslation().plus(dir.times(Constants.AutoStart.KEEP_OUT_NEAR_METERS));
-    Translation2d far = start.getTranslation().plus(dir.times(Constants.AutoStart.KEEP_OUT_FAR_METERS));
-    Translation2d a = near.plus(side);
-    Translation2d b = far.minus(side);
-    return new Pair<>(a, b);
   }
 }

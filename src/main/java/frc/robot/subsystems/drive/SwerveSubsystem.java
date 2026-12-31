@@ -4,10 +4,6 @@
 
 package frc.robot.subsystems.drive;
 
-import com.pathplanner.lib.commands.PathPlannerAuto;
-import com.pathplanner.lib.config.RobotConfig;
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -22,13 +18,14 @@ import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import frc.robot.pathing.PathLimits;
+import frc.robot.pathing.RoutePath;
 import frc.robot.Constants;
 import frc.robot.subsystems.vision.Vision;
 import frc.robot.util.LoopTiming;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Optional;
-import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
@@ -53,6 +50,7 @@ public class SwerveSubsystem extends SubsystemBase {
   private final DriveSimulation simulation;
   private final DriveBrake brake;
   private final DrivePaths paths;
+  private final BLinePaths blinePaths;
   private final DriveControl control;
   private final DriveAlignment alignment;
   private final SwerveCommands commands;
@@ -77,7 +75,6 @@ public class SwerveSubsystem extends SubsystemBase {
       setupPhotonVision();
       swerveDrive.stopOdometryThread();
     }
-    setupPathPlanner();
   }
 
   private static SwerveDrive createDrive(File directory) {
@@ -114,6 +111,7 @@ public class SwerveSubsystem extends SubsystemBase {
     control = new DriveControl(this);
     alignment = new DriveAlignment(this);
     commands = new SwerveCommands(this);
+    blinePaths = new BLinePaths(this, paths);
   }
 
   public DriveControl control() {
@@ -208,36 +206,23 @@ public class SwerveSubsystem extends SubsystemBase {
     paths.setPathHeadingTarget(headingTarget);
   }
 
-  public void setupPathPlanner() {
-    paths.setupPathPlanner();
+  /** Drives a path drawn in BLine Web, flipped for the red alliance. */
+  public Command followBLinePath(frc.robot.lib.BLine.Path path) {
+    return blinePaths.followAuto(path);
   }
 
-  public Command getAutonomousCommand(String pathName) {
-    return new PathPlannerAuto(pathName);
+  /** Drives a route planned on the robot. It is in field coordinates and is not flipped. */
+  public Command followPath(RoutePath route) {
+    return blinePaths.followRoute(route);
   }
 
-  public PathPlannerAuto buildAuto(String name, BiFunction<PathPlannerPath, Command, Command> wrapPath) {
-    return paths.buildAuto(name, wrapPath);
+  /** True while an auto's path is driving the wheels. */
+  boolean isFollowingAutoPath() {
+    return blinePaths.isFollowingAuto();
   }
 
-  public Command driveToPose(Pose2d pose) {
-    return paths.driveToPose(pose);
-  }
-
-  public PathConstraints startConstraints() {
+  public PathLimits startConstraints() {
     return paths.startConstraints();
-  }
-
-  public RobotConfig pathConfig() {
-    return paths.pathConfig();
-  }
-
-  public Command followPath(com.pathplanner.lib.path.PathPlannerPath path) {
-    return paths.followPath(path);
-  }
-
-  public Command driveWithSetpointGeneratorFieldRelative(Supplier<ChassisSpeeds> fieldRelativeSpeeds) {
-    return commands.driveWithSetpointGeneratorFieldRelative(fieldRelativeSpeeds);
   }
 
   public Command sysIdDriveMotorCommand() {
@@ -414,10 +399,6 @@ public class SwerveSubsystem extends SubsystemBase {
 
   public void drive(ChassisSpeeds velocity) {
     swerveDrive.drive(velocity);
-  }
-
-  public void setPathPlannerMayResetPose(boolean allowed) {
-    paths.setPathPlannerMayResetPose(allowed);
   }
 
   public void resetOdometry(Pose2d pose) {

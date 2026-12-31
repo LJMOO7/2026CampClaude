@@ -1,8 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
-import com.pathplanner.lib.path.Waypoint;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import java.util.ArrayList;
@@ -10,7 +7,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * A trip as bezier curves, the way PathPlanner draws them: the start and each target are waypoints with an
+ * A trip as bezier curves, the way path editors draw them: the start and each target are waypoints with an
  * "in" and an "out" handle, and every leg between two waypoints is one cubic bezier. The handles start out
  * along the way through the waypoint, a third of the way to its neighbour. Wherever a leg would run into
  * something, a waypoint taken from the planner's clear route is added until every leg is clear.
@@ -20,13 +17,13 @@ final class BezierRoute {
   private static final int MAX_ADDED = 120;
   /** Legs longer than this get a waypoint on the planner's route, so a long curve can't wander off it. */
   static final double MAX_LEG = Double.parseDouble(System.getProperty("bezier.maxLeg", "2.0"));
-  /** How far each handle reaches toward its neighbour (a third is PathPlanner's own default). Tuned by the training waves. */
+  /** How far each handle reaches toward its neighbour (a third is the usual default). Tuned by the training waves. */
   static final double HANDLE = Double.parseDouble(System.getProperty("bezier.handle", "0.3333333"));
 
   private BezierRoute() {}
 
   /** The curves through {@code pts} from {@code from}, or null when no clear set of curves was found. */
-  static PathPlannerPath fit(Pose2d from, List<Translation2d> pts, PathPlannerPath planned, PathConstraints limits) {
+  static RoutePath fit(Pose2d from, List<Translation2d> pts, RoutePath planned, PathLimits limits) {
     var guide = planned.getPathPoses();
     if (pts.isEmpty() || guide.size() < 2) return null;
     var anchors = new ArrayList<Translation2d>();
@@ -77,7 +74,7 @@ final class BezierRoute {
    * an anchor and one trajectory, with no stop at the join. Try the middle first, then
    * a join nearer either end for asymmetrical detours. Preserve the original targets.
    */
-  static PathPlannerPath split(AutoRoute grid, Pose2d from, List<Translation2d> targets, PathConstraints limits) {
+  static RoutePath split(AutoRoute grid, Pose2d from, List<Translation2d> targets, PathLimits limits) {
     var clear = grid.forBumpers(AutoStart.pointReach(from.getRotation()));
     var legs = new ArrayList<List<Translation2d>>();
     var previous = from.getTranslation();
@@ -180,43 +177,43 @@ final class BezierRoute {
   }
 
   /** Builds the curves, keeping the planner's slow zones, turns and end state (moved onto the new waypoints). */
-  private static PathPlannerPath build(List<Translation2d> a, List<Translation2d[]> h, List<Integer> at,
-      PathPlannerPath planned, PathConstraints limits) {
-    var waypoints = new ArrayList<Waypoint>();
+  private static RoutePath build(List<Translation2d> a, List<Translation2d[]> h, List<Integer> at,
+      RoutePath planned, PathLimits limits) {
+    var waypoints = new ArrayList<RoutePath.Waypoint>();
     for (int i = 0; i < a.size(); i++) {
-      waypoints.add(new Waypoint(i == 0 ? null : h.get(i)[0], a.get(i), i == a.size() - 1 ? null : h.get(i)[1]));
+      waypoints.add(new RoutePath.Waypoint(i == 0 ? null : h.get(i)[0], a.get(i), i == a.size() - 1 ? null : h.get(i)[1]));
     }
     // Zones and rotations use waypoint positions, not indices into the denser pose samples.
-    var positions = at.stream().map(i -> planned.getPoint(i).waypointRelativePos).toList();
-    var zones = new ArrayList<com.pathplanner.lib.path.ConstraintsZone>();
-    for (var z : planned.getConstraintZones()) {
-      zones.add(new com.pathplanner.lib.path.ConstraintsZone(along(positions, z.minPosition()),
-          along(positions, z.maxPosition()), z.constraints()));
+    var positions = at.stream().map(i -> planned.getPoint(i).waypointPosition()).toList();
+    var zones = new ArrayList<RoutePath.Zone>();
+    for (var z : planned.getZones()) {
+      zones.add(new RoutePath.Zone(along(positions, z.minPosition()),
+          along(positions, z.maxPosition()), z.limits()));
     }
     // Slow down into and out of a hairpin so the robot can make the turn tight instead of swinging wide past the point.
     for (int i = 1; i + 1 < a.size(); i++) {
       Translation2d in = unit(a.get(i).minus(a.get(i - 1))), out = unit(a.get(i + 1).minus(a.get(i)));
       if (Math.toDegrees(Math.abs(in.getAngle().minus(out.getAngle()).getRadians())) > HAIRPIN_DEGREES) {
-        zones.add(new com.pathplanner.lib.path.ConstraintsZone(i - 0.6, i + 0.6, new PathConstraints(HAIRPIN_SPEED,
+        zones.add(new RoutePath.Zone(i - 0.6, i + 0.6, new PathLimits(HAIRPIN_SPEED,
             limits.maxAccelerationMPSSq(), limits.maxAngularVelocityRadPerSec(), limits.maxAngularAccelerationRadPerSecSq())));
       }
     }
-    var turns = new ArrayList<com.pathplanner.lib.path.RotationTarget>();
-    for (var r : planned.getRotationTargets()) {
-      turns.add(new com.pathplanner.lib.path.RotationTarget(along(positions, r.position()), r.rotation()));
+    var turns = new ArrayList<RoutePath.Turn>();
+    for (var r : planned.getTurns()) {
+      turns.add(new RoutePath.Turn(along(positions, r.position()), r.rotation()));
     }
-    return new GeneratedPath(waypoints, turns, zones, limits, planned.getGoalEndState());
+    return new RoutePath(waypoints, turns, zones, limits, planned.getEnd());
   }
 
   // The scheduler reports only curves actually handed to the follower. Tests can attach
   // an observer. The robot and normal simulation never copy or keep a curve for diagnostics.
-  private static volatile Consumer<PathPlannerPath> observer;
+  private static volatile Consumer<RoutePath> observer;
 
-  static void observeDrivenCurves(Consumer<PathPlannerPath> listener) {
+  static void observeDrivenCurves(Consumer<RoutePath> listener) {
     observer = listener;
   }
 
-  static void record(PathPlannerPath path) {
+  static void record(RoutePath path) {
     var listener = observer;
     if (listener != null) listener.accept(path);
   }

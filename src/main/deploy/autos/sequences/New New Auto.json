@@ -1,0 +1,14 @@
+{
+  "reset_pose": false,
+  "steps": [
+    {
+      "path": "Rebuilt 1 Sweep"
+    },
+    {
+      "path": "Sweep To Tower"
+    },
+    {
+      "path": "New Path"
+    }
+  ]
+}

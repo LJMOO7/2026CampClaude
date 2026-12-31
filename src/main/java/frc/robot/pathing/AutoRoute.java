@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.PriorityQueue;
 
 /**
- * Finds a route around the field's obstacles on PathPlanner's navigation grid
- * (deploy/pathplanner/navgrid.json), all at once, so the whole drive to the auto's start can
+ * Finds a route around the field's obstacles on the navigation grid
+ * (deploy/pather/navgrid.json), all at once, so the whole trip can
  * be one continuous path (no stop partway).
  */
 public final class AutoRoute {
@@ -252,11 +252,6 @@ public final class AutoRoute {
       }
     }
     return true;
-  }
-
-  /** How many cells of open ground there are round a point (to the nearest wall or obstacle). */
-  public int roomAround(Translation2d p) {
-    return roomAt(NavigationGrid.clearance(blocked), p);
   }
 
   private int roomAt(int[][] room, Translation2d p) {

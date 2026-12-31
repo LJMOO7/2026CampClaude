@@ -1,6 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -289,7 +288,7 @@ final class RouteGeometry {
     return sum;
   }
 
-  static double smoothness(PathPlannerPath path) {
+  static double smoothness(RoutePath path) {
     var poses = path.getPathPoses();
     return roughness(poses) + CURVE_WEIGHT * sharpness(poses);
   }

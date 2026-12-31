@@ -2,9 +2,6 @@ package frc.robot.pathing;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.pathplanner.lib.path.GoalEndState;
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -12,10 +9,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BezierRouteTest {
-  private PathPlannerPath curve(double y) {
+  private RoutePath curve(double y) {
     var points = List.of(new Pose2d(1, y, Rotation2d.kZero), new Pose2d(2, y, Rotation2d.kZero));
-    return new PathPlannerPath(PathPlannerPath.waypointsFromPoses(points),
-        new PathConstraints(2, 2, 3, 3), null, new GoalEndState(0, Rotation2d.kZero));
+    return new RoutePath(RoutePath.waypointsFromPoses(points),
+        List.of(), List.of(), new PathLimits(2, 2, 3, 3), new RoutePath.End(0, Rotation2d.kZero));
   }
 
   @Test

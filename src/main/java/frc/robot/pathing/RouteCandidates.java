@@ -1,7 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.Pair;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -20,20 +18,20 @@ final class RouteCandidates {
    * round than another one. After the first route, each bump it crosses is tried blocked and a
    * route that is clearly shorter wins.
    */
-  static PathPlannerPath bestRoute(AutoRoute grid, Translation2d robot, Translation2d target,
-      Translation2d lead, Function<AutoRoute, PathPlannerPath> planner) {
+  static RoutePath bestRoute(AutoRoute grid, Translation2d robot, Translation2d target,
+      Translation2d lead, Function<AutoRoute, RoutePath> planner) {
     double distance = robot.getDistance(target);
     if (!Double.isFinite(distance) || distance < 1e-6 || AvoidObstacles.gap(target) < 0) {
       return null;
     }
-    PathPlannerPath best = planner.apply(grid);
+    RoutePath best = planner.apply(grid);
     if (best == null) {
       return null;
     }
     double bestScore = score(best, robot);
     List<Pair<Translation2d, Translation2d>> blocked = new ArrayList<>();
     for (int round = 0; round < Constants.AutoStart.bumps().length; round++) {
-      PathPlannerPath roundBest = null;
+      RoutePath roundBest = null;
       double roundScore = bestScore - Constants.AutoStart.BUMP_SWITCH_MARGIN_METERS;
       List<Pair<Translation2d, Translation2d>> roundBlocked = null;
       for (double[] bump : Constants.AutoStart.bumps()) {
@@ -48,7 +46,7 @@ final class RouteCandidates {
         }
         List<Pair<Translation2d, Translation2d>> with = new ArrayList<>(blocked);
         with.add(box);
-        PathPlannerPath alt = planner.apply(grid.withKeepOut(with));
+        RoutePath alt = planner.apply(grid.withKeepOut(with));
         double altScore = alt == null ? Double.POSITIVE_INFINITY : score(alt, robot);
         if (altScore < roundScore) {
           roundBest = alt;
@@ -72,12 +70,12 @@ final class RouteCandidates {
    * a penalty for each bump on the far side of the field from the robot (a robot below the
    * middle uses the lower bump unless the upper one is a good deal shorter).
    */
-  private static double score(PathPlannerPath path, Translation2d robot) {
+  private static double score(RoutePath path, Translation2d robot) {
     List<Translation2d> pts = new ArrayList<>();
     for (Pose2d pose : path.getPathPoses()) {
       pts.add(pose.getTranslation());
     }
-    boolean stops = path.getGoalEndState().velocityMPS() < 0.5;
+    boolean stops = path.getEnd().velocityMPS() < 0.5;
     double total = RouteGeometry.cost(pts) + (stops ? Constants.AutoStart.STOP_PENALTY_METERS : RouteGeometry.sharpPenalty(pts))
         + RouteSpline.reversePenalty(path.getPathPoses());
     for (double[] bump : Constants.AutoStart.bumps()) {
@@ -94,7 +92,7 @@ final class RouteCandidates {
     return p.getX() >= bump[0] && p.getX() <= bump[2] && p.getY() >= bump[1] && p.getY() <= bump[3];
   }
 
-  private static boolean crosses(PathPlannerPath path, double[] bump) {
+  private static boolean crosses(RoutePath path, double[] bump) {
     var poses = path.getPathPoses();
     for (int i = 0; i + 1 < poses.size(); i++) {
       for (double t = 0; t <= 1; t += 0.1) {
@@ -106,60 +104,8 @@ final class RouteCandidates {
     return false;
   }
 
-  static PathPlannerPath routeVia(AutoRoute grid, Pose2d robot, Pose2d start,
-      Translation2d lead, Rotation2d travel, PathConstraints constraints) {
-    Translation2d rel = robot.getTranslation().minus(start.getTranslation());
-    double along = rel.getX() * travel.getCos() + rel.getY() * travel.getSin();
-    double lateral = -rel.getX() * travel.getSin() + rel.getY() * travel.getCos();
-    Translation2d from = robot.getTranslation();
-    if (along < -0.3 && along > -4.0 && Math.abs(lateral) < 0.25 * -along + 0.2
-        && grid.isClear(from, start.getTranslation())) {
-      // already behind the start, in line with it: just drive straight in
-      var moving = RouteSpline.makePath(grid, List.of(from, start.getTranslation()), start, travel, constraints);
-      return moving != null ? moving : stoppingPath(grid, from, start, constraints);
-    }
-    if (along >= -0.3 && rel.getNorm() < Constants.AutoStart.SHORT_DRIVE_METERS
-        && grid.isClear(from, start.getTranslation())) {
-      // a short, clear drive to a start the robot is ahead of or beside: go straight to it and
-      // stop there, rather than swinging round to come back at it at speed
-      return stoppingPath(grid, from, start, constraints);
-    }
-    var direct = stoppingPath(grid, from, start, constraints);
-    if (!grid.isFree(lead.getX(), lead.getY())
-        || !grid.isTraversable(List.of(new Pose2d(lead, travel), start))) {
-      return direct;
-    }
-    // In open space a robot ahead of the start can swing wide. In a narrow lane,
-    // approach from the far end without crossing the first section of the auto.
-    boolean openStart = grid.roomAround(start.getTranslation()) >= Constants.AutoStart.OPEN_START_CELLS;
-    boolean aheadOfStart = along >= -0.3
-        && ((along < 3.0 && Math.abs(lateral) < 1.0) || openStart);
-    var route = aheadOfStart ? loopBack(grid, from, lead, travel) : null;
-    boolean loop = route != null;
-    var open = loop ? grid : grid.withKeepOut(List.of(AutoStart.keepOutAhead(start, travel)));
-    if (!loop) {
-      route = open.smoothRoute(from, lead, List.of());
-    }
-    if (route == null) {
-      return direct;
-    }
-    List<Translation2d> line = RouteSmoothing.resample(route, 0.3);
-    double lastLeg = lead.getDistance(start.getTranslation());
-    for (double d = 0.3; d < lastLeg - 0.15; d += 0.3) {
-      line.add(lead.plus(new Translation2d(d, travel)));
-    }
-    line.add(start.getTranslation());
-    double straight = loop ? Constants.AutoStart.LEAD_IN_METERS : Constants.AutoStart.STRAIGHT_IN_METERS;
-    int tail = (int) Math.ceil(straight / 0.3) + 1;
-    line = open.relax(line, tail, Constants.AutoStart.ARC_ROOM_CELLS, Constants.AutoStart.RELAX_ROUNDS);
-    var moving = RouteSpline.makePath(grid, line, start, travel, constraints);
-    // Prefer carrying speed through the start unless the detour or bend outweighs a stop.
-    return moving != null && (direct == null || score(moving, from) <= score(direct, from))
-        ? moving : direct;
-  }
-
-  static PathPlannerPath stoppingPath(AutoRoute grid, Translation2d from, Pose2d goal,
-      PathConstraints constraints) {
+  static RoutePath stoppingPath(AutoRoute grid, Translation2d from, Pose2d goal,
+      PathLimits constraints) {
     if (grid.isClear(from, goal.getTranslation()) && !grid.overBump(from, goal.getTranslation())) {
       var direct = RouteSpline.makePath(grid, List.of(from, goal.getTranslation()), goal, null, constraints);
       if (direct != null) {
@@ -175,7 +121,7 @@ final class RouteCandidates {
     var route = centered != plain && RouteSmoothing.allFree(grid, centered) ? centered : plain;
     // Several ways to draw the same detour: the relaxed route and corner-rounded legs of a few
     // sizes. Keep the one with the least turning, wobble and tight bends.
-    PathPlannerPath best = null;
+    RoutePath best = null;
     double bestScore = Double.MAX_VALUE;
     List<List<Translation2d>> lines = new ArrayList<>();
     lines.add(grid.relax(RouteSmoothing.resample(route, 0.3), 2, Constants.AutoStart.ARC_ROOM_CELLS,
@@ -356,44 +302,5 @@ final class RouteCandidates {
     }
     sorted.sort(java.util.Comparator.comparingDouble(cost::get));
     return sorted.subList(0, Math.min(keep, sorted.size()));
-  }
-
-  /** A route that goes past the lead point, swings out to one side in the open, and comes back to it. */
-  private static List<Translation2d> loopBack(AutoRoute grid, Translation2d from, Translation2d lead,
-      Rotation2d travel) {
-    // swing out round the lead-in in open ground, a good way past it so the turn back is a wide
-    // arc and not a hook: try both sides and a few sizes, and take the gentlest turn at the swing
-    Translation2d swing = null;
-    double gentlest = Double.MAX_VALUE;
-    for (double scale : new double[] {1.0, 0.7, 0.45}) {
-      for (int sign = -1; sign <= 1; sign += 2) {
-        Translation2d back = new Translation2d(Constants.AutoStart.SWING_BACK_METERS * scale, travel.plus(Rotation2d.kPi));
-        Translation2d side = new Translation2d(Constants.AutoStart.SWING_SIDE_METERS * scale,
-            travel.plus(sign > 0 ? Rotation2d.kCCW_Pi_2 : Rotation2d.kCW_Pi_2));
-        Translation2d candidate = lead.plus(back).plus(side);
-        if (!grid.isFree(candidate.getX(), candidate.getY()) || grid.roomAround(candidate) < 4) {
-          continue;
-        }
-        double turn = Math.abs(lead.minus(candidate).getAngle().minus(candidate.minus(from).getAngle()).getDegrees());
-        if (turn < gentlest) {
-          gentlest = turn;
-          swing = candidate;
-        }
-      }
-      if (swing != null) {
-        break;
-      }
-    }
-    if (swing == null) {
-      return null;
-    }
-    var out = grid.smoothRoute(from, swing, List.of());
-    var home = grid.smoothRoute(swing, lead, List.of());
-    if (out == null || home == null) {
-      return null;
-    }
-    List<Translation2d> all = new ArrayList<>(out);
-    all.addAll(home.subList(1, home.size()));
-    return all;
   }
 }

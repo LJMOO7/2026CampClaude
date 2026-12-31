@@ -188,7 +188,7 @@ final class DriveOdometry {
 
   /**
    * Calls {@code listener} with the new pose every time the pose is set outright (a pose or
-   * gyro reset, including PathPlanner's at the start of an auto). QuestNav uses it to keep
+   * gyro reset, including the one at the start of an auto). QuestNav uses it to keep
    * the headset in agreement.
    */
   public void onPoseReset(Consumer<Pose2d> listener) {

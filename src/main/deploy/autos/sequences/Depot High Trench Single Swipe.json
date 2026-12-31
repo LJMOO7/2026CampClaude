@@ -1,0 +1,16 @@
+{
+  "reset_pose" : true,
+  "steps" : [ {
+    "path" : "Depot High Trench Single Swipe 1"
+  }, {
+    "event" : "Auto Aim"
+  }, {
+    "wait_seconds" : 3.0
+  }, {
+    "path" : "Depot High Trench Single Swipe 2"
+  }, {
+    "event" : "Auto Aim"
+  }, {
+    "wait_seconds" : 10.0
+  } ]
+}

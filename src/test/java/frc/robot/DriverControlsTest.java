@@ -277,21 +277,21 @@ class DriverControlsTest {
   }
 
   @Test
-  void testModeLeavesTheRobotAndDrivesToTheStartWhenFarOff() {
+  void testModeLeavesTheRobotWhereItIsWhenFarOff() {
     var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
     var pose = startAutoAt(far, true, false);
     assertTrue(pose.getTranslation().getDistance(far.getTranslation()) < 0.05, "left at " + pose);
-    assertTrue(startStatus().contains("driving to the start"), startStatus());
+    assertTrue(startStatus().contains("off the start: running"), startStatus());
     assertTrue(SmartDashboard.getNumber("Auto/Start Offset (m)", 0) > 5, "offset shown");
   }
 
   @Test
-  void testModeJustRunsWhenWithinTheMargin() {
+  void testModeJustRunsWhenCloseToTheStart() {
     var near = new edu.wpi.first.math.geometry.Pose2d(4.43 + 0.3, 7.44,
         edu.wpi.first.math.geometry.Rotation2d.fromDegrees(-80));
     var pose = startAutoAt(near, true, false);
     assertTrue(pose.getTranslation().getDistance(near.getTranslation()) < 0.05, "left at " + pose);
-    assertTrue(startStatus().contains("running, rejoins the path"), startStatus());
+    assertTrue(startStatus().contains("off the start: running"), startStatus());
   }
 
   @Test
@@ -307,17 +307,16 @@ class DriverControlsTest {
   private static final String FIRST_PATH = "High Trench Double Swipe 1";
   private static final String SECOND_PATH = "Low Trench Double Swipe 1";
 
-  /** Read from the path itself, so moving its start in PathPlanner doesn't break the tests. */
+  /** Read from the path itself, so moving its start in BLine Web doesn't break the tests. */
   private static double pathStartY(String path) throws Exception {
-    return com.pathplanner.lib.path.PathPlannerPath.fromPathFile(path).getPoint(0).position.getY();
+    return new frc.robot.lib.BLine.Path(path).getStartPose().getY();
   }
 
-  /** Writes a throwaway auto (in the deploy folder, where PathPlanner looks) that runs {@code path}. */
+  /** Writes a throwaway auto (in the deploy folder) that runs {@code path}. */
   private static java.io.File writeAuto(String name, String path, boolean resetOdom) throws Exception {
-    var file = new java.io.File(edu.wpi.first.wpilibj.Filesystem.getDeployDirectory(), "pathplanner/autos/" + name + ".auto");
-    java.nio.file.Files.writeString(file.toPath(), "{\"version\":\"2025.0\",\"command\":{\"type\":\"sequential\","
-        + "\"data\":{\"commands\":[{\"type\":\"path\",\"data\":{\"pathName\":\"" + path + "\"}}]}},"
-        + "\"resetOdom\":" + resetOdom + ",\"folder\":null,\"choreoAuto\":false}");
+    var file = new java.io.File(edu.wpi.first.wpilibj.Filesystem.getDeployDirectory(), "autos/sequences/" + name + ".json");
+    java.nio.file.Files.writeString(file.toPath(),
+        "{\"reset_pose\":" + resetOdom + ",\"steps\":[{\"path\":\"" + path + "\"}]}");
     return file;
   }
 
@@ -353,14 +352,14 @@ class DriverControlsTest {
       SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
       var start = enableInAutoAt(new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero));
       assertEquals(pathStartY(FIRST_PATH), start.getY(), 0.1, "switch off: placed on the start, was " + start);
-      // Switch on, a little off the start and so inside the margin: PathPlanner's own reset would
-      // snap it onto the start as the auto begins; the switch must stop that.
+      // Switch on, a little off the start and so inside the margin: reset_pose would snap
+      // it onto the start as the auto begins; the switch must stop that.
       SmartDashboard.putBoolean("Auto/Test Start Anywhere", true);
       var near = new edu.wpi.first.math.geometry.Pose2d(start.getX() + 0.3, start.getY(), start.getRotation());
       var pose = enableInAutoAt(near);
       assertTrue(pose.getTranslation().getDistance(near.getTranslation()) < 0.05,
           "switch on, box checked, near the start: stays where it is, was " + pose);
-      // Switch on, far away: stays too (and drives to the start).
+      // Switch on, far away: stays too.
       var far = new edu.wpi.first.math.geometry.Pose2d(10, 2, edu.wpi.first.math.geometry.Rotation2d.kZero);
       pose = enableInAutoAt(far);
       assertTrue(pose.getTranslation().getDistance(far.getTranslation()) < 0.05,

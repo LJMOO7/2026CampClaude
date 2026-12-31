@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.pathplanner.lib.path.PathConstraints;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -35,7 +34,7 @@ class CrescendoFieldTest {
   @Test
   void routesGoRoundTheStageAndThroughRebuiltsHubSpace() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(3, 2, 6, 12);
+    var constraints = new PathLimits(3, 2, 6, 12);
     var heading = Rotation2d.kZero;
     var path = AutoStart.routeToPoint(grid, new Pose2d(2.2, 4.1, heading), new Translation2d(7.5, 4.1), constraints);
     assertNotNull(path);

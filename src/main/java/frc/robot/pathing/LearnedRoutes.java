@@ -1,7 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -76,7 +74,7 @@ final class LearnedRoutes {
    * A route drawn by hand on the pather page for a trip like this one (same target, a start close
    * to where that one began): drive that line instead of the planner's. Null if none fits.
    */
-  private static boolean clearOfHitboxes(PathPlannerPath path, Translation2d start, Translation2d end) {
+  private static boolean clearOfHitboxes(RoutePath path, Translation2d start, Translation2d end) {
     double reach = AvoidObstacles.bumperReach(Rotation2d.kZero);
     for (var pose : path.getPathPoses()) {
       var p = pose.getTranslation();
@@ -88,8 +86,8 @@ final class LearnedRoutes {
     return true;
   }
 
-  static PathPlannerPath learnedRoute(AutoRoute grid, Pose2d robot, Translation2d target,
-      PathConstraints constraints) {
+  static RoutePath learnedRoute(AutoRoute grid, Pose2d robot, Translation2d target,
+      PathLimits constraints) {
     for (var c : correctionVariants()) {
       var end = new Translation2d(c[0][0], c[0][1]);
       var begin = new Translation2d(c[1][0], c[1][1]);
@@ -114,7 +112,7 @@ final class LearnedRoutes {
       for (int pass = 0; pass < 3; pass++) {
         smooth = RouteSmoothing.chaikin(smooth);
       }
-      PathPlannerPath path = null;
+      RoutePath path = null;
       // Your line, rounded, if the squared-up robot clears every hitbox along it (checked on the
       // exact obstacle shapes, not the planner's grid cells); else the line as drawn; else the planner.
       // Smoothest first: your straight runs with the hand wobble taken out, then rounded into long curves.

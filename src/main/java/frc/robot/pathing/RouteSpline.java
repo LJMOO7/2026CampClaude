@@ -1,9 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.ConstraintsZone;
-import com.pathplanner.lib.path.GoalEndState;
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -11,28 +7,28 @@ import frc.robot.Constants;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Build checked PathPlanner splines and constrain speed and heading through tight gaps. */
+/** Build checked splines and constrain speed and heading through tight gaps. */
 final class RouteSpline {
   private RouteSpline() {}
 
   /** Spline interpolation can cut back into a padded corner. Check the path the robot follows. */
   static boolean fewAnchors = true; // off only to compare against the dense version
 
-  static PathPlannerPath makePath(AutoRoute grid, List<Translation2d> line, Pose2d goal,
-      Rotation2d travel, PathConstraints constraints) {
+  static RoutePath makePath(AutoRoute grid, List<Translation2d> line, Pose2d goal,
+      Rotation2d travel, PathLimits constraints) {
     return makePath(grid, line, goal, travel, constraints, fewAnchors);
   }
 
   /** {@code few}: build it from a few anchors (clean sweeps); a joined multi-point route needs its bends timed point by point. */
-  static PathPlannerPath makePath(AutoRoute grid, List<Translation2d> line, Pose2d goal,
-      Rotation2d travel, PathConstraints constraints, boolean fewAnchors) {
+  static RoutePath makePath(AutoRoute grid, List<Translation2d> line, Pose2d goal,
+      Rotation2d travel, PathLimits constraints, boolean fewAnchors) {
     line = RouteGeometry.cutLoops(line); // where the line crosses itself, drop the loop between the two crossings
     // Through a trench or by the tower, sit half way between the hitbox and the wall (whatever curve was drawn).
     var middle = RouteSmoothing.centerInTightSpots(line);
     if (middle != line && RouteGeometry.blockedCount(grid, middle) <= RouteGeometry.blockedCount(grid, line)) {
       line = middle;
     }
-    PathPlannerPath dense = null;
+    RoutePath dense = null;
     for (double spacing : new double[] {Constants.AutoStart.WAYPOINT_SPACING_METERS, 0.2}) {
       var path = spline(RouteSmoothing.resample(line, spacing), goal, travel, constraints);
       if (grid.isTraversable(path.getPathPoses())) {
@@ -95,8 +91,8 @@ final class RouteSpline {
     return Double.MAX_VALUE;
   }
 
-  static PathPlannerPath spline(List<Translation2d> pts, Pose2d goal,
-      Rotation2d travel, PathConstraints constraints) {
+  static RoutePath spline(List<Translation2d> pts, Pose2d goal,
+      Rotation2d travel, PathLimits constraints) {
     var motion = MOTION.get();
     if (motion != null && motion.getNorm() > 0.4 && pts.size() > 2) {
       var first = pts.get(1).minus(pts.get(0));
@@ -107,7 +103,7 @@ final class RouteSpline {
       }
     }
     List<Pose2d> poses = new ArrayList<>();
-    List<ConstraintsZone> zones = new ArrayList<>();
+    List<RoutePath.Zone> zones = new ArrayList<>();
     double top = constraints.maxVelocityMPS();
     for (int i = 0; i < pts.size(); i++) {
       // A stopped arrival uses the incoming tangent. Forcing the departure direction would
@@ -150,7 +146,7 @@ final class RouteSpline {
         i++;
         speed = Math.min(speed, eased[i]);
       }
-      zones.add(new ConstraintsZone(first - 0.5, i + 0.5, new PathConstraints(speed,
+      zones.add(new RoutePath.Zone(first - 0.5, i + 0.5, new PathLimits(speed,
           constraints.maxAccelerationMPSSq(), constraints.maxAngularVelocityRadPerSec(),
           constraints.maxAngularAccelerationRadPerSecSq())));
       i++;
@@ -162,13 +158,13 @@ final class RouteSpline {
         walked += pts.get(from).getDistance(pts.get(from - 1));
         from--;
       }
-      zones.add(new ConstraintsZone(from, pts.size() - 1, new PathConstraints(1.5,
+      zones.add(new RoutePath.Zone(from, pts.size() - 1, new PathLimits(1.5,
           constraints.maxAccelerationMPSSq(), constraints.maxAngularVelocityRadPerSec(),
           constraints.maxAngularAccelerationRadPerSecSq())));
     }
     // Be facing the way the route ends well before it does: a square robot turning beside a post
     // at the last moment clips it.
-    List<com.pathplanner.lib.path.RotationTarget> turns = new ArrayList<>();
+    List<RoutePath.Turn> turns = new ArrayList<>();
     double back = 0;
     int at = pts.size() - 1;
     while (at > 0 && back < TURN_EARLY_METERS) {
@@ -176,11 +172,11 @@ final class RouteSpline {
       at--;
     }
     if (tightEnd(goal) < Double.MAX_VALUE && pts.size() > 2 && at < pts.size() - 1) {
-      turns.add(new com.pathplanner.lib.path.RotationTarget(at, goal.getRotation()));
+      turns.add(new RoutePath.Turn(at, goal.getRotation()));
     }
     squareUpInTightSpots(pts, goal, turns, constraints);
-    return new GeneratedPath(PathPlannerPath.waypointsFromPoses(poses), turns, zones, constraints,
-        new GoalEndState(travel == null ? Math.min(END_SPEED.get(), top) : Math.min(Math.min(Constants.AutoStart.JOIN_SPEED_MPS, top), tightEnd(goal)), goal.getRotation()));
+    return new RoutePath(RoutePath.waypointsFromPoses(poses), turns, zones, constraints,
+        new RoutePath.End(travel == null ? Math.min(END_SPEED.get(), top) : Math.min(Math.min(Constants.AutoStart.JOIN_SPEED_MPS, top), tightEnd(goal)), goal.getRotation()));
   }
 
   /** Metres before a tight spot to be squared up, and after it before turning back. */
@@ -191,7 +187,7 @@ final class RouteSpline {
    * squares up to the nearest field axis before the tight spot and turns back after it.
    */
   private static void squareUpInTightSpots(List<Translation2d> pts, Pose2d goal,
-      List<com.pathplanner.lib.path.RotationTarget> turns, PathConstraints constraints) {
+      List<RoutePath.Turn> turns, PathLimits constraints) {
     Rotation2d square = Rotation2d.fromDegrees(Math.round(goal.getRotation().getDegrees() / 90.0) * 90.0);
     // The robot may start turned even when the goal is square, so always leave room for at least a
     // half-right-angle turn; a square robot just holds its heading and nothing turns.
@@ -214,7 +210,7 @@ final class RouteSpline {
     at.add((double) pts.size() - 1);
     xy.add(pts.get(pts.size() - 1));
     int n = xy.size();
-    List<com.pathplanner.lib.path.RotationTarget> mine = new ArrayList<>();
+    List<RoutePath.Turn> mine = new ArrayList<>();
     int i = 0;
     while (i < n) {
       if (!AutoStart.tightSpot(xy.get(i))) {
@@ -257,17 +253,17 @@ final class RouteSpline {
           mine.remove(mine.size() - 1); // drop the turn-back that lies inside this zone
         }
       } else {
-        mine.add(new com.pathplanner.lib.path.RotationTarget(enterAt, square));
+        mine.add(new RoutePath.Turn(enterAt, square));
       }
       if (holdAt < pts.size() - 1.05 && (mine.isEmpty() || holdAt > mine.get(mine.size() - 1).position())) {
-        mine.add(new com.pathplanner.lib.path.RotationTarget(holdAt, square)); // pinned square up to here
+        mine.add(new RoutePath.Turn(holdAt, square)); // pinned square up to here
       }
       if (goalTurned && leaveAt < pts.size() - 1.05 && leaveAt > holdAt) {
-        mine.add(new com.pathplanner.lib.path.RotationTarget(leaveAt, goal.getRotation()));
+        mine.add(new RoutePath.Turn(leaveAt, goal.getRotation()));
       }
       i = last + 1;
     }
     turns.addAll(mine);
-    turns.sort(java.util.Comparator.comparingDouble(com.pathplanner.lib.path.RotationTarget::position));
+    turns.sort(java.util.Comparator.comparingDouble(RoutePath.Turn::position));
   }
 }

@@ -8,13 +8,13 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | --- | --- |
 | [`frc.robot`](src/main/java/frc/robot) | Robot lifecycle, controller bindings, subsystem coordination, manual pose fallback, and shared constants |
 | [`subsystems`](src/main/java/frc/robot/subsystems) | Drivetrain and its heading controls, PhotonVision, QuestNav, LEDs, and trap door |
-| [`pathing`](src/main/java/frc/robot/pathing) | Autonomous start correction, route generation and following, obstacle clearance, and the driver’s field pather |
+| [`pathing`](src/main/java/frc/robot/pathing) | Route generation and following, obstacle clearance, and the driver’s field pather |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
 | [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input, autonomous scenarios, and simulated traffic |
-| [`src/main/deploy`](src/main/deploy) | PathPlanner assets, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
+| [`src/main/deploy`](src/main/deploy) | Autos and paths, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
-The robot’s application and test source is Java. Gradle wrappers, vendor JSON, PathPlanner assets, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below. GitHub’s language breakdown is configured in `.gitattributes` to count Java source; it may lag behind a push while GitHub recalculates its cached statistics.
+The robot’s application and test source is Java. Gradle wrappers, vendor JSON, autos and paths, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below. GitHub’s language breakdown is configured in `.gitattributes` to count Java source; it may lag behind a push while GitHub recalculates its cached statistics.
 
 Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK. Run `./gradlew test` for the Java suite.
 
@@ -48,6 +48,22 @@ The field pather page lives in [LJMOO7/field-pather](https://github.com/LJMOO7/f
 Without internet, a deploy uses a complete existing copy or restores it from the validated archive cache. With `--offline`, no download is attempted. If neither is available, deployment or simulator startup fails with instructions to fetch the page online; it never silently deploys a missing page. Downloads have five-second connection and read timeouts, and invalid downloads preserve the working copy. Before an event, deploy, start the simulator or run `./gradlew fetchFieldPather` once with internet. To ship a newer page, push it to field-picker, then put its commit in `fieldPickerCommit` in `gradle/field-picker.gradle`. To try an unpushed change in the simulator, run `./sync-to-robot.sh ../2026CampClaude` from field-picker; delete `src/main/deploy/field-picker.version` to go back to the pinned commit.
 
 The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
+
+## Autos and paths
+
+All path following uses [BLine](https://docs.bline.dev/), both for autos and for the routes the field pather plans.
+
+- `src/main/deploy/autos/paths/*.json`: paths, drawn for the blue alliance. Edit them in BLine Web.
+- `src/main/deploy/autos/sequences/*.json`: autos. Each file becomes a choice on the dashboard. Its steps run in
+  order: `{"path": "New Path"}`, `{"wait_seconds": 3}`, `{"event": "Auto Aim"}` or `{"event": "Stop Auto Aim"}`.
+  With `"reset_pose": true` the pose is set to the first path's start as the auto begins.
+- `src/main/deploy/autos/config.json`: default limits for paths that don't set their own.
+
+BLine drives in a straight line from wherever the robot is to a path's first point, and doesn't know about
+obstacles. Place the robot on the start, and draw paths so that each one begins where the last one ended.
+
+BLine keeps to each segment's top speed but doesn't slow down ahead of a slower one, so give the segments before
+a slow part or the end lower limits, as the existing paths do. Following gains are in `Constants.BLine`.
 
 ## Loop timing
 

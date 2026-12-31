@@ -200,11 +200,9 @@ class DriveStateTest {
   }
 
   @Test
-  void pointCorrectionOwnsTheDriveUntilInterruptedAndCannotLaunchAutoAfterward() {
+  void drivingToAPointOwnsTheDriveUntilInterrupted() {
     pressDown();
-    boolean[] launched = {false};
-    var correction = new RouteDrive(drive, TARGET, Rotation2d.kZero, ignored -> {})
-        .thenRun(Commands.runOnce(() -> launched[0] = true));
+    var correction = drive.control().driveToPoint(Commands.idle(drive));
     scheduler.schedule(correction);
     state(DRIVE_TO_POINT);
     pad.setRightTriggerAxis(1);
@@ -219,7 +217,6 @@ class DriveStateTest {
     tick(2);
     state(X_LOCK);
     assertFalse(correction.isScheduled());
-    assertFalse(launched[0]);
   }
 
   @Test
@@ -256,15 +253,15 @@ class DriveStateTest {
   }
 
   @Test
-  void pathfindToPoseCanBeCanceledAndDoesNotOverridePoseOnly() {
-    var point = drive.driveToPose(TARGET);
+  void drivingToAPointCanBeCanceledAndDoesNotOverridePoseOnly() {
+    var point = drive.control().driveToPoint(Commands.idle(drive));
     scheduler.schedule(point);
     state(DRIVE_TO_POINT);
     drive.setPoseOnly(true);
     tick(2);
     assertFalse(point.isScheduled());
     state(POSE_ONLY);
-    scheduler.schedule(drive.driveToPose(TARGET));
+    scheduler.schedule(drive.control().driveToPoint(Commands.idle(drive)));
     tick(2);
     state(POSE_ONLY);
     assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());

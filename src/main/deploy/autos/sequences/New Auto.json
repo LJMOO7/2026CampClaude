@@ -1,0 +1,6 @@
+{
+  "reset_pose" : false,
+  "steps" : [ {
+    "path" : "New Path"
+  } ]
+}

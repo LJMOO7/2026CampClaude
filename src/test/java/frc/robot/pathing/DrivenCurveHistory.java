@@ -1,6 +1,5 @@
 package frc.robot.pathing;
 
-import com.pathplanner.lib.path.PathPlannerPath;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +28,7 @@ final class DrivenCurveHistory implements AutoCloseable {
     recent.clear();
   }
 
-  private void record(PathPlannerPath path) {
+  private void record(RoutePath path) {
     var shape = new ArrayList<double[]>();
     for (var waypoint : path.getWaypoints()) {
       var p = waypoint.anchor();

@@ -346,7 +346,7 @@ public final class DriverPather {
     var route = new java.util.ArrayList<Translation2d>();
     route.add(target);
     route.addAll(later);
-    active = new RouteDrive(drive, goal, null, this::status).through(route, this::passedPoint);
+    active = new RouteDrive(drive, goal, this::status).through(route, this::passedPoint);
     trip = active.command()
         .beforeStarting(() -> {
           SmartDashboard.putBoolean(PREFIX + "Active", true);

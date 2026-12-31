@@ -1,0 +1,20 @@
+{
+  "reset_pose" : true,
+  "steps" : [ {
+    "path" : "High Trench Double Swipe 1"
+  }, {
+    "event" : "Auto Aim"
+  }, {
+    "wait_seconds" : 5.0
+  }, {
+    "event" : "Stop Auto Aim"
+  }, {
+    "path" : "High Trench Double Swipe 2"
+  }, {
+    "event" : "Auto Aim"
+  }, {
+    "wait_seconds" : 5.0
+  }, {
+    "path" : "Low Back To Neutral"
+  } ]
+}

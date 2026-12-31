@@ -16,7 +16,7 @@ final class NavigationGrid {
 
   static AutoRoute fromDeploy() throws IOException {
     JsonNode json = new ObjectMapper().readTree(
-        new File(Filesystem.getDeployDirectory(), "pathplanner/navgrid.json"));
+        new File(Filesystem.getDeployDirectory(), "pather/navgrid.json"));
     JsonNode grid = json.get("grid");
     boolean[][] blocked = new boolean[grid.size()][];
     for (int r = 0; r < grid.size(); r++) {

@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.pathplanner.lib.path.PathConstraints;
-import com.pathplanner.lib.path.PathPlannerPath;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -33,61 +31,10 @@ class AutoRouteTest {
     }
   }
 
-  @Test
-  void routesFromAnywhereStayOnOpenGroundAndComeInFromBehindTheStart() throws Exception {
-    var grid = AutoRoute.fromDeploy();
-    for (double[] spot : SPOTS) {
-      var from = new Translation2d(spot[0], spot[1]);
-      var lead = START.getTranslation().minus(new Translation2d(Constants.AutoStart.LEAD_IN_METERS, TRAVEL));
-      var route = grid.route(from, lead, List.of(AutoStart.keepOutAhead(START, TRAVEL)));
-      assertNotNull(route, "a route from " + from);
-      assertPolylineOpen(grid, route);
-      for (var p : route) {
-        // never through the box over the first stretch of the path
-        var box = AutoStart.keepOutAhead(START, TRAVEL);
-        boolean inBox = p.getX() >= Math.min(box.getFirst().getX(), box.getSecond().getX())
-            && p.getX() <= Math.max(box.getFirst().getX(), box.getSecond().getX())
-            && p.getY() >= Math.min(box.getFirst().getY(), box.getSecond().getY())
-            && p.getY() <= Math.max(box.getFirst().getY(), box.getSecond().getY());
-        assertTrue(!inBox, "route corner " + p + " is in the keep-out box");
-      }
-    }
-  }
-
-  @Test
-  void startPathsJoinMovingFromBehindAndStopWhenApproachingAgainstTravel() throws Exception {
-    var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
-    for (double[] spot : SPOTS) {
-      var robot = new Pose2d(spot[0], spot[1], Rotation2d.kZero);
-      var path = AutoStart.routeToStart(grid, robot, START, TRAVEL, constraints);
-      assertNotNull(path, "a path from " + spot[0] + "," + spot[1]);
-      assertEquals(robot.getX(), path.getPoint(0).position.getX(), 1e-6);
-      var last = path.getPoint(path.numPoints() - 1).position;
-      assertEquals(0, last.getDistance(START.getTranslation()), 0.05);
-      // In this narrow +X trench, approaching from the opposite end requires a stop or a
-      // long detour around the hub. Only those entering from behind can carry speed through.
-      boolean moving = robot.getX() < START.getX();
-      assertEquals(moving ? Constants.AutoStart.JOIN_SPEED_MPS : 0, path.getGoalEndState().velocityMPS(),
-          1e-9, "arrival from " + robot);
-      var tangent = last.minus(path.getPoint(path.numPoints() - 2).position);
-      assertTrue(moving ? tangent.getX() > 0 : tangent.getX() < 0, "arrival direction from " + robot);
-      assertNoCollisions(path);
-      assertTrue(path.preventFlipping, "already in field coordinates");
-      for (int i = 0; i < path.numPoints(); i++) {
-        var p = path.getPoint(i).position;
-        if (p.getDistance(robot.getTranslation()) < 0.6) {
-          continue; // a robot standing in the padding along a wall has to drive out of it
-        }
-        assertTrue(grid.isFree(p.getX(), p.getY()), "rounded path clips an obstacle at " + p);
-      }
-    }
-  }
-
-  private static void assertNoCollisions(PathPlannerPath path) {
+  private static void assertNoCollisions(RoutePath path) {
     for (int i = 1; i < path.numPoints(); i++) {
-      var a = path.getPoint(i - 1).position;
-      var b = path.getPoint(i).position;
+      var a = path.getPoint(i - 1).position();
+      var b = path.getPoint(i).position();
       for (int j = 0; j <= 20; j++) {
         var point = a.interpolate(b, j / 20.0);
         assertTrue(AvoidObstacles.gap(point) >= -1e-6, "robot clips an obstacle at " + point);
@@ -96,18 +43,17 @@ class AutoRouteTest {
   }
 
   @Test
-  void correctionReachesBothTowerPocketsWithoutClippingAnUprightOrWall() throws Exception {
+  void aTripReachesBothTowerPocketsWithoutClippingAnUprightOrWall() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
+    var constraints = new PathLimits(4, 4, 6, 12);
     var robot = new Pose2d(8.2, 2.5, Rotation2d.kZero);
     var blue = new Pose2d(0.486, 4.147, Rotation2d.kZero);
     var red = new Pose2d(16.055, 3.922, Rotation2d.kPi);
     for (var goal : List.of(red, blue)) {
-      var travel = goal.getRotation().plus(Rotation2d.fromDegrees(102.6));
-      var path = AutoStart.routeToStart(grid, robot, goal, travel, constraints);
+      var path = AutoStart.routeToPoint(grid, new Pose2d(robot.getTranslation(), goal.getRotation()), goal.getTranslation(), constraints);
       assertNotNull(path, "a safe approach to " + goal);
-      assertEquals(goal.getRotation(), path.getGoalEndState().rotation());
-      assertEquals(0, path.getPoint(path.numPoints() - 1).position.getDistance(goal.getTranslation()), 0.01);
+      assertEquals(goal.getRotation(), path.getEnd().rotation());
+      assertEquals(0, path.getPoint(path.numPoints() - 1).position().getDistance(goal.getTranslation()), 0.01);
       assertNoCollisions(path);
     }
   }
@@ -115,7 +61,7 @@ class AutoRouteTest {
   @Test
   void routesToPointsHoldHeadingAndStopAtTheTargetInFieldCoordinates() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
+    var constraints = new PathLimits(4, 4, 6, 12);
     double[][] cases = {
         {2, 4, 14.5, 4}, {14.5, 4, 2, 4}, {14.5, 4, 14.3, 4.2}, {2, 4, 2.3, 4},
         {12.12, 2.05, 12.11, 0.63}, {4.6, 6.0, 4.43, 7.44},
@@ -129,13 +75,12 @@ class AutoRouteTest {
       var target = new Translation2d(c[2], c[3]);
       var path = AutoStart.routeToPoint(grid, robot, target, constraints);
       assertNotNull(path, "a route from " + robot + " to " + target);
-      assertTrue(path.preventFlipping);
-      assertEquals(0, path.getPoint(0).position.getDistance(robot.getTranslation()), 1e-6);
-      assertEquals(0, path.getPoint(path.numPoints() - 1).position.getDistance(target), 0.01);
+      assertEquals(0, path.getPoint(0).position().getDistance(robot.getTranslation()), 1e-6);
+      assertEquals(0, path.getPoint(path.numPoints() - 1).position().getDistance(target), 0.01);
       // holds its heading, except it squares up where it is tight (a trench or by a tower)
       assertEquals(AutoStart.arrivalHeading(target, robot.getRotation()).getDegrees(),
-          path.getGoalEndState().rotation().getDegrees(), 1e-6);
-      assertEquals(0, path.getGoalEndState().velocityMPS());
+          path.getEnd().rotation().getDegrees(), 1e-6);
+      assertEquals(0, path.getEnd().velocityMPS());
       assertNoCollisions(path);
     }
   }
@@ -143,7 +88,7 @@ class AutoRouteTest {
   @Test
   void unreachablePointsHaveNoRoute() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
+    var constraints = new PathLimits(4, 4, 6, 12);
     var robot = new Pose2d(8, 4, Rotation2d.kZero);
     assertNull(AutoStart.routeToPoint(grid, robot, Constants.Field.RED_HUB, constraints));
     var angled = new Pose2d(8, 4, Rotation2d.fromDegrees(45));
@@ -157,12 +102,12 @@ class AutoRouteTest {
   @Test
   void leavingTheSpaceBesideATowerUprightGoesAlongItNotThroughIt() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var lead = START.getTranslation().minus(new Translation2d(Constants.AutoStart.LEAD_IN_METERS, TRAVEL));
+    var lead = START.getTranslation().minus(new Translation2d(2.0, TRAVEL));
     // between the upright (x 1.07) and the wall; on the red side, the mirror
     double[][] pockets = {{0.73, 4.0}, {0.73, 3.8}, {0.8, 4.3}, {15.9, 4.3}, {15.85, 4.0}};
     for (double[] spot : pockets) {
       var from = new Translation2d(spot[0], spot[1]);
-      var route = grid.route(from, lead, List.of(AutoStart.keepOutAhead(START, TRAVEL)));
+      var route = grid.route(from, lead, List.of());
       assertNotNull(route, "a route from " + from);
       for (int i = 0; i < route.size() - 1; i++) {
         for (double t = 0; t <= 1; t += 0.02) {
@@ -184,7 +129,7 @@ class AutoRouteTest {
   @Test
   void leavingTheBumpBesideATrenchWallNeverGoesThroughTheWall() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
+    var constraints = new PathLimits(4, 4, 6, 12);
     // {robot x, y, heading degrees, start x, y, travel degrees}: the red lanes, either side
     double[][] cases = {
         {12.12, 2.05, 91, 12.11, 0.63, 180}, {12.86, 2.35, 103, 12.11, 0.63, 180},
@@ -194,7 +139,7 @@ class AutoRouteTest {
     for (double[] c : cases) {
       var robot = new Pose2d(c[0], c[1], Rotation2d.fromDegrees(c[2]));
       var start = new Pose2d(c[3], c[4], Rotation2d.fromDegrees(c[5]));
-      var path = AutoStart.routeToStart(grid, robot, start, start.getRotation(), constraints);
+      var path = AutoStart.routeToPoint(grid, robot, start.getTranslation(), constraints);
       assertNotNull(path, "a route from " + robot);
       // it may start touching the wall, but it never goes deeper into anything than that
       double floor = Math.min(AvoidObstacles.gap(robot.getTranslation()), 0) - 0.05;
@@ -211,7 +156,7 @@ class AutoRouteTest {
   }
 
   /** True if the path goes over bump {@code index} (Constants.AutoStart.BUMPS). */
-  private static boolean crossesBump(com.pathplanner.lib.path.PathPlannerPath path, int index) {
+  private static boolean crossesBump(RoutePath path, int index) {
     double[] b = Constants.AutoStart.BUMPS[index];
     var poses = path.getPathPoses();
     for (int i = 0; i + 1 < poses.size(); i++) {
@@ -233,20 +178,20 @@ class AutoRouteTest {
   @Test
   void aRobotUsesTheBumpOnItsOwnSideOfTheFieldToReachAStartBesideTheTower() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(4, 4, 6, 12);
+    var constraints = new PathLimits(4, 4, 6, 12);
     // {x, y} of robots in the lower half (blue frame); red goal first, then the half-turn of it
     double[][] lower = {{6.7, 1.6}, {8.2, 2.5}, {9.7, 2.5}, {5.2, 2.5}, {3.7, 0.7}, {2.2, 1.6}, {8.2, 1.6}};
     var redGoal = new Pose2d(16.541 - 0.49, 8.052 - 4.15, Rotation2d.fromDegrees(282.6));
     var blueGoal = new Pose2d(0.49, 4.15, Rotation2d.fromDegrees(102.6));
     for (double[] spot : lower) {
       var robot = new Pose2d(spot[0], spot[1], Rotation2d.kZero);
-      var path = AutoStart.routeToStart(grid, robot, redGoal, redGoal.getRotation(), constraints);
+      var path = AutoStart.routeToPoint(grid, robot, redGoal.getTranslation(), constraints);
       assertNotNull(path, "a route from " + robot);
       assertTrue(!crossesBump(path, 1) && !crossesBump(path, 3),
           "robot at " + robot.getTranslation() + " (lower half) crosses an upper bump");
       // the same, seen from the other end of the field
       var turned = new Pose2d(16.541 - spot[0], 8.052 - spot[1], Rotation2d.kZero);
-      var path2 = AutoStart.routeToStart(grid, turned, blueGoal, blueGoal.getRotation(), constraints);
+      var path2 = AutoStart.routeToPoint(grid, turned, blueGoal.getTranslation(), constraints);
       assertNotNull(path2, "a route from " + turned);
       assertTrue(!crossesBump(path2, 0) && !crossesBump(path2, 2),
           "robot at " + turned.getTranslation() + " (upper half) crosses a lower bump");
@@ -256,7 +201,7 @@ class AutoRouteTest {
   @Test
   void detoursAreSmoothAndShort() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(3, 2, 6, 12);
+    var constraints = new PathLimits(3, 2, 6, 12);
     var rnd = new java.util.Random(7);
     double roughness = 0, ratio = 0, sharp = 0;
     int n = 0;
@@ -310,7 +255,7 @@ class AutoRouteTest {
   @Test
   void aRouteNeverCrossesTwoBumps() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var constraints = new PathConstraints(3, 2, 6, 12);
+    var constraints = new PathLimits(3, 2, 6, 12);
     var rnd = new java.util.Random(7);
     int checked = 0;
     for (int k = 0; k < 300; k++) {
@@ -345,7 +290,7 @@ class AutoRouteTest {
   void aCorrectedTripNeverClipsAHitbox() throws Exception {
     var grid = AutoRoute.fromDeploy();
     var path = AutoStart.routeToPoint(grid, new Pose2d(0.48, 7.49, Rotation2d.fromDegrees(8)),
-        new Translation2d(14.21, 7.53), new PathConstraints(4.3, 2.2, 6, 12));
+        new Translation2d(14.21, 7.53), new PathLimits(4.3, 2.2, 6, 12));
     assertNotNull(path);
     assertTrue(grid.forBumpers(0.5).isTraversable(path.getPathPoses()), "route clips a hitbox");
   }
@@ -354,18 +299,18 @@ class AutoRouteTest {
   void aTurnedRobotSquaresUpBeforeTheTrench() throws Exception {
     var grid = AutoRoute.fromDeploy();
     var path = AutoStart.routeToPoint(grid, new Pose2d(2.0, 7.3, Rotation2d.fromDegrees(40)),
-        new Translation2d(7.0, 7.4), new PathConstraints(4.3, 2.2, 6, 12));
+        new Translation2d(7.0, 7.4), new PathLimits(4.3, 2.2, 6, 12));
     assertNotNull(path);
-    var squared = path.getRotationTargets().stream()
+    var squared = path.getTurns().stream()
         .filter(t -> Math.abs(Math.IEEEremainder(t.rotation().getDegrees(), 90)) < 1).count();
-    assertTrue(squared >= 1, "never squared up for the trench: " + path.getRotationTargets());
+    assertTrue(squared >= 1, "never squared up for the trench: " + path.getTurns());
   }
 
-  /** The heading PathPlanner holds at each waypoint: the start heading, easing between the rotation targets. */
-  private static double headingAt(com.pathplanner.lib.path.PathPlannerPath path, Rotation2d start, double at) {
+  /** The heading the follower holds at each waypoint: the start heading, easing between the rotation targets. */
+  private static double headingAt(RoutePath path, Rotation2d start, double at) {
     double prevAt = 0;
     double prev = start.getRadians();
-    for (var t : path.getRotationTargets()) {
+    for (var t : path.getTurns()) {
       double next = prev + edu.wpi.first.math.MathUtil.angleModulus(t.rotation().getRadians() - prev);
       if (at <= t.position()) {
         double f = t.position() == prevAt ? 1 : (at - prevAt) / (t.position() - prevAt);
@@ -374,14 +319,14 @@ class AutoRouteTest {
       prevAt = t.position();
       prev = next;
     }
-    double end = path.getGoalEndState().rotation().getRadians();
+    double end = path.getEnd().rotation().getRadians();
     return prev + edu.wpi.first.math.MathUtil.angleModulus(end - prev);
   }
 
   @Test
   void theBotIsSquareInEveryTrenchAndTowerWaypoint() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     double[][] trips = {{1.0, 7.3, 15.0, 7.3}, {1.0, 0.8, 15.0, 0.8}, {2, 4, 14.5, 4}, {14.5, 4, 2, 4},
         {3, 6, 14, 2}, {2, 1, 14, 7}, {8.2, 2.5, 0.5, 4.1}, {2.0, 7.3, 7.0, 7.4}};
     for (double deg : new double[] {40, 135, 180, 0}) {
@@ -398,7 +343,7 @@ class AutoRouteTest {
           }
           double h = Math.abs(Math.IEEEremainder(Math.toDegrees(headingAt(path, start.getRotation(), i)), 90));
           assertTrue(h < 12, "turned " + h + " deg at waypoint " + i + " " + wps.get(i).anchor()
-              + " on " + java.util.Arrays.toString(t) + " from " + deg + " " + path.getRotationTargets());
+              + " on " + java.util.Arrays.toString(t) + " from " + deg + " " + path.getTurns());
         }
       }
     }
@@ -407,15 +352,15 @@ class AutoRouteTest {
   @Test
   void aTargetInsideAZoneIsReachedSquareAndStaysSquare() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     for (double[] to : new double[][] {{5.0, 7.4}, {0.5, 3.7}, {4.6, 0.8}}) {
       var target = new Translation2d(to[0], to[1]);
       assertTrue(AutoStart.tightSpot(target), "test target is in a zone " + target);
       var path = AutoStart.routeThrough(grid, new Pose2d(2.0, 5.5, Rotation2d.fromDegrees(40)), java.util.List.of(target), c);
       assertNotNull(path, "route to " + target);
-      assertEquals(0, Math.abs(Math.IEEEremainder(path.getGoalEndState().rotation().getDegrees(), 90)), 1e-6,
+      assertEquals(0, Math.abs(Math.IEEEremainder(path.getEnd().rotation().getDegrees(), 90)), 1e-6,
           "ends square at " + target);
-      for (var t : path.getRotationTargets()) {
+      for (var t : path.getTurns()) {
         if (t.position() > path.getWaypoints().size() - 3) {
           assertEquals(0, Math.abs(Math.IEEEremainder(t.rotation().getDegrees(), 90)), 1e-6, "turns back at the end " + target);
         }
@@ -426,7 +371,7 @@ class AutoRouteTest {
   @Test
   void aReplanOnTheMoveDoesNotSendTheBotBackwards() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     // heading toward +x at 3 m/s, then a new target that lies behind and to one side
     RouteSpline.MOTION.set(new Translation2d(3, 0));
     try {
@@ -451,7 +396,7 @@ class AutoRouteTest {
   @Test
   void aCorrectionAlsoFixesTheTripBackwardsAndOnTheOtherSideOfTheField() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     // saved: (0.49,0.5) -> (0.5,6.38) straight up the wall
     for (double[][] trip : new double[][][] {{{0.5, 6.38}, {0.5, 0.49}}, {{16.04, 7.57}, {16.04, 1.67}}}) {
       var path = LearnedRoutes.learnedRoute(grid, new Pose2d(trip[0][0], trip[0][1], Rotation2d.kZero),
@@ -463,7 +408,7 @@ class AutoRouteTest {
   @Test
   void aJoinedRouteTouchesEveryPointInOrder() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     var sets = java.util.List.of(
         java.util.List.of(new Translation2d(12.0, 7.3), new Translation2d(12.0, 0.8)),
         java.util.List.of(new Translation2d(12.0, 0.8), new Translation2d(4.6, 0.8), new Translation2d(4.6, 7.3)),
@@ -478,7 +423,7 @@ class AutoRouteTest {
   @Test
   void aSharpTurnAtAPointIsTakenAsItIsNotLooped() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     var pts = java.util.List.of(new Translation2d(3.22, 5.21), new Translation2d(7.69, 5.36), new Translation2d(4.77, 2.07));
     var path = AutoStart.routeThrough(grid, new Pose2d(2.28, 0.64, Rotation2d.fromRadians(0.6)), pts, c);
     assertNotNull(path);
@@ -504,7 +449,7 @@ class AutoRouteTest {
   @Test
   void aJoinedRouteStillUsesATrenchWhenItIsTheWayThrough() throws Exception {
     var grid = AutoRoute.fromDeploy();
-    var c = new PathConstraints(4.3, 2.2, 6, 12);
+    var c = new PathLimits(4.3, 2.2, 6, 12);
     var pts = java.util.List.of(new Translation2d(3.0, 7.4), new Translation2d(6.6, 7.4), new Translation2d(9.0, 7.4));
     var path = AutoStart.routeThrough(grid, new Pose2d(2.0, 7.4, Rotation2d.kZero), pts, c);
     assertNotNull(path);

@@ -4,17 +4,11 @@
 
 package frc.robot;
 
-import com.pathplanner.lib.auto.AutoBuilder;
-import com.pathplanner.lib.auto.NamedCommands;
-import com.pathplanner.lib.commands.PathPlannerAuto;
-import com.pathplanner.lib.path.PathPlannerPath;
-import com.pathplanner.lib.util.FlippingUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.FieldObject2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
@@ -22,25 +16,27 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.pathing.AutoStart;
 import frc.robot.pathing.AvoidObstacles;
-import frc.robot.pathing.RouteDrive;
+import frc.robot.pathing.RoutePath;
 import frc.robot.simulation.AutoScenarios;
+import frc.robot.subsystems.drive.BLinePaths;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 
-/** Owns auto selection, PathPlanner events, start correction and simulation scenario playback. */
+/** Owns auto selection, the steps of an auto and simulation scenario playback. */
 final class Autonomous {
   private final SwerveSubsystem drivebase;
   private static final String NO_AUTO = "None";
   private static final String TEST_START_KEY = "Auto/Test Start Anywhere";
   private static final String LAST_AUTO_KEY = "Auto/Last Selected";
   private static final String KEEP_RUNNING_KEY = "Auto/Keep Running Scenarios";
-  private static final double HANDOFF_POSITION_TOLERANCE_METERS = 0.12;
-  private static final double HANDOFF_VELOCITY_TOLERANCE_MPS = 0.5;
   @AutoLog
   public static class AutoSelectionInputs {
     public String selectedAuto = NO_AUTO;
@@ -50,32 +46,22 @@ final class Autonomous {
   private final AutoSelectionInputsAutoLogged autoInputs = new AutoSelectionInputsAutoLogged();
   private final SendableChooser<String> autoChooser;
   private final List<FieldObject2d> autoPaths = new ArrayList<>();
-  private Translation2d previousPathEnd;
-  private boolean handoffFailed;
+  /** Read before the robot is enabled, since reading files takes too long in the robot loop. */
+  private final Map<String, AutoSequence> autos = new HashMap<>();
 
   Autonomous(SwerveSubsystem drivebase) {
     this.drivebase = drivebase;
-    // An Auto Aim event only overrides path heading while in-zone. The path retains translation.
-    NamedCommands.registerCommand("Auto Aim", Commands.runOnce(drivebase.control()::aimDuringPath)
-        .withName("Auto Aim"));
-    NamedCommands.registerCommand("Stop Auto Aim", Commands.runOnce(drivebase.control()::stopPathAutoAim)
-        .withName("Stop Auto Aim"));
     // Holds auto names, not commands: every start builds a fresh auto (see startAutoCommand).
     autoChooser = new SendableChooser<>();
     autoChooser.addOption(NO_AUTO, NO_AUTO);
-    var autoNames = AutoBuilder.getAllAutoNames();
-    for (String name : autoNames) {
-      autoChooser.addOption(name, name);
-      if (RobotBase.isReal() && drivebase.pathConfig() != null) {
-        // Load the paths and their ideal trajectories before the periodic loop starts. A fresh auto
-        // command is still built with the current alliance when enabled.
-        try {
-          for (var path : PathPlannerAuto.getPathGroupFromAutoFile(name)) {
-            path.getIdealTrajectory(drivebase.pathConfig());
-          }
-        } catch (Exception e) {
-          DriverStation.reportWarning("Couldn't preload auto " + name + ": " + e, false);
-        }
+    var autoNames = new ArrayList<String>();
+    for (String name : AutoSequence.names()) {
+      try {
+        autos.put(name, AutoSequence.load(name));
+        autoChooser.addOption(name, name);
+        autoNames.add(name);
+      } catch (IOException | RuntimeException e) {
+        DriverStation.reportWarning("Left out auto " + name + ": " + e, false);
       }
     }
     // Fresh installations start on None. Restore a valid choice saved by the dashboard.
@@ -122,8 +108,8 @@ final class Autonomous {
 
   /**
    * What Robot runs every time autonomous is enabled, so change the auto while disabled and it applies
-   * at the next enable. It resets the pose to the auto's start if the auto has Reset Odometry checked in
-   * PathPlanner, then runs it (see {@link #startAutoCommand}).
+   * at the next enable. It resets the pose to the auto's start if the auto's file says so
+   * (reset_pose), then runs it (see {@link #startAutoCommand}).
    * <p>With Test Start Anywhere on it runs nothing: you drive the robot, then press Run Auto From Here
    * to start the auto from where it is.
    */
@@ -149,11 +135,9 @@ final class Autonomous {
    * The chosen auto, started from wherever the robot is. Built when it starts (not before) so it knows
    * the alliance, and fresh each time since a command can't be reused after it has been put inside
    * another.
-   * <p>The auto does not reset the pose to its first point (resetOdom is off in PathPlanner), so a robot
-   * that is not on the start either rejoins the path (within the margin in {@link Constants.AutoStart})
-   * or first drives to the start (farther off). In the sim, with Test Start Anywhere off, the robot is
-   * placed on the start as a person would; with it on, the robot stays where it is, so the correction
-   * can be tested.
+   * <p>If the robot is not on the start, BLine drives it straight to the path's first point, whatever is in
+   * the way. In the sim, with Test Start Anywhere off, the robot is placed on the start as a person would;
+   * with it on, the robot stays where it is.
    */
   Command startAutoCommand() {
     return Commands.defer(this::buildAuto, Set.of(drivebase))
@@ -163,63 +147,28 @@ final class Autonomous {
         }).withName("Auto");
   }
 
-  private Command correctPathHandoff(PathPlannerPath path, Command follower) {
-    return Commands.defer(() -> {
-      Translation2d previousEnd = previousPathEnd;
-      boolean flip = AutoBuilder.shouldFlip() && !path.preventFlipping;
-      previousPathEnd = path.getPoint(path.numPoints() - 1).position;
-      if (flip) {
-        previousPathEnd = FlippingUtil.flipFieldPosition(previousPathEnd);
-      }
-      if (previousEnd == null) {
-        return follower; // The auto-level start correction handles the first path.
-      }
-      Pose2d current = drivebase.getPose();
-      Pose2d start = path.getStartingHolonomicPose()
-          .orElseGet(() -> new Pose2d(path.getPoint(0).position, Rotation2d.kZero));
-      Rotation2d travel = path.getInitialHeading();
-      if (flip) {
-        start = FlippingUtil.flipFieldPose(start);
-        travel = FlippingUtil.flipFieldRotation(travel);
-      }
-      if (path.getIdealStartingState() == null) {
-        start = new Pose2d(start.getTranslation(), current.getRotation());
-      }
-      var velocity = drivebase.getFieldVelocity();
-      double startSpeed = path.getIdealStartingState() == null ? 0 : path.getIdealStartingState().velocityMPS();
-      var expectedVelocity = new Translation2d(startSpeed, travel);
-      var actualVelocity = new Translation2d(velocity.vxMetersPerSecond, velocity.vyMetersPerSecond);
-      if (previousEnd.getDistance(start.getTranslation()) <= HANDOFF_POSITION_TOLERANCE_METERS
-          && AutoStart.plan(current, start, true) == AutoStart.Plan.RUN
-          && actualVelocity.getDistance(expectedVelocity) <= HANDOFF_VELOCITY_TOLERANCE_MPS) {
-        return follower;
-      }
-      String prefix = path.name + ": ";
-      SmartDashboard.putString("Auto/Start Status", prefix + "driving to the next path start");
-      return new RouteDrive(drivebase, start, travel,
-          status -> SmartDashboard.putString("Auto/Start Status", prefix + status), true)
-          .thenRun(follower, () -> handoffFailed = true);
-    }, follower.getRequirements());
+  private Command stepCommand(AutoSequence.Step step) {
+    if (step instanceof AutoSequence.Drive path) return drivebase.followBLinePath(path.path());
+    if (step instanceof AutoSequence.Wait wait) return Commands.waitSeconds(wait.seconds());
+    // Auto Aim only turns the robot, and only while it is in the zone. A path keeps driving.
+    boolean aim = ((AutoSequence.Event) step).name().equals("Auto Aim");
+    return Commands.runOnce(aim ? drivebase.control()::aimDuringPath : drivebase.control()::stopPathAutoAim);
   }
 
   /** Each path gets its own line so the field widget never connects separate paths. */
-  private void showAutoPaths(String name) {
+  private void showAutoPaths(AutoSequence auto) {
     var field = drivebase.getSwerveDrive().field;
-    boolean flip = AutoBuilder.shouldFlip();
-    try {
-      for (var path : PathPlannerAuto.getPathGroupFromAutoFile(name)) {
-        var poses = path.getPathPoses();
-        if (flip && !path.preventFlipping) {
-          poses = poses.stream().map(FlippingUtil::flipFieldPose).toList();
-        }
-        var line = field.getObject("Auto Path " + (autoPaths.size() + 1) + " Trajectory");
-        line.setPoses(poses);
-        autoPaths.add(line);
-      }
-    } catch (Exception e) {
-      clearAutoPaths();
-      DriverStation.reportWarning("Couldn't display paths for " + name + ": " + e, false);
+    for (var step : auto.paths()) {
+      var line = field.getObject("Auto Path " + (autoPaths.size() + 1) + " Trajectory");
+      line.setPoses(BLinePaths.points(step.path()).stream().map(point -> new Pose2d(point, Rotation2d.kZero)).toList());
+      autoPaths.add(line);
     }
+  }
+
+  /** The auto called {@code name}, read again if it wasn't there when the robot started. */
+  private AutoSequence auto(String name) throws IOException {
+    var auto = autos.get(name);
+    return auto != null ? auto : AutoSequence.load(name);
   }
 
   private void clearAutoPaths() {
@@ -229,18 +178,6 @@ final class Autonomous {
     autoPaths.clear();
   }
 
-  /** The auto may start only when the correction actually reaches the join. */
-  private Command driveToStart(String name, Pose2d start, Command auto) {
-    try {
-      return new RouteDrive(drivebase, start, travelOf(name),
-          text -> SmartDashboard.putString("Auto/Start Status", text)).thenRun(auto);
-    } catch (Exception e) {
-      DriverStation.reportWarning("Couldn't read the start of " + name + ": " + e, false);
-      SmartDashboard.putString("Auto/Start Status", "Missing start direction · stopped");
-      return Commands.runOnce(() -> drivebase.drive(new ChassisSpeeds()), drivebase);
-    }
-  }
-
   /**
    * The way the auto leaves its start (in the sim, scenarios may use another auto's).
    */
@@ -248,15 +185,12 @@ final class Autonomous {
     if (drivebase.isPhysicsSimulation() && AutoScenarios.goal != null) {
       return Rotation2d.fromDegrees(AutoScenarios.goal.travelDeg());
     }
-    var first = PathPlannerAuto.getPathGroupFromAutoFile(autoName).get(0);
-    return AutoBuilder.shouldFlip()
-        ? FlippingUtil.flipFieldRotation(first.getInitialHeading())
-        : first.getInitialHeading();
+    return BLinePaths.startTravel(auto(autoName).paths().get(0).path());
   }
 
   /**
    * Sim only: runs the hard situations from {@link AutoScenarios} one after another with the chosen
-   * auto: puts the robot on each spot, drives it to the auto's start, and says how it went. Watch it on
+   * auto: puts the robot on each spot, starts the auto from there, and says how it went. Watch it on
    * the Field widget; results are in Auto/Scenario and Auto/Scenario Results.
    */
   Command scenarioCommand() {
@@ -284,7 +218,7 @@ final class Autonomous {
       AutoScenarios.goal = AutoScenarios.goalForPass(pass[0]);
       // Pass 1 is the chosen auto; later passes each use one of the made-up starts on the starting line.
       var testAutos = new java.util.ArrayList<String>();
-      for (String n : AutoBuilder.getAllAutoNames()) {
+      for (String n : AutoSequence.names()) {
         if (n.startsWith(AutoScenarios.TEST_AUTO_PREFIX)) {
           testAutos.add(n);
         }
@@ -316,8 +250,7 @@ final class Autonomous {
         SmartDashboard.putString("Auto/Scenario", label);
         try {
           String name = selectedAuto();
-          var auto = new PathPlannerAuto(name);
-          Pose2d start = AutoScenarios.goal != null ? AutoScenarios.goal.pose() : AutoStart.startPose(auto);
+          Pose2d start = AutoScenarios.goal != null ? AutoScenarios.goal.pose() : startPoseOf(name);
           Rotation2d travel = travelOf(name);
           run.goalName = AutoScenarios.goal != null ? AutoScenarios.goal.name()
               : (AutoScenarios.autoOverride != null ? AutoScenarios.autoOverride : "the auto's start");
@@ -384,17 +317,14 @@ final class Autonomous {
   }
 
   /**
-   * Sim only: drives to the scenario goal, then leaves it in a straight line, like an auto would.
+   * Sim only: drives out of the scenario goal in a straight line, like an auto would.
    */
   private Command goalCommand() {
     Pose2d goal = AutoScenarios.goal.pose();
     var out = new Pose2d(goal.getTranslation().plus(new Translation2d(3.0, goal.getRotation())), goal.getRotation());
-    var leave = new com.pathplanner.lib.path.PathPlannerPath(
-        com.pathplanner.lib.path.PathPlannerPath.waypointsFromPoses(java.util.List.of(goal, out)),
-        drivebase.startConstraints(),
-        null, new com.pathplanner.lib.path.GoalEndState(0, goal.getRotation()));
-    leave.preventFlipping = true;
-    return driveToStart("scenario goal", goal, drivebase.followPath(leave));
+    var leave = new RoutePath(RoutePath.waypointsFromPoses(List.of(goal, out)), List.of(), List.of(),
+        drivebase.startConstraints(), new RoutePath.End(0, goal.getRotation()));
+    return drivebase.followPath(leave);
   }
 
   /**
@@ -408,33 +338,39 @@ final class Autonomous {
     return selection == null ? NO_AUTO : selection; // null: the dashboard asked for an auto that isn't here
   }
 
+  private Pose2d startPoseOf(String name) throws IOException {
+    return BLinePaths.startPose(auto(name).paths().get(0).path());
+  }
+
   private Command buildAuto() {
     String name = selectedAuto();
     if (name == null || NO_AUTO.equals(name)) {
       SmartDashboard.putString("Auto/Start Status", "No auto selected");
       return Commands.none();
     }
-    drivebase.setPathPlannerMayResetPose(!testStartEnabled());
-    previousPathEnd = null;
-    handoffFailed = false;
-    PathPlannerAuto pathPlannerAuto = drivebase.buildAuto(name, this::correctPathHandoff);
-    Command auto = Commands.deadline(pathPlannerAuto, Commands.run(drivebase.control()::aimBetweenPaths))
-        .until(() -> handoffFailed);
-    showAutoPaths(name);
-    Pose2d start = AutoStart.startPose(pathPlannerAuto);
-    if (start == null) {
-      SmartDashboard.putString("Auto/Start Status", "Auto has no start pose: running it as is");
+    AutoSequence chosen;
+    try {
+      chosen = auto(name);
+    } catch (IOException | RuntimeException e) {
+      DriverStation.reportError("Couldn't read auto " + name + ": " + e, false);
+      SmartDashboard.putString("Auto/Start Status", "Couldn't read " + name + " · stopped");
+      return Commands.runOnce(() -> drivebase.drive(new ChassisSpeeds()), drivebase);
+    }
+    Command auto = Commands.deadline(
+        Commands.sequence(chosen.steps().stream().map(this::stepCommand).toArray(Command[]::new)),
+        Commands.run(drivebase.control()::aimBetweenPaths));
+    showAutoPaths(chosen);
+    if (chosen.paths().isEmpty()) {
+      SmartDashboard.putString("Auto/Start Status", "Auto has no path: running it as is");
       return auto;
     }
-    // Test Start Anywhere on: nothing moves the robot's pose, not even an auto with Reset Odometry
-    // checked (PathPlanner's own reset as the auto begins is switched off too).
+    Pose2d start = BLinePaths.startPose(chosen.paths().get(0).path());
+    // Test Start Anywhere on: nothing moves the robot's pose, not even an auto that resets it.
     boolean testing = testStartEnabled();
-    drivebase.setPathPlannerMayResetPose(!testing);
-    // Reset Odometry checked on the auto: it says the robot is on its start, so the pose is set there
-    // (PathPlanner would do the same as the auto begins). In the sim, with the test switch off, the
-    // robot is also placed on the start as a person would.
-    boolean boxChecked = AutoStart.resetsOdometry(name);
-    if (!testing && (boxChecked || drivebase.isPhysicsSimulation())) {
+    // An auto with reset_pose says the robot is on its start, so the pose is set there. In the sim, with
+    // the test switch off, the robot is also placed on the start as a person would.
+    boolean resetsPose = chosen.resetsPose();
+    if (!testing && (resetsPose || drivebase.isPhysicsSimulation())) {
       drivebase.resetOdometry(start);
       drivebase.zeroSimVelocity();
       drivebase.control().headingWasReset();
@@ -445,22 +381,16 @@ final class Autonomous {
     SmartDashboard.putNumber("Auto/Start Offset (m)", round(meters, 2));
     SmartDashboard.putNumber("Auto/Start Offset (deg)", round(degrees, 1));
     String off = String.format("%.2f m, %.0f deg off the start", meters, degrees);
-    switch (AutoStart.plan(now, start, testing)) {
-      case DRIVE_TO_START:
-        SmartDashboard.putString("Auto/Start Status", off + ": driving to the start first");
-        return driveToStart(name, start, auto);
-      case RESET_TO_START:
-        SmartDashboard.putString("Auto/Start Status",
-            off + ": too far, so the pose is probably wrong. Reset it to the start");
-        drivebase.resetOdometry(start);
-        drivebase.control().headingWasReset();
-        return auto;
-      default:
-        SmartDashboard.putString("Auto/Start Status", boxChecked && !testing
-            ? "Reset Odometry is checked: pose set to the start, running"
-            : off + ": running, rejoins the path");
-        return auto;
+    if (!testing && meters > Constants.AutoStart.MAX_CORRECTION_METERS) {
+      SmartDashboard.putString("Auto/Start Status",
+          off + ": too far, so the pose is probably wrong. Reset it to the start");
+      drivebase.resetOdometry(start);
+      drivebase.control().headingWasReset();
+      return auto;
     }
+    SmartDashboard.putString("Auto/Start Status", resetsPose && !testing
+        ? "Pose set to the start, running" : off + ": running");
+    return auto;
   }
 
   private static double round(double value, int decimals) {

@@ -36,11 +36,7 @@ public final class Constants {
     public static final double ALLIANCE_ZONE_DEPTH = 4.022;
   }
 
-  /**
-   * How far off the path's first point an auto may start and still just run (it then pulls
-   * itself back onto the path as it goes). Farther off, it drives to the start first.
-   */
-  /** Active obstacle avoidance while driving to an auto's start (see AvoidObstacles). */
+  /** Active obstacle avoidance on a driver's trip (see AvoidObstacles). */
   public static final class Avoid {
     /** Bumpered robot is 0.85 m square: half a side plus a little room. */
     public static final double ROBOT_RADIUS_METERS = 0.46;
@@ -77,6 +73,23 @@ public final class Constants {
     public static final double TIMEOUT_SECONDS = 1.5;
   }
 
+  /** Following paths with BLine (see subsystems/drive/BLinePaths). Speed limits are in the paths. */
+  public static final class BLine {
+    /** Speed asked for per metre left to the end (1/s). Lower it first if the robot runs past the end. */
+    public static final double TRANSLATION_KP = 4.0;
+    public static final double ROTATION_KP = 5.0; // rad/s per rad
+    /** Speed back towards the line per metre off it (1/s). Lower it if the robot weaves. */
+    public static final double CROSS_TRACK_KP = 3.0;
+    public static final double MAX_AIM_TURN_RATE = Units.degreesToRadians(540); // rad/s
+    /** This close to the end for this long, the path counts as done even outside its end tolerance. */
+    public static final double NEAR_END_METERS = 0.3;
+    public static final double END_TIMEOUT_SECONDS = 1.5;
+    /** Gives up on a path the robot can't finish, such as when it is pinned. */
+    public static final double TIMEOUT_SECONDS = 25;
+    /** How fast paths speed up, the same as the autos were drawn for. Lower it if the wheels slip. */
+    public static final double SPEED_UP_MPS2 = 3.0;
+  }
+
   public static final class AutoStart {
     /**
      * Extra room beyond the (heading-rotated) bumpers that a driver's point trip plans with. The
@@ -89,17 +102,11 @@ public final class Constants {
     public static final double POINT_MARGIN_METERS = 0.0;
     /** Match the path planner's minimum clearance at a picked destination. */
     public static final double POINT_MIN_GAP_METERS = 0.0;
-    public static final double MARGIN_METERS = 0.5;
-    public static final double MARGIN_DEGREES = 20;
     /**
      * Farther off than this is treated as a wrong pose (not a wrongly placed robot): the pose
-     * is reset to the start instead of driving across the field. Ignored in test mode.
+     * is reset to the start. Ignored in test mode.
      */
     public static final double MAX_CORRECTION_METERS = 3.0;
-    /**
-     * The correction drives to a point this far before the start, along the path's first
-     * heading, and goes through the start at JOIN_SPEED, so the auto carries on without a stop.
-     */
     /** How far before and after a corner the route starts to curve. */
     public static final double CORNER_METERS = 1.0;
     /**
@@ -114,9 +121,8 @@ public final class Constants {
     /** Leaving an obstacle, stay at least this far from an upright. */
     public static final double UPRIGHT_CLEARANCE_METERS = 0.2;
 
-    /** Gives up on the drive to the start after this long. */
+    /** Gives up on driving to a picked point after this long. */
     public static final double MAX_DRIVE_SECONDS = 12;
-    public static final double LEAD_IN_METERS = 2.0;
     /** Sideways acceleration the robot may use going round a turn, and the slowest it goes. */
     public static final double TURN_ACCEL = 6.0;
     public static final double MIN_TURN_SPEED_MPS = 1.5;
@@ -164,31 +170,18 @@ public final class Constants {
     public static final double FIELD_MIDDLE_Y = 4.03;
     /** Using a bump on the far side of the field from the robot costs this much extra (m). */
     public static final double FAR_SIDE_BUMP_PENALTY_METERS = 1.5;
-    /** The last stretch before the start that stays dead straight (the start's lane). */
-    public static final double STRAIGHT_IN_METERS = 1.0;
     /** The path never turns faster than this (about 65 degrees in 0.4 s). */
     public static final double MAX_TURN_RATE_RAD_PER_S = 2.8;
     /** Smoothing passes, the room (grid cells) a bend keeps from obstacles, and the point spacing. */
     public static final int RELAX_ROUNDS = 80;
     public static final int ARC_ROOM_CELLS = 4;
     public static final double WAYPOINT_SPACING_METERS = 0.5;
-    /** A clear drive shorter than this to a start the robot is ahead of or beside goes straight there and stops. */
     /** Going straight to the start and stopping on it costs about this much extra, in metres of driving. */
     public static final double STOP_PENALTY_METERS = 2.0;
     /** A turn of more than this over a metre of route costs this many metres a degree over. */
     public static final double SHARP_FREE_DEGREES = 80;
     public static final double SHARP_METERS_PER_DEGREE = 0.08;
-    public static final double SHORT_DRIVE_METERS = 3.0;
-    /** Cells of open ground (0.3 m each) round a start and its lead-in for it to count as in the open. */
-    public static final int OPEN_START_CELLS = 5;
-    /** How far past the lead-in, and out to the side, the turn round to come back at the start swings. */
-    public static final double SWING_BACK_METERS = 1.5;
-    public static final double SWING_SIDE_METERS = 2.0;
     public static final double JOIN_SPEED_MPS = 3.8; // up to the path's top speed
-    /** The part of the path just past the start that the drive to the start stays out of. */
-    public static final double KEEP_OUT_NEAR_METERS = 0.2;
-    public static final double KEEP_OUT_FAR_METERS = 1.8;
-    public static final double KEEP_OUT_HALF_WIDTH_METERS = 0.7;
   }
 
   // Robot size with bumpers, in meters (front to back, side to side). Used to tell when

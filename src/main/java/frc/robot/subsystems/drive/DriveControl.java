@@ -2,7 +2,6 @@ package frc.robot.subsystems.drive;
 
 import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 
-import com.pathplanner.lib.commands.PathPlannerAuto;
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
@@ -127,7 +126,7 @@ public final class DriveControl {
       }
     }
     boolean pathAiming = DriverStation.isEnabled() && pathAutoAimRequested
-        && !PathPlannerAuto.currentPathName.isEmpty() && turns.updateInZone();
+        && drive.isFollowingAutoPath() && turns.updateInZone();
     turns.updateDashboard(DriverStation.isEnabled() && aimHeld, isAiming() || aimingBetweenPaths, pathAiming);
     turns.settings.updateDashboard();
   }
@@ -202,7 +201,7 @@ public final class DriveControl {
 
   /** Run the same hub aim during an auto wait, while no path is controlling the wheels. */
   public void aimBetweenPaths() {
-    if (!PathPlannerAuto.currentPathName.isEmpty() || followingRoute()) {
+    if (drive.isFollowingAutoPath() || followingRoute()) {
       aimingBetweenPaths = false;
       return;
     }
@@ -222,7 +221,7 @@ public final class DriveControl {
   private void stopAimBetweenPaths() {
     if (aimingBetweenPaths) {
       aimingBetweenPaths = false;
-      if (PathPlannerAuto.currentPathName.isEmpty() && !followingRoute()) {
+      if (!drive.isFollowingAutoPath() && !followingRoute()) {
         drive.drive(new ChassisSpeeds());
       }
     }

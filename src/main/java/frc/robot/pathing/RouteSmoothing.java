@@ -245,9 +245,9 @@ final class RouteSmoothing {
   }
 
   /**
-   * The few anchor points a line really needs, the way a PathPlanner path has: a point only where
+   * The few anchor points a line really needs, the way a drawn path has: a point only where
    * the line bends (more than 4 cm off a straight run), and at least one every 2 m so the curve
-   * between two anchors can't wander. PathPlanner curves a smooth Bezier between anchors, so a run
+   * between two anchors can't wander. The route curves a smooth Bezier between anchors, so a run
    * of dozens of nearby points (each a small correction) becomes one clean sweep.
    */
   static List<Translation2d> sparse(List<Translation2d> line) {
