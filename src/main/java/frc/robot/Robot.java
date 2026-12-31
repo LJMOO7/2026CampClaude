@@ -69,12 +69,21 @@ public class Robot extends LoggedRobot {
   private int lastCanErrorCount = -1;
 
   public Robot() {
+    this(true);
+  }
+
+  /** @param services false in tests: no log and no web server */
+  Robot(boolean services) {
     instance = this;
     // Before anything reads a button: the controllers aren't known until the Driver Station connects.
     DriverStation.silenceJoystickConnectionWarning(true);
     setLoopWarning(this, LOOP_WARNING_SECONDS);
     Logger.recordMetadata("ProjectName", "Team 1208 Demo Robot");
     String replayPath = isSimulation() ? System.getenv("AKIT_LOG_PATH") : null;
+    if (!services) {
+      pageKeyboard = null;
+      return;
+    }
     if (replayPath != null && !replayPath.isBlank()) {
       setUseTiming(false);
       Logger.setReplaySource(new WPILOGReader(replayPath));
@@ -107,6 +116,11 @@ public class Robot extends LoggedRobot {
     } catch (ReflectiveOperationException | RuntimeException e) {
       DriverStation.reportWarning("Couldn't change when loop overruns are reported: " + e, false);
     }
+  }
+
+  /** For tests. */
+  frc.robot.subsystems.drive.SwerveSubsystem drivebase() {
+    return m_robotContainer.drivebase();
   }
 
   public static Robot getInstance() {
