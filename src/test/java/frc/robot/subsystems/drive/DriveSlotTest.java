@@ -30,6 +30,7 @@ class DriveSlotTest {
   private static final class Probe implements DriveAction {
     private final String name;
     boolean done;
+    Runnable onUpdate = () -> {};
 
     Probe(String name) {
       this.name = name;
@@ -48,6 +49,7 @@ class DriveSlotTest {
     @Override
     public void update() {
       events.add(name + " update");
+      onUpdate.run();
     }
 
     @Override
@@ -202,5 +204,15 @@ class DriveSlotTest {
     control.update();
     expect("b update", "b finished");
     assertEquals(DriveState.DRIVING, drive.currentState());
+  }
+
+  @Test
+  void anActionThatEndsItselfFromItsUpdateGivesTheDriveBack() {
+    a.onUpdate = () -> control.cancel(a);
+    control.request(a);
+    control.update();
+    expect("a start", "a update", "a interrupted");
+    control.update();
+    expect("sticks");
   }
 }
