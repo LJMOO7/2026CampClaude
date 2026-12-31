@@ -84,6 +84,14 @@ public class RobotContainer {
     cancelAll();
   }
 
+  /**
+   * Ends whatever Test mode was doing: nobody reads its buttons after this. Runs before the next mode's
+   * init, so it can't stop an auto that starts then.
+   */
+  public void testExit() {
+    cancelAll();
+  }
+
   public void disabledInit() {
     drivebase().setMotorBrake(true);
     drivebase().control().stopPathAutoAim();

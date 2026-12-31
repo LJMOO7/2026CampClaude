@@ -240,4 +240,9 @@ public class Robot extends LoggedRobot {
   public void testInit() {
     m_robotContainer.testInit();
   }
+
+  @Override
+  public void testExit() {
+    m_robotContainer.testExit();
+  }
 }

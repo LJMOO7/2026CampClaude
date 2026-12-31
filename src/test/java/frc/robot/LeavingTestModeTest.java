@@ -18,11 +18,12 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.RobotHarness.Mode;
 import gg.questnav.questnav.protos.generated.Data;
 import gg.questnav.questnav.protos.wpilib.FrameDataProto;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Switching from Test mode straight to teleop, without disabling, gives the driver the drive. An auto earlier on doesn't matter. */
+/** Leaving Test mode, with or without disabling, ends what it was doing. An auto earlier on doesn't matter. */
 class LeavingTestModeTest {
   @BeforeAll
   static void start() {
@@ -46,6 +47,7 @@ class LeavingTestModeTest {
 
   @BeforeEach
   void afterAnAuto() {
+    SmartDashboard.putBoolean("Auto/Test Start Anywhere", false);
     RobotHarness.release();
     mode(Mode.DISABLED);
     step(5);
@@ -107,5 +109,74 @@ class LeavingTestModeTest {
   void tuneQuickTurn() {
     dashboardButton("Tuning/Tune Quick Turn", true);
     teleopTakesTheDriveFrom("Tune Quick Turn");
+  }
+
+  /** Starts it, as the driver or the dashboard would. */
+  private static void begin(String name) {
+    switch (name) {
+      case "Lock wheels" -> driver.setXButton(true);
+      case "Drive 1 m" -> driver.setYButton(true);
+      case "Center wheels" -> driver.setBackButton(true);
+      case "Calibrate Mount" -> dashboardButton("QuestNav/Calibrate Mount", true);
+      default -> dashboardButton("Tuning/" + name, true);
+    }
+  }
+
+  /** Every way out of Test mode, with the buttons still held. */
+  @Test
+  void nothingFromTestModeCarriesOnIntoTheNextMode() {
+    var settings = RobotHarness.drive().control().settings();
+    double aimKp = settings.aimKp, aimKd = settings.aimKd, turnKp = settings.quickTurnKp, turnKd = settings.quickTurnKd;
+    for (boolean testStart : new boolean[] {false, true}) {
+      for (Mode next : new Mode[] {Mode.DISABLED, Mode.TELEOP, Mode.AUTO}) {
+        for (String name : List.of("Lock wheels", "Drive 1 m", "Center wheels", "Calibrate Mount", "Tune Auto Aim",
+            "Tune Quick Turn")) {
+          String which = name + " into " + next + ", Test Start Anywhere " + testStart;
+          afterAnAuto();
+          SmartDashboard.putBoolean("Auto/Test Start Anywhere", testStart);
+          begin(name);
+          step(10);
+          assertEquals(name, action(), which);
+          mode(next);
+          step(1);
+          boolean autoRuns = next == Mode.AUTO && !testStart;
+          assertEquals(autoRuns ? "Auto" : null, action(), which);
+          assertEquals(List.of(aimKp, aimKd, turnKp, turnKd),
+              List.of(settings.aimKp, settings.aimKd, settings.quickTurnKp, settings.quickTurnKd), which);
+          step(50);
+          assertEquals(autoRuns ? "Auto" : null, action(), which + ", a second later");
+          var v = RobotHarness.drive().getRobotVelocity();
+          if (autoRuns) {
+            assertTrue(Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) > 0.3, which + ": the auto drives");
+          } else {
+            assertEquals(0, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond), 0.02, which);
+            assertEquals(0, v.omegaRadiansPerSecond, 0.05, which);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void anAutoStartedStraightFromTestModeRunsToItsEnd() {
+    int fromDisabled = loopsOfAuto(true), fromTest = loopsOfAuto(false);
+    assertTrue(fromDisabled > 500, "it ran for " + fromDisabled + " loops");
+    assertEquals(fromDisabled, fromTest, 25, "loops the auto took from disabled and from Test mode");
+  }
+
+  private static int loopsOfAuto(boolean disableFirst) {
+    if (disableFirst) {
+      mode(Mode.DISABLED);
+      step(5);
+    }
+    mode(Mode.AUTO);
+    step(1);
+    int loops = 0;
+    for (; "Auto".equals(action()) && loops < 3000; loops++) step(1);
+    mode(Mode.DISABLED);
+    step(25);
+    mode(Mode.TEST);
+    step(5);
+    return loops;
   }
 }
