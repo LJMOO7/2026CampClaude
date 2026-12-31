@@ -35,7 +35,7 @@ import org.littletonrobotics.junction.Logger;
  * Pose on the dashboard and measure the mount again.
  *
  * <p>Whenever the code redefines where the robot is (a pose or gyro reset), call
- * {@link #setRobotPose} so the headset agrees; RobotContainer does this for every reset.
+ * {@link #setRobotPose} so the headset agrees; Superstructure does this for every reset.
  */
 public class QuestNavSubsystem {
 

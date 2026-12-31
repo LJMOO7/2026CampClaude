@@ -72,7 +72,7 @@ class DriverControlsTest {
     step(25);
   }
 
-  /** One robot loop: 20 ms of time, new joystick data, scheduler run. */
+  /** One robot loop: 20 ms of time, new joystick data, then the loop. */
   static void step(int loops) {
     for (int i = 0; i < loops; i++) {
       SimHooks.stepTiming(0.02);

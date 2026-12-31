@@ -93,7 +93,7 @@ a slow part or the end lower limits, as the existing paths do. Following gains a
 
 ## Loop timing
 
-Loops over 20 ms are counted in `Loop/20ms Overruns` on the dashboard. `Loop/Overrun Causes` says which part of the code took the longest in them, such as `Swerve 12, Memory cleanup 5`, and `Loop/Last Overrun` lists the time of every part in the latest one. The average and longest time of each part, every second, are under `LoopTiming` in the log and in AdvantageScope. AdvantageKit's own logging runs outside these; see `LoggedRobot/LogPeriodicMS`.
+Loops over 20 ms are counted in `Loop/20ms Overruns` on the dashboard. `Loop/Overrun Causes` says which part of the code took the longest in them, such as `Swerve 12, Memory cleanup 5`, and `Loop/Last Overrun` lists the time of every part in the latest one. The part called `Commands` is whatever has the drive: the driver, an auto or a trip. It keeps its old name so new logs compare with older ones. The average and longest time of each part, every second, are under `LoopTiming` in the log and in AdvantageScope. AdvantageKit's own logging runs outside these; see `LoggedRobot/LogPeriodicMS`.
 
 Status values sent every loop go through `Dashboard`, which skips repeats. Use `SmartDashboard` for anything the dashboard can also change.
 

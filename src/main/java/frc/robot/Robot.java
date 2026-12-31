@@ -174,7 +174,7 @@ public class Robot extends LoggedRobot {
   public void robotPeriodic() {
     LoopTiming.mark("Driver Station");
     m_robotContainer.periodic();
-    LoopTiming.mark("Commands");
+    LoopTiming.mark("Commands"); // what has the drive; an old name, kept so logs compare
     // Robot status: true (green) when enabled, false (red) when disabled.
     Dashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
     // Battery voltage for the dashboard (Elastic "Battery" gauge), rounded to 0.01 V.
