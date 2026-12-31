@@ -40,6 +40,7 @@ public final class RobotHarness {
     release();
     DriverStationSim.notifyNewData();
     robot = new Robot(false);
+    NetworkTableInstance.getDefault().stopServer(); // or a dashboard open on this computer would join in
     robot.close(); // only its loop timer, which simulated time would wait for: step() runs the loop instead
     robot.robotInit();
     mode(Mode.DISABLED);
