@@ -42,10 +42,13 @@ public final class RobotHarness {
     operator = new XboxControllerSim(1);
     release();
     DriverStationSim.notifyNewData();
-    robot = new Robot(false);
     // WPILib's Robot starts a network server, which would share its ports and its saved settings
-    // (networktables.json, such as the chosen auto) with other test runs and with the simulator.
-    NetworkTableInstance.getDefault().stopServer();
+    // (networktables.json, such as the chosen auto) with other test runs and with the simulator. It
+    // leaves a server that is already running alone, so give it one with no settings, then stop it.
+    var network = NetworkTableInstance.getDefault();
+    network.startServer("build/tmp/no-saved-settings-" + ProcessHandle.current().pid() + ".json", "127.0.0.1", 0, 0);
+    robot = new Robot(false);
+    network.stopServer();
     robot.close(); // only its loop timer, which simulated time would wait for: step() runs the loop instead
     robot.robotInit();
     mode(Mode.DISABLED);
