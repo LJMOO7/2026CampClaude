@@ -139,6 +139,8 @@ affected test classes pass, and the full suite passes on the combined branch wit
 | 8 | README: package table, where the next feature goes, how to test it | change / design | 1-7 | `README.md` | |
 | 9 | Optional: sim ramp and friction to `DriveSimulation` | change / behavior | 6 | `SwerveSubsystem`, `DriveControl`, `DriveSimulation` | Keep the ramp clears in `drivePoseOnly` and `zeroSimVelocity`, and access to `simRampSeconds` |
 | 10 | Optional: share `giveWayField` + `adjust` inside `DriveControl` | design / behavior | 2c | `DriveControl` | Drop it if it doesn't read better. `DrivePaths` is not touched |
+| 11a | `QuestNavClockTest` picks a free port, so two suites can run at once | performance / change | - | that test | Passes with 25810 in use |
+| 11b | Run test classes in up to 4 processes, only if repeats pass after 11a | performance / change | 11a | `build.gradle` | Repeated full runs pass. Fits the machine's processors. `TRAINING` settings unchanged |
 
 ### Pilot details
 
@@ -172,7 +174,7 @@ The gain is a clear direction and a planner that can be tested without a drivetr
 No speedup is claimed. The hypothesis is that planning time, loop work and suite time stay within the baseline's normal
 variation. Any optimization needs a measured hot spot first and its own step.
 Caching the parsed grid and the clearance map made no measurable difference in the performance peer's trial, so it is dropped.
-Running test classes in 2 to 4 processes is still to be measured. Mac and simulator timing can't show whether
+Running test classes in 4 processes took 27 to 29 s against 69 s with 1, but isn't shown to be stable yet (step 11). Mac and simulator timing can't show whether
 roboRIO overruns are fixed.
 
 ## Risks
@@ -210,4 +212,4 @@ No application code changes until all four agree.
 | performance | Agree `6d3d01c` |
 | change | Agree `6d3d01c` |
 
-Later edits only fill in measurements.
+Later edits fill in measurements and add step 11 (test tooling only, proposed by performance).
