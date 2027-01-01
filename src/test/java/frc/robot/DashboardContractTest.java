@@ -129,6 +129,20 @@ class DashboardContractTest {
   }
 
   @Test
+  void theFieldPatherPageIsInTheDeployFolder() throws Exception {
+    File deploy = Filesystem.getDeployDirectory();
+    for (String name : new String[] {"pather.html", "pather.js"}) {
+      assertTrue(new File(deploy, name).length() > 0, name);
+    }
+    var fields = new ObjectMapper().readTree(new File(deploy, "pather-fields/fields.json"));
+    assertFalse(fields.isEmpty());
+    for (JsonNode field : fields) {
+      String image = field.path("image").asText();
+      assertTrue(new File(deploy, "pather-fields/" + image).length() > 0, image);
+    }
+  }
+
+  @Test
   void theFieldPatherPageFindsItsTopics() {
     var types = Map.ofEntries(
         Map.entry("Active", "boolean"), Map.entry("Enabled", "boolean"), Map.entry("Red", "boolean"),

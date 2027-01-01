@@ -34,8 +34,8 @@ the product. The structural faults are two package cycles, some repeated rules a
 - Log roots `Drive`, `Gyro`, `QuestNav`, `TrapDoor`, `LEDs`, `Auto` and the `@AutoLog` field names (replay).
 - Deploy paths `autos/`, `pather/`, `swerve/neo`, and auto file names. `elastic-layout.json` is robot input, since
   `FieldGame` reads it.
-- For robot-sim-tools: the `TRAINING*`, `TRAIN_SHARDS` and `BEZIER_*` variables, `training/batch/` output, the
-  `fetchFieldPicker` task, `gradle/field-picker.gradle`, and the test class name `RouteTrainingTest`.
+- For robot-sim-tools: the `TRAINING*`, `TRAIN_SHARDS` and `BEZIER_*` variables, `training/batch/` output, and
+  the test class name `RouteTrainingTest`. For the team installer: the `fetchFieldPather` task.
 - Tuning values, including the three slightly different field widths.
 
 ## What the product is

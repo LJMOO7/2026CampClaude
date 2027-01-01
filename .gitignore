@@ -199,8 +199,5 @@ tools/scenario-report/data.json
 tools/scenario-report/data.json.tmp
 tools/scenario-report/results/
 
-# Field picker page, downloaded by ./gradlew fetchFieldPicker (runs before deploy and the simulator)
-src/main/deploy/pather.html
-src/main/deploy/pather.js
-src/main/deploy/pather-fields/
+# Written by field-pather's sync-to-robot.sh, and left over from when the page was downloaded
 src/main/deploy/field-picker.version
