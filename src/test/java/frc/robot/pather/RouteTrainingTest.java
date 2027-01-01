@@ -1,8 +1,9 @@
 package frc.robot.pather;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ class RouteTrainingTest {
       }
       for (int shard = 0; shard < shards; shard++) {
         int code = robots.get(shard).waitFor();
-        assertEquals(0, code, "Robot " + shard + " failed:\n" + lastLines(log(shard)));
+        if (code != 0) fail("Robot " + shard + " exited with " + code + ":\n" + lastLines(log(shard)));
       }
     } finally {
       robots.forEach(Process::destroyForcibly);
@@ -59,7 +60,8 @@ class RouteTrainingTest {
   }
 
   private static String lastLines(Path log) throws java.io.IOException {
-    var lines = Files.readAllLines(log);
+    // Not Files.readAllLines, which throws if the log has a byte that is not UTF-8 and hides what went wrong.
+    var lines = new String(Files.readAllBytes(log), StandardCharsets.UTF_8).lines().toList();
     return String.join("\n", lines.subList(Math.max(0, lines.size() - 40), lines.size()));
   }
 }

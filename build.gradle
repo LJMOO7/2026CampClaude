@@ -113,7 +113,10 @@ test {
             if (v != null) systemProperty k, v
         }
         outputs.upToDateWhen { false }
-        testLogging { events 'failed' }
+        testLogging {
+            events 'failed'
+            exceptionFormat 'full' // shows the end of the failed robot's log
+        }
     } else {
         exclude '**/RouteTrainingTest*'
         // Several classes at once: half the cores, 4 at most, because some tests run in real time and
