@@ -157,5 +157,8 @@ tasks.withType(JavaCompile) {
     options.encoding = 'UTF-8'
 }
 
-// Downloads and validates the separately maintained field picker before deploy/simulation.
-apply from: 'gradle/field-picker.gradle'
+// The field pather page is stored in src/main/deploy, so there is nothing to download. The team installer
+// still runs this task by name.
+tasks.register('fetchFieldPather') {
+    description = 'Does nothing: the field pather page is part of this repo. Kept for the team installer.'
+}

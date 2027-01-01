@@ -12,7 +12,7 @@ This is the WPILib Java project for Team 1208’s demo robot and simulator.
 | [`pathing`](src/main/java/frc/robot/pathing) | Route planning, obstacle clearance and giving way to other robots. Nothing here moves the robot |
 | [`field`](src/main/java/frc/robot/field) | Field selection and geometry |
 | [`simulation`](src/main/java/frc/robot/simulation) | Simulator keyboard input |
-| [`src/main/deploy`](src/main/deploy) | Autos and paths, swerve configs and Elastic layouts (the field pather page is downloaded here at deploy time) |
+| [`src/main/deploy`](src/main/deploy) | Autos and paths, swerve configs, Elastic layouts and the field pather page |
 | [`src/test`](src/test) | Java tests by feature and whole robot integration tests |
 
 The robot’s application and test source is Java. Gradle wrappers, vendor JSON, autos and paths, CI configuration, and license files stay here because the FRC project needs them. Companion app, web, and Python tool sources live in the related repositories below. GitHub’s language breakdown is configured in `.gitattributes` to count Java source; it may lag behind a push while GitHub recalculates its cached statistics.
@@ -21,7 +21,7 @@ Open the project in WPILib VS Code or use the Gradle wrapper with the WPILib JDK
 
 The [team guide](https://github.com/LJMOO7/1208-robot-documentation) covers driver controls, the Elastic dashboard, autonomous setup, QuestNav calibration and fallback, and simulator tools, including the [CI and test guide](https://github.com/LJMOO7/1208-robot-documentation/blob/main/index.html#ci).
 
-The route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). Training waves write to `training/batch/`, which is ignored by Git. The Python field-picker deployment regression harness also lives in that tools repo (`tests/test_field_picker.py`). Robot CI checks out a pinned tools commit and runs it against this project; the robot checkout itself needs no Python source.
+The route training scripts live in [LJMOO7/robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools). Training waves write to `training/batch/`, which is ignored by Git. They are optional: this project builds, tests, deploys and simulates without them.
 
 The Auto Chooser restores the last valid selection at startup. A fresh robot or a missing auto starts on `None`. Verify the selection in Elastic before enabling autonomous.
 
@@ -51,12 +51,12 @@ A change that shouldn’t alter routes must print the same `routes` values. Pass
 
 ## Related repositories
 
-These used to live here and now have their own repos:
+None of these are needed to build, test, deploy or simulate this project:
 
 | Repo | What it holds |
 | --- | --- |
 | [sim-controller-bridge](https://github.com/LJMOO7/sim-controller-bridge) | macOS and Windows apps that feed controllers and the keyboard into the simulator |
-| [field-pather](https://github.com/LJMOO7/field-pather) | The field pather page; deploys download the pinned commit into `src/main/deploy/` |
+| [field-pather](https://github.com/LJMOO7/field-pather) | The field pather page’s own repo, with its browser tests. This project has its own copy of the page |
 | [robot-sim-tools](https://github.com/LJMOO7/robot-sim-tools) | Route training scripts |
 | [1208-robot-documentation](https://github.com/LJMOO7/1208-robot-documentation) | The team guide |
 
@@ -68,9 +68,9 @@ Run `./gradlew simulateJava` here, turn off the simulator GUI’s Driver Station
 
 ## Field Pather page
 
-The field pather page lives in [LJMOO7/field-pather](https://github.com/LJMOO7/field-pather), with its browser keyboard tests, and isn't stored here. `gradle/field-picker.gradle` pins a field-picker commit (`fieldPickerCommit`). `./gradlew fetchFieldPather` downloads that commit into `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`, ignored by Git), and every deploy and simulator run does it first, so the robot keeps serving the page on port 5800.
+The field pather page is in `src/main/deploy/` (`pather.html`, `pather.js`, `pather-fields/`) and the robot serves it on port 5800. Building, deploying and simulating download nothing from our other repos.
 
-Without internet, a deploy uses a complete existing copy or restores it from the validated archive cache. With `--offline`, no download is attempted. If neither is available, deployment or simulator startup fails with instructions to fetch the page online; it never silently deploys a missing page. Downloads have five-second connection and read timeouts, and invalid downloads preserve the working copy. Before an event, deploy, start the simulator or run `./gradlew fetchFieldPather` once with internet. To ship a newer page, push it to field-picker, then put its commit in `fieldPickerCommit` in `gradle/field-picker.gradle`. To try an unpushed change in the simulator, run `./sync-to-robot.sh ../2026CampClaude` from field-picker; delete `src/main/deploy/field-picker.version` to go back to the pinned commit.
+The page is a copy of [LJMOO7/field-pather](https://github.com/LJMOO7/field-pather) at commit `b56a17b`, which also has its browser keyboard tests. To take a newer version, run `./sync-to-robot.sh ../2026CampClaude` from that repo and commit the changed files here.
 
 The robot side of the page (`DriverPather`, `PageKeyboard`, the `Pather/` NetworkTables topics and `pather/corrections.json`) stays here.
 

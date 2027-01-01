@@ -38,22 +38,6 @@ jobs:
           text = '\n'.join(lines[i] for i in sorted(keep)) or '\n'.join(lines[-30:])
           print('::error title=Build failed::' + text[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
           PY
-      - name: Check out external deployment test tools
-        uses: actions/checkout@v6
-        with:
-          repository: LJMOO7/robot-sim-tools
-          ref: 142034ac7572516eab7c1576bbebf2e5713d769f
-          path: build/ci/robot-sim-tools
-      - name: Test Field Pather cache, offline behavior and download failures
-        env:
-          ROBOT_CHECKOUT: ${{ github.workspace }}
-        run: python3 -m unittest discover -s build/ci/robot-sim-tools/tests -v
-      - name: Check the Field Pather page downloads before deploy and the simulator
-        run: |
-          ./gradlew --no-daemon -m deploy --console=plain | grep -q ':fetchFieldPicker'
-          ./gradlew --no-daemon -m simulateJava --console=plain | grep -q ':fetchFieldPicker'
-          ./gradlew --no-daemon fetchFieldPather --console=plain
-          test -f src/main/deploy/pather.html && test -f src/main/deploy/pather.js && test -f src/main/deploy/pather-fields/fields.json
       - name: Run route training tests
         env:
           TRAINING: '1'
