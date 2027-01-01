@@ -16,7 +16,6 @@ import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.util.Dashboard;
 import frc.robot.util.LoopTiming;
 import java.util.function.BooleanSupplier;
@@ -36,9 +35,9 @@ import org.littletonrobotics.junction.Logger;
  * Pose on the dashboard and measure the mount again.
  *
  * <p>Whenever the code redefines where the robot is (a pose or gyro reset), call
- * {@link #setRobotPose} so the headset agrees; RobotContainer does this for every reset.
+ * {@link #setRobotPose} so the headset agrees; Superstructure does this for every reset.
  */
-public class QuestNavSubsystem extends SubsystemBase {
+public class QuestNavSubsystem {
 
   /** Where readings go: the drivebase's addVisionMeasurement. */
   @FunctionalInterface
@@ -340,7 +339,6 @@ public class QuestNavSubsystem extends SubsystemBase {
     table.getEntry("streams").setStringArray(new String[] {"mjpg:" + url});
   }
 
-  @Override
   public void periodic() {
     io.updateInputs(inputs);
     Logger.processInputs("QuestNav", inputs);

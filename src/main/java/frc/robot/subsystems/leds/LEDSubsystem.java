@@ -10,9 +10,6 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.util.Color;
 import frc.robot.util.LoopTiming;
 import org.littletonrobotics.junction.Logger;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants.LEDs;
 import java.util.EnumMap;
 
@@ -21,7 +18,7 @@ import java.util.EnumMap;
  * indication ({@link LEDState}) with request/set/clear; each loop the active state with the
  * highest {@link LEDPriority} is drawn on the strip, so a lower one can never cover a higher
  * one, and when a state is cleared or expires the next one (finally the default effect) comes
- * back. Requests don't need commands or subsystem requirements, so nothing fights over the
+ * back. Requests don't take over any subsystem, so nothing fights over the
  * LEDs.
  *
  * <p>Wiring: the strip's 12V and ground go to a fused channel on the REV PDH, and its data
@@ -34,7 +31,7 @@ import java.util.EnumMap;
  * "Normal (robot state)" ends the test; "Off" shows black (even over faults) until another
  * choice is picked. LEDs/State, LEDs/Priority and LEDs/Pattern show what's on the strip.
  */
-public class LEDSubsystem extends SubsystemBase {
+public class LEDSubsystem {
   private static final LEDState[] STATES = LEDState.values();
   private static final String NORMAL = "Normal (robot state)";
   private static final String OFF = "Off";
@@ -126,17 +123,6 @@ public class LEDSubsystem extends SubsystemBase {
     clear(LEDState.CUSTOM_PATTERN);
   }
 
-  /** Command that shows the state while it runs. Requires nothing, so it never interrupts anything. */
-  public Command indicate(LEDState state) {
-    return Commands.startEnd(() -> request(state), () -> clear(state)).ignoringDisable(true)
-        .withName("LEDs " + state);
-  }
-
-  /** Command that shows the state for a few seconds and ends at once. */
-  public Command flash(LEDState state, double seconds) {
-    return Commands.runOnce(() -> request(state, seconds)).ignoringDisable(true).withName("LEDs flash " + state);
-  }
-
   /** Highest-priority active robot indication. */
   public LEDState activeState() {
     double now = Timer.getFPGATimestamp();
@@ -176,7 +162,6 @@ public class LEDSubsystem extends SubsystemBase {
 
   int length() { return ledLength; }
 
-  @Override
   public void periodic() {
     double now = Timer.getFPGATimestamp();
     updateDashboardTest();

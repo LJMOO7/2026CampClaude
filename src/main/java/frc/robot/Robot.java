@@ -17,8 +17,6 @@ import edu.wpi.first.wpilibj.Threads;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.Watchdog;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.simulation.PageKeyboard;
 import frc.robot.util.Dashboard;
 import frc.robot.util.LoopTiming;
@@ -32,8 +30,6 @@ import org.littletonrobotics.junction.wpilog.WPILOGWriter;
 
 public class Robot extends LoggedRobot {
   private static Robot instance;
-  private Command m_autonomousCommand;
-
   private RobotContainer m_robotContainer;
   private final PageKeyboard pageKeyboard;
 
@@ -69,12 +65,21 @@ public class Robot extends LoggedRobot {
   private int lastCanErrorCount = -1;
 
   public Robot() {
+    this(true);
+  }
+
+  /** @param services false in tests: no log and no web server */
+  Robot(boolean services) {
     instance = this;
     // Before anything reads a button: the controllers aren't known until the Driver Station connects.
     DriverStation.silenceJoystickConnectionWarning(true);
     setLoopWarning(this, LOOP_WARNING_SECONDS);
     Logger.recordMetadata("ProjectName", "Team 1208 Demo Robot");
     String replayPath = isSimulation() ? System.getenv("AKIT_LOG_PATH") : null;
+    if (!services) {
+      pageKeyboard = null;
+      return;
+    }
     if (replayPath != null && !replayPath.isBlank()) {
       setUseTiming(false);
       Logger.setReplaySource(new WPILOGReader(replayPath));
@@ -99,7 +104,6 @@ public class Robot extends LoggedRobot {
 
   /** WPILib has no setting for its loop warning, so this changes the timer inside it. */
   static void setLoopWarning(IterativeRobotBase robot, double seconds) {
-    CommandScheduler.getInstance().setPeriod(seconds);
     try {
       var watchdog = IterativeRobotBase.class.getDeclaredField("m_watchdog");
       watchdog.setAccessible(true);
@@ -107,6 +111,11 @@ public class Robot extends LoggedRobot {
     } catch (ReflectiveOperationException | RuntimeException e) {
       DriverStation.reportWarning("Couldn't change when loop overruns are reported: " + e, false);
     }
+  }
+
+  /** For tests. */
+  frc.robot.subsystems.drive.SwerveSubsystem drivebase() {
+    return m_robotContainer.drivebase();
   }
 
   public static Robot getInstance() {
@@ -164,8 +173,8 @@ public class Robot extends LoggedRobot {
   @Override
   public void robotPeriodic() {
     LoopTiming.mark("Driver Station");
-    CommandScheduler.getInstance().run();
-    LoopTiming.mark("Commands");
+    m_robotContainer.periodic();
+    LoopTiming.mark("Commands"); // what has the drive; an old name, kept so logs compare
     // Robot status: true (green) when enabled, false (red) when disabled.
     Dashboard.putBoolean("Robot/Status", DriverStation.isEnabled());
     // Battery voltage for the dashboard (Elastic "Battery" gauge), rounded to 0.01 V.
@@ -193,8 +202,7 @@ public class Robot extends LoggedRobot {
 
   @Override
   public void disabledInit() {
-    m_robotContainer.setMotorBrake(true);
-    m_robotContainer.stopPathAutoAim();
+    m_robotContainer.disabledInit();
     disabledTimer.reset();
     disabledTimer.start();
   }
@@ -202,7 +210,7 @@ public class Robot extends LoggedRobot {
   @Override
   public void disabledPeriodic() {
     if (disabledTimer.hasElapsed(Constants.DrivebaseConstants.WHEEL_LOCK_TIME)) {
-      m_robotContainer.setMotorBrake(false);
+      m_robotContainer.coast();
       disabledTimer.stop();
       disabledTimer.reset();
     }
@@ -210,24 +218,12 @@ public class Robot extends LoggedRobot {
 
   @Override
   public void autonomousInit() {
-    m_robotContainer.setMotorBrake(true);
-    m_autonomousCommand = m_robotContainer.getAutonomousCommand();
-
-    if (m_autonomousCommand != null) {
-      CommandScheduler.getInstance().schedule(m_autonomousCommand);
-    }
+    m_robotContainer.autonomousInit();
   }
 
   @Override
   public void teleopInit() {
-    // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
-    m_robotContainer.setMotorBrake(true);
-    m_robotContainer.stopPathAutoAim();
-    if (m_autonomousCommand != null) {
-      m_autonomousCommand.cancel();
-    } else {
-      CommandScheduler.getInstance().cancelAll();
-    }
+    m_robotContainer.teleopInit();
   }
 
   // Everything periodic runs in robotPeriodic. Empty, so WPILib doesn't print "Override me!".
@@ -242,8 +238,11 @@ public class Robot extends LoggedRobot {
 
   @Override
   public void testInit() {
-    // Brake again: disabledPeriodic switches to coast after WHEEL_LOCK_TIME.
-    m_robotContainer.setMotorBrake(true);
-    CommandScheduler.getInstance().cancelAll();
+    m_robotContainer.testInit();
+  }
+
+  @Override
+  public void testExit() {
+    m_robotContainer.testExit();
   }
 }

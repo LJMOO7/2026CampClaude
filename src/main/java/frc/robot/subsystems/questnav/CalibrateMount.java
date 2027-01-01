@@ -7,8 +7,8 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
 import frc.robot.Constants;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,9 +18,9 @@ import java.util.List;
  * spins the robot in place for a bit over one turn, records the headset's own poses, and fits the
  * circle they trace (see {@link QuestMountCalibration}). The answer goes to the dashboard's
  * QuestNav tab; copy it into Constants by hand. The robot turns on its own, so the dashboard
- * button runs this in Test mode only (see RobotContainer).
+ * button runs this in Test mode only (see TestModeOnly).
  */
-public class QuestMountCalibrationCommand extends Command {
+public final class CalibrateMount implements DriveAction {
   public static final String STATUS_KEY = "QuestNav/Calibration Status";
   static final String SPIN_KEY = "QuestNav/Mount Spin (deg)";
 
@@ -35,11 +35,9 @@ public class QuestMountCalibrationCommand extends Command {
   private double startTime;
   private String failure; // why the spin can't be used, or null
 
-  public QuestMountCalibrationCommand(QuestNavSubsystem questNav, SwerveSubsystem drivebase) {
+  public CalibrateMount(QuestNavSubsystem questNav, SwerveSubsystem drivebase) {
     this.questNav = questNav;
     this.drivebase = drivebase;
-    addRequirements(drivebase);
-    setName("Calibrate Mount");
     SmartDashboard.putString(STATUS_KEY,
         "In Test mode (enabled, 1 m clear all around), press Calibrate Mount. The robot spins in place.");
     publishResult(null);
@@ -47,7 +45,12 @@ public class QuestMountCalibrationCommand extends Command {
   }
 
   @Override
-  public void initialize() {
+  public String name() {
+    return "Calibrate Mount";
+  }
+
+  @Override
+  public void start() {
     samples.clear();
     tilts.clear();
     previous = null;
@@ -64,7 +67,7 @@ public class QuestMountCalibrationCommand extends Command {
   }
 
   @Override
-  public void execute() {
+  public void update() {
     if (failure != null) {
       return;
     }
@@ -94,7 +97,7 @@ public class QuestMountCalibrationCommand extends Command {
   }
 
   @Override
-  public boolean isFinished() {
+  public boolean done() {
     return failure != null
         || Math.abs(spunRadians) >= Constants.QuestNav.CALIBRATION_TURNS * 2 * Math.PI
         || Timer.getFPGATimestamp() - startTime > Constants.QuestNav.CALIBRATION_TIMEOUT_SECONDS;

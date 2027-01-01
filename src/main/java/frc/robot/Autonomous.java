@@ -9,20 +9,20 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.FieldObject2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.subsystems.drive.BLinePaths;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
+import frc.robot.util.DashboardButton;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
@@ -50,7 +50,6 @@ final class Autonomous {
 
   Autonomous(SwerveSubsystem drivebase) {
     this.drivebase = drivebase;
-    // Holds auto names, not commands: every start builds a fresh auto (see startAutoCommand).
     autoChooser = new SendableChooser<>();
     autoChooser.addOption(NO_AUTO, NO_AUTO);
     var autoNames = new ArrayList<String>();
@@ -93,28 +92,27 @@ final class Autonomous {
         Logger.processInputs("Auto", autoInputs);
       }
     });
-    SmartDashboard.putData("Auto/Run Auto From Here", Commands.either(
-        startAutoCommand(),
-        Commands.runOnce(() -> SmartDashboard.putString("Auto/Start Status",
-            "Turn on Test Start Anywhere first (and not on the field).")),
-        this::testStartEnabled).withName("Run Auto From Here"));
+    var control = drivebase.control();
+    var fromHere = new Auto("Run Auto From Here", true);
+    SmartDashboard.putData("Auto/Run Auto From Here", new DashboardButton(fromHere.name(), false,
+        () -> control.isRunning(fromHere), () -> control.request(fromHere), () -> control.cancel(fromHere)));
     SmartDashboard.putString("Auto/Start Status", "Waiting for the auto to start");
   }
 
   /**
    * What Robot runs every time autonomous is enabled, so change the auto while disabled and it applies
    * at the next enable. It resets the pose to the auto's start if the auto's file says so
-   * (reset_pose), then runs it (see {@link #startAutoCommand}).
+   * (reset_pose), then runs it (see {@link Auto}).
    * <p>With Test Start Anywhere on it runs nothing: you drive the robot, then press Run Auto From Here
    * to start the auto from where it is.
    */
-  public Command getAutonomousCommand() {
+  DriveAction autonomousAction() {
     if (testStartEnabled()) {
       SmartDashboard.putString("Auto/Start Status",
           "Test Start Anywhere is on: drive the robot, then press Run Auto From Here");
       return null;
     }
-    return startAutoCommand();
+    return start();
   }
 
   /**
@@ -126,28 +124,99 @@ final class Autonomous {
     return !DriverStation.isFMSAttached() && testing;
   }
 
+  /** The chosen auto, from wherever the robot is. */
+  DriveAction start() {
+    return new Auto("Auto", false);
+  }
+
   /**
-   * The chosen auto, started from wherever the robot is. Built when it starts (not before) so it knows
-   * the alliance, and fresh each time since a command can't be reused after it has been put inside
-   * another.
+   * Runs the chosen auto's steps in turn. It reads the choice when it starts (not before) so it knows the
+   * alliance. A step that finishes starts the next one in the same loop, which first updates a loop later.
    * <p>If the robot is not on the start, BLine drives it straight to the path's first point, whatever is in
    * the way. In the sim, with Test Start Anywhere off, the robot is placed on the start as a person would;
    * with it on, the robot stays where it is.
    */
-  Command startAutoCommand() {
-    return Commands.defer(this::buildAuto, Set.of(drivebase))
-        .finallyDo(() -> {
-          drivebase.control().stopPathAutoAim();
-          clearAutoPaths();
-        }).withName("Auto");
-  }
+  private final class Auto implements DriveAction {
+    private final String name;
+    private final boolean needsTestStart;
+    private final Timer waited = new Timer();
+    private List<AutoSequence.Step> steps = List.of();
+    private int index;
+    private DriveAction path; // while a Drive step runs
 
-  private Command stepCommand(AutoSequence.Step step) {
-    if (step instanceof AutoSequence.Drive path) return drivebase.followBLinePath(path.path());
-    if (step instanceof AutoSequence.Wait wait) return Commands.waitSeconds(wait.seconds());
-    // Auto Aim only turns the robot, and only while it is in the zone. A path keeps driving.
-    boolean aim = ((AutoSequence.Event) step).name().equals("Auto Aim");
-    return Commands.runOnce(aim ? drivebase.control()::aimDuringPath : drivebase.control()::stopPathAutoAim);
+    /** @param needsTestStart only explains itself unless Test Start Anywhere is on */
+    Auto(String name, boolean needsTestStart) {
+      this.name = name;
+      this.needsTestStart = needsTestStart;
+    }
+
+    @Override
+    public String name() {
+      return name;
+    }
+
+    @Override
+    public void start() {
+      index = 0;
+      steps = List.of();
+      if (needsTestStart && !testStartEnabled()) {
+        SmartDashboard.putString("Auto/Start Status", "Turn on Test Start Anywhere first (and not on the field).");
+        return;
+      }
+      steps = prepare();
+      startStep();
+    }
+
+    @Override
+    public void update() {
+      if (!done()) {
+        if (path != null) path.update();
+        if (stepDone()) {
+          endPath(false);
+          index++;
+          startStep();
+        }
+      }
+      drivebase.control().aimBetweenPaths();
+    }
+
+    @Override
+    public boolean done() {
+      return index == steps.size();
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+      endPath(interrupted);
+      drivebase.control().stopPathAutoAim();
+      clearAutoPaths();
+    }
+
+    private void startStep() {
+      if (done()) return;
+      var step = steps.get(index);
+      if (step instanceof AutoSequence.Drive drive) {
+        path = drivebase.followBLinePath(drive.path());
+        path.start();
+      } else if (step instanceof AutoSequence.Wait) {
+        waited.restart();
+      } else if (((AutoSequence.Event) step).name().equals("Auto Aim")) {
+        // Auto Aim only turns the robot, and only while it is in the zone. A path keeps driving.
+        drivebase.control().aimDuringPath();
+      } else {
+        drivebase.control().stopPathAutoAim();
+      }
+    }
+
+    private boolean stepDone() {
+      if (path != null) return path.done();
+      return !(steps.get(index) instanceof AutoSequence.Wait wait) || waited.hasElapsed(wait.seconds());
+    }
+
+    private void endPath(boolean interrupted) {
+      if (path != null) path.end(interrupted);
+      path = null;
+    }
   }
 
   /** Each path gets its own line so the field widget never connects separate paths. */
@@ -184,11 +253,12 @@ final class Autonomous {
     return selection == null ? NO_AUTO : selection; // null: the dashboard asked for an auto that isn't here
   }
 
-  private Command buildAuto() {
+  /** Shows the chosen auto, sets the pose to its start if it should, and returns its steps. */
+  private List<AutoSequence.Step> prepare() {
     String name = selectedAuto();
     if (name == null || NO_AUTO.equals(name)) {
       SmartDashboard.putString("Auto/Start Status", "No auto selected");
-      return Commands.none();
+      return List.of();
     }
     AutoSequence chosen;
     try {
@@ -196,15 +266,13 @@ final class Autonomous {
     } catch (IOException | RuntimeException e) {
       DriverStation.reportError("Couldn't read auto " + name + ": " + e, false);
       SmartDashboard.putString("Auto/Start Status", "Couldn't read " + name + " · stopped");
-      return Commands.runOnce(() -> drivebase.drive(new ChassisSpeeds()), drivebase);
+      drivebase.drive(new ChassisSpeeds());
+      return List.of();
     }
-    Command auto = Commands.deadline(
-        Commands.sequence(chosen.steps().stream().map(this::stepCommand).toArray(Command[]::new)),
-        Commands.run(drivebase.control()::aimBetweenPaths));
     showAutoPaths(chosen);
     if (chosen.paths().isEmpty()) {
       SmartDashboard.putString("Auto/Start Status", "Auto has no path: running it as is");
-      return auto;
+      return chosen.steps();
     }
     Pose2d start = BLinePaths.startPose(chosen.paths().get(0).path());
     // Test Start Anywhere on: nothing moves the robot's pose, not even an auto that resets it.
@@ -228,11 +296,11 @@ final class Autonomous {
           off + ": too far, so the pose is probably wrong. Reset it to the start");
       drivebase.resetOdometry(start);
       drivebase.control().headingWasReset();
-      return auto;
+      return chosen.steps();
     }
     SmartDashboard.putString("Auto/Start Status", resetsPose && !testing
         ? "Pose set to the start, running" : off + ": running");
-    return auto;
+    return chosen.steps();
   }
 
   /** Meters between the two poses. */

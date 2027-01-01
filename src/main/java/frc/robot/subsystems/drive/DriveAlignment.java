@@ -9,8 +9,6 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
 import frc.robot.field.AllianceColor;
 import java.util.Optional;
@@ -33,11 +31,9 @@ public final class DriveAlignment {
   /**
    * Runs {@code reset} (something that redefines the heading), then headingWasReset.
    */
-  public Command resettingHeading(Runnable reset) {
-    return Commands.runOnce(() -> {
-      reset.run();
-      drivebase.control().headingWasReset();
-    });
+  public void resetHeading(Runnable reset) {
+    reset.run();
+    drivebase.control().headingWasReset();
   }
 
   // The alliance last loop, empty until the driver station first says.

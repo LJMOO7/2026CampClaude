@@ -14,10 +14,7 @@ import edu.wpi.first.wpilibj.Alert.AlertType;
 import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.Timer;
 
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants;
-import java.util.function.BooleanSupplier;
 
 import com.revrobotics.PersistMode;
 import com.revrobotics.ResetMode;
@@ -27,7 +24,7 @@ import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 
-public class OpenTrapDoor extends SubsystemBase {
+public class OpenTrapDoor {
   private final TrapDoorIO io;
   private final TrapDoorIOInputsAutoLogged inputs = new TrapDoorIOInputsAutoLogged();
   public OpenTrapDoor() {
@@ -62,7 +59,7 @@ public class OpenTrapDoor extends SubsystemBase {
         .reverseSoftLimit(-120)
         .forwardSoftLimit(5);
 
-    // The scheduler profiles in mechanism rotations and seconds; SPARK position control
+    // The robot loop profiles in mechanism rotations and seconds; SPARK position control
     // tracks that reference. This avoids MAXMotion's RPM units changing our limits.
     spark2.configure(spark2Config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
     return TrapDoorIO.sparkMax(spark2, spark2.getAbsoluteEncoder());
@@ -116,7 +113,6 @@ public class OpenTrapDoor extends SubsystemBase {
     return currentState == CurrentState.AGITATING_IN || currentState == CurrentState.AGITATING_OUT;
   }
 
-  @Override
   public void periodic() {
     if (wantedState == WantedState.AGITATE && Timer.getFPGATimestamp() >= nextSwing) {
       swing(currentState == CurrentState.AGITATING_OUT);
@@ -201,24 +197,19 @@ public class OpenTrapDoor extends SubsystemBase {
     }
   }
 
-  public Command TrapDoor(double setPoint) {
-    return runOnce(() -> reachSetpoint(setPoint));
+  /**
+   * Shakes the trapdoor so a stuck item falls out: swings a little back toward closed, then back to open,
+   * over and over until {@link #stopAgitate}. Opens the trapdoor first if it was closed.
+   */
+  public void startAgitate() {
+    if (isAgitating()) return;
+    wantedState = WantedState.AGITATE;
+    swing(true);
   }
 
-  /**
-   * Shakes the trapdoor so a stuck item falls out: swings a little back
-   * toward closed, then back to open, over and over until interrupted.
-   * Opens the trapdoor first if it was closed.
-   *
-   * @param stayOpen checked when agitating stops: true leaves the trapdoor open,
-   *                 false closes it.
-   */
-  public Command agitate(BooleanSupplier stayOpen) {
-    return startEnd(() -> {
-      wantedState = WantedState.AGITATE;
-      swing(true);
-    }, () -> reachSetpoint(stayOpen.getAsBoolean()
-        ? Constants.TrapDoor.kOpenPosition
-        : Constants.TrapDoor.kClosedPosition)).withName("Agitate trapdoor");
+  /** Stops shaking, if it is. {@code stayOpen}: true leaves the trapdoor open, false closes it. */
+  public void stopAgitate(boolean stayOpen) {
+    if (!isAgitating()) return;
+    reachSetpoint(stayOpen ? Constants.TrapDoor.kOpenPosition : Constants.TrapDoor.kClosedPosition);
   }
 }

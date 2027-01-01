@@ -10,20 +10,22 @@ import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.pather.DriverPather;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.subsystems.leds.LEDState;
 import frc.robot.subsystems.leds.LEDSubsystem;
-import frc.robot.subsystems.questnav.QuestMountCalibrationCommand;
+import frc.robot.subsystems.questnav.CalibrateMount;
 import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import frc.robot.subsystems.trapdoor.OpenTrapDoor;
 import frc.robot.util.LoopTiming;
 import java.io.File;
 
-/** Maps driver intent and subsystem status to the requests for this loop. */
-final class RobotCoordinator {
+/**
+ * Owns the subsystems and asks each for a state. The drive does one thing at a time (see DriveControl): the
+ * driver's sticks, or one action such as an auto or X lock. The trapdoor and the LEDs run next to it.
+ */
+final class Superstructure {
   final SwerveSubsystem drivebase = new SwerveSubsystem(new File(Filesystem.getDeployDirectory(), "swerve/neo"));
   final DriverInputs inputs = new DriverInputs(drivebase);
   final OpenTrapDoor trapdoor = new OpenTrapDoor();
@@ -39,45 +41,81 @@ final class RobotCoordinator {
         drivebase.control().headingWasReset();
         drivebase.control().stopPathAutoAim();
       });
-  final DriverPather pather = new DriverPather(drivebase, inputs.driverXbox.getHID());
+  final DriverPather pather = new DriverPather(drivebase, inputs.driverXbox);
   final Autonomous autos = new Autonomous(drivebase);
-  final Command tuneAutoAim = new TestModeOnly(drivebase.control().tuneTurning(false,
-      inputs::driverIsDriving, inputs::operatorIsDriving));
-  final Command tuneQuickTurn = new TestModeOnly(drivebase.control().tuneTurning(true,
-      inputs::driverIsDriving, inputs::operatorIsDriving));
-  final Command calibrateQuestMount = new TestModeOnly(
-      new QuestMountCalibrationCommand(questNav, drivebase), QuestMountCalibrationCommand.STATUS_KEY);
+  final TestModeOnly tuneAutoAim = new TestModeOnly(drivebase, drivebase.control().tuneTurning(false,
+      inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
+  final TestModeOnly tuneQuickTurn = new TestModeOnly(drivebase, drivebase.control().tuneTurning(true,
+      inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
+  final TestModeOnly calibrateQuestMount = new TestModeOnly(drivebase,
+      new CalibrateMount(questNav, drivebase), CalibrateMount.STATUS_KEY);
 
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0);
   private final Debouncer gyroLostForLeds = new Debouncer(0.5);
   private boolean gyroSeenForLeds;
 
-  void installPeriodicCallbacks() {
+  /**
+   * The last auto that enabling autonomous started, even once it has ended. Null if it started none, or if
+   * everything has been cancelled since.
+   */
+  private DriveAction lastAuto;
+
+  Superstructure() {
     drivebase.onPoseReset(questNav::setRobotPose);
     drivebase.setXLocked(false);
+    drivebase.control().setDriver(inputs.driveAngularVelocity, questNav::getHeadsetHeadingRadians, inputs::ready);
     SmartDashboard.putBoolean("Drive/Speed", true);
-    // Run after the bindings, even when disabled or a command has taken the drive.
-    var buttons = CommandScheduler.getInstance().getDefaultButtonLoop();
-    buttons.bind(() -> LoopTiming.mark("Buttons"));
-    buttons.bind(() -> drivebase.control().updateDriver(inputs.aimHeld(), inputs.turningByHand()));
-    buttons.bind(inputs::updateOperatorStatus);
-    buttons.bind(this::updateLeds);
-    buttons.bind(() -> LoopTiming.mark("Driver status"));
-    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim);
-    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn);
-    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount);
+    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim.button());
+    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn.button());
+    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount.button());
     SmartDashboard.putString("Tuning/Status",
         "In Test mode (enabled, 1 m clear), press Tune Auto Aim or Tune Quick Turn.");
     DriverStation.silenceJoystickConnectionWarning(true);
   }
 
-  Command driverDriveCommand() {
-    return drivebase.control().driverCommand(inputs.driveAngularVelocity, questNav::getHeadsetHeadingRadians,
-        inputs::ready);
+  /** First in the loop: every subsystem reads its sensors and publishes. */
+  void readSensors() {
+    drivebase.periodic();
+    trapdoor.periodic();
+    leds.periodic();
+    questNav.periodic();
+  }
+
+  /** After the buttons: works out what the driver wants and shows it, even while something else drives. */
+  void updateStatus() {
+    LoopTiming.mark("Buttons");
+    drivebase.control().updateDriver(inputs.aimHeld(), inputs.turningByHand());
+    inputs.updateOperatorStatus();
+    updateLeds();
+    LoopTiming.mark("Driver status");
+  }
+
+  /** Last in the loop: whatever has the drive moves the robot. */
+  void drive() {
+    drivebase.control().update();
+    if (DriverStation.isDisabled()) stopAgitate();
+  }
+
+  void startAutonomous() {
+    lastAuto = autos.autonomousAction();
+    if (lastAuto != null) drivebase.control().request(lastAuto);
+  }
+
+  /** Ends the auto if enabling autonomous started one. {@return false if it didn't, so everything should stop} */
+  boolean cancelAuto() {
+    if (lastAuto == null) return false;
+    drivebase.control().cancel(lastAuto);
+    return true;
+  }
+
+  void cancelAll() {
+    lastAuto = null; // or teleop after Test mode would cancel only that old auto, and what Test mode started would carry on
+    drivebase.control().cancelAll();
+    stopAgitate();
   }
 
   void pollManualPoseFallback() {
-    manualPoseFallback.poll(inputs.driverXbox.getHID().getPOV());
+    manualPoseFallback.poll(inputs.driverXbox.getPOV());
   }
 
   boolean normalDpadAvailable() {
@@ -106,7 +144,7 @@ final class RobotCoordinator {
     leds.set(LEDState.TRAP_DOOR_OPEN, trapdoor.isOpen());
     leds.set(LEDState.AGITATING, trapdoor.isAgitating());
     leds.set(LEDState.SWERVE_LOCK, drivebase.isXLocked());
-    leds.set(LEDState.TUNING, tuneAutoAim.isScheduled() || tuneQuickTurn.isScheduled());
+    leds.set(LEDState.TUNING, tuneAutoAim.isRunning() || tuneQuickTurn.isRunning());
   }
 
   void toggleSlowSpeed() {
@@ -118,18 +156,16 @@ final class RobotCoordinator {
     SmartDashboard.putBoolean("Drive/Speed", !drivebase.isSlowMode());
   }
 
-  private final Command agitate = trapdoor.agitate(inputs::trapdoorHeld);
-
   void startAgitate() {
-    CommandScheduler.getInstance().schedule(agitate);
+    trapdoor.startAgitate();
   }
 
   void stopAgitate() {
-    agitate.cancel();
+    trapdoor.stopAgitate(inputs.trapdoorHeld());
   }
 
   void toggleAgitate() {
-    if (agitate.isScheduled()) {
+    if (trapdoor.isAgitating()) {
       stopAgitate();
     } else {
       startAgitate();
@@ -137,13 +173,13 @@ final class RobotCoordinator {
   }
 
   void followTrapdoorTrigger() {
-    if (inputs.trapdoorHeld() && !agitate.isScheduled() && DriverStation.isEnabled()) {
+    if (inputs.trapdoorHeld() && !trapdoor.isAgitating() && DriverStation.isEnabled()) {
       trapdoor.openFraction(inputs.trapdoorTriggerFraction());
     }
   }
 
   void releaseTrapdoor() {
-    if (!agitate.isScheduled()) {
+    if (!trapdoor.isAgitating()) {
       trapdoor.reachSetpoint(Constants.TrapDoor.kClosedPosition);
     }
   }

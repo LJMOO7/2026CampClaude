@@ -6,9 +6,8 @@ package frc.robot;
 
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.XboxController;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import frc.robot.Constants.OperatorConstants;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import swervelib.SwerveInputStream;
@@ -16,8 +15,8 @@ import frc.robot.util.Dashboard;
 
 /** Reads both gamepads and applies driver priority, operator lockouts and sim centering. */
 final class DriverInputs {
-  final CommandXboxController driverXbox = new CommandXboxController(0);
-  private final CommandXboxController opXbox = new CommandXboxController(1);
+  final XboxController driverXbox = new XboxController(0);
+  private final XboxController opXbox = new XboxController(1);
   private final SwerveSubsystem drivebase;
   final SwerveInputStream driveAngularVelocity;
   boolean operatorEnabled = true;
@@ -58,16 +57,16 @@ final class DriverInputs {
   // independently so a stuck operator input can't take away the driver.
   void updateSimDriveInputs() {
     boolean teleop = DriverStation.isTeleopEnabled();
-    simDriverReady = teleop && driverXbox.getHID().isConnected() && (simDriverReady || !driverIsDriving());
-    simOperatorReady = teleop && operatorEnabled && opXbox.getHID().isConnected()
+    simDriverReady = teleop && driverXbox.isConnected() && (simDriverReady || !driverIsDriving());
+    simOperatorReady = teleop && operatorEnabled && opXbox.isConnected()
         && (simOperatorReady || !operatorIsDriving());
 
-    Command current = drivebase.getCurrentCommand();
+    String action = drivebase.control().actionName();
     String source;
     if (DriverStation.isDisabled())
       source = "Disabled";
-    else if (current != null && current != drivebase.getDefaultCommand())
-      source = current.getName();
+    else if (action != null)
+      source = action;
     else if (driverIsDriving())
       source = teleop && !simDriverReady ? "Center driver stick" : "Driver stick";
     else if (operatorEnabled && operatorIsDriving())
@@ -89,7 +88,7 @@ final class DriverInputs {
    */
   private String inputDetail() {
     StringBuilder out = new StringBuilder();
-    for (var pad : new CommandXboxController[] { driverXbox, opXbox }) {
+    for (var pad : new XboxController[] { driverXbox, opXbox }) {
       String who = pad == driverXbox ? "Driver" : "Operator";
       double[] axes = { pad.getLeftX(), pad.getLeftY(), pad.getRightX(), pad.getRightY(),
           pad.getLeftTriggerAxis(), pad.getRightTriggerAxis() };
@@ -108,7 +107,7 @@ final class DriverInputs {
    * Chooses which controller's sticks drive the robot. The driver always has priority: the operator only
    * drives while the operator is enabled and the driver's sticks are centered.
    */
-  private CommandXboxController activeDriveController() {
+  private XboxController activeDriveController() {
     return (operatorEnabled && !driverIsDriving()) ? opXbox : driverXbox;
   }
 
@@ -125,7 +124,7 @@ final class DriverInputs {
    * the robot, an operator's turn stick counts as centered.
    */
   private double driveRotationAxis() {
-    CommandXboxController c = activeDriveController();
+    XboxController c = activeDriveController();
     if (c == opXbox && operatorTurnLocked()) {
       return 0.0;
     }
@@ -166,8 +165,8 @@ final class DriverInputs {
    * right stick on axis 3, which an Xbox controller reads as the right trigger, so without this check
    * moving that stick would press the trigger.
    */
-  private static double leftOrRightTrigger(CommandXboxController c, boolean left) {
-    if (DriverStation.getStickAxisCount(c.getHID().getPort()) < 6) {
+  private static double leftOrRightTrigger(XboxController c, boolean left) {
+    if (DriverStation.getStickAxisCount(c.getPort()) < 6) {
       return 0.0;
     }
     return left ? c.getLeftTriggerAxis() : c.getRightTriggerAxis();

@@ -1,24 +1,15 @@
 package frc.robot;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import com.sun.management.ThreadMXBean;
-import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj.simulation.SimHooks;
-import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
- * Times the whole robot's scheduler loop in the simulator, and the memory each loop leaves to clean up. The
+ * Times the whole robot's loop in the simulator, and the memory each loop leaves to clean up. The
  * simulated drivetrain is part of it, so only differences between two versions of the code mean anything.
  *
  * <p>Run with {@code BENCHMARK=1 ./gradlew test --tests '*RobotLoopBenchmark'}; skipped otherwise.
@@ -33,13 +24,9 @@ class RobotLoopBenchmark {
     long thread = Thread.currentThread().getId();
     double[] us = new double[loops];
     for (int i = 0; i < loops; i++) {
-      SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
       long bytes = threads.getThreadAllocatedBytes(thread);
-      long start = System.nanoTime();
-      CommandScheduler.getInstance().run();
-      us[i] = (System.nanoTime() - start) / 1e3;
+      RobotHarness.step(1);
+      us[i] = RobotHarness.lastLoopNanos / 1e3;
       allocated[0] += threads.getThreadAllocatedBytes(thread) - bytes;
     }
     return us;
@@ -59,21 +46,13 @@ class RobotLoopBenchmark {
 
   @Test
   void loops() {
-    assertTrue(HAL.initialize(500, 0));
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
-    DriverStationSim.setEnabled(false);
-    DriverStationSim.notifyNewData();
-    var robot = new RobotContainer();
-    var pad = new XboxControllerSim(0);
+    RobotHarness.start();
     report("disabled");
-    DriverStationSim.setEnabled(true);
-    robot.drivebase().resetOdometry(new Pose2d(8, 4, Rotation2d.kZero));
+    RobotHarness.mode(RobotHarness.Mode.TELEOP);
+    RobotHarness.drive().resetOdometry(new Pose2d(8, 4, Rotation2d.kZero));
     report("teleop, sticks centred");
-    pad.setRightX(0.4); // turning on the spot, so it can go on for as long as it likes
+    RobotHarness.driver.setRightX(0.4); // turning on the spot, so it can go on for as long as it likes
     report("teleop, turning");
-    pad.setRightX(0);
+    RobotHarness.driver.setRightX(0);
   }
 }

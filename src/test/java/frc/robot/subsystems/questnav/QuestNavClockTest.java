@@ -157,8 +157,6 @@ class QuestNavClockTest {
       }
       System.out.println("CLOCK off by " + java.util.Arrays.toString(clockOff) + " s: " + result);
       return result;
-    } finally {
-      edu.wpi.first.wpilibj2.command.CommandScheduler.getInstance().unregisterSubsystem(quest);
     }
   }
 

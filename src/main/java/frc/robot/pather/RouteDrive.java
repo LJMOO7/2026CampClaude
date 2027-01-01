@@ -7,23 +7,32 @@ import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 import frc.robot.pathing.BezierRoute;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.pathing.TripPlanner;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.FinalApproach;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.util.BackgroundThread;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /** One correction or driver trip. Only a successful correction may hand off to a moving auto. */
-public final class RouteDrive {
+final class RouteDrive implements DriveAction {
+  /** START and the two waits keep each hand-over a loop apart, which the drive timing was tuned with. */
+  private enum Step { START, FIRST_PLAN, PLANNING, FOLLOWING, START_SETTLING, SETTLING, PLAN_NEXT_LOOP, PLAN }
+
+  private Step step = Step.START;
+  private DriveAction follower;
+  private CompletableFuture<RoutePath> planning;
+  private Pose2d planStart;
+  /** The plan being made is for a robot that is still driving. */
+  private boolean moving;
+  private final Timer settling = new Timer();
   private static final double POINT_TOLERANCE = 0.07; // metres
   private static final double POINT_STOP_SPEED = 0.12; // m/s
   private static final double STALL_SECONDS = 0.9;
@@ -70,7 +79,7 @@ public final class RouteDrive {
   /** The final approach ran out of time, so being close is good enough. */
   private boolean acceptClose;
 
-  public RouteDrive(SwerveSubsystem drive, Pose2d goal, Consumer<String> status) {
+  RouteDrive(SwerveSubsystem drive, Pose2d goal, Consumer<String> status) {
     this.drive = drive;
     planner = new TripPlanner(drive::getFieldVelocity);
     this.goal = goal;
@@ -166,64 +175,53 @@ public final class RouteDrive {
     return true;
   }
 
-  private Command followDriverPath(RoutePath initialPath) {
-    // Keep one drive command scheduled. Swap followers in the same tick so the new
-    // trajectory starts from the pose it was planned for, before the robot coasts past it.
-    return new Command() {
-      private Command follower;
+  private void startFollowing(RoutePath path) {
+    BezierRoute.record(path);
+    finalHeading = path.getEnd().rotation();
+    acceptClose = false;
+    routePoses = path.getPathPoses();
+    showRoute();
+    status.accept("Driving · tap RB to skip a point, move a stick to stop");
+    lastPosition = drive.getPose().getTranslation();
+    stationary.restart();
+    follower = drive.followPath(path);
+    follower.start();
+    step = Step.FOLLOWING;
+  }
 
-      {
-        addRequirements(drive);
-      }
+  private void follow() {
+    if (!replan && extensionReady()) {
+      // Swap followers in the same tick so the new trajectory starts from the pose it was
+      // planned for, before the robot coasts past it.
+      var path = extension.path().join();
+      extension = null;
+      legByLeg = false;
+      retriedCombined = false;
+      follower.end(true);
+      startFollowing(path);
+    }
+    follower.update();
+    if (!(replan || stalled() || follower.done() || onLastStraight())) return;
+    stopFollowing(false);
+    if (!replan && (legByLeg || points.size() == 1)
+        && drive.getPose().getTranslation().getDistance(aim()) < 0.6) {
+      settling.restart();
+      acceptClose = false;
+      step = Step.START_SETTLING;
+    } else {
+      step = Step.PLAN_NEXT_LOOP;
+    }
+  }
 
-      private void start(RoutePath path) {
-        BezierRoute.record(path);
-        finalHeading = path.getEnd().rotation();
-        acceptClose = false;
-        routePoses = path.getPathPoses();
-        showRoute();
-        status.accept("Driving · tap RB to skip a point, move a stick to stop");
-        lastPosition = drive.getPose().getTranslation();
-        stationary.restart();
-        follower = drive.followPath(path);
-        follower.initialize();
-      }
-
-      @Override
-      public void initialize() {
-        start(initialPath);
-      }
-
-      @Override
-      public void execute() {
-        if (!replan && extensionReady()) {
-          var path = extension.path().join();
-          extension = null;
-          legByLeg = false;
-          retriedCombined = false;
-          follower.end(true);
-          start(path);
-        }
-        follower.execute();
-      }
-
-      @Override
-      public boolean isFinished() {
-        return replan || stalled() || follower.isFinished() || onLastStraight();
-      }
-
-      @Override
-      public void end(boolean interrupted) {
-        follower.end(interrupted || replan || !follower.isFinished());
-        canExtend = false;
-        // If the old path ended before the extension was ready, never settle across
-        // the field toward the new destination. Plan from the actual pose instead.
-        if (!replan && (extend || extension != null)) {
-          discardExtension();
-          replan = true;
-        }
-      }
-    };
+  private void stopFollowing(boolean interrupted) {
+    follower.end(interrupted || replan || !follower.done());
+    canExtend = false;
+    // If the old path ended before the extension was ready, never settle across
+    // the field toward the new destination. Plan from the actual pose instead.
+    if (!replan && (extend || extension != null)) {
+      discardExtension();
+      replan = true;
+    }
   }
 
   /** Solid up to the next point, the rest (the later legs) as a separate line so it can be dotted. */
@@ -317,17 +315,15 @@ public final class RouteDrive {
         && Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond) < POINT_STOP_SPEED;
   }
 
-  private Command settle() {
-    var time = new Timer();
-    return drive.control().settleAt(this::finalPose, () -> replan)
-        .beforeStarting(() -> {
-          time.restart();
-          acceptClose = false;
-        })
-        .until(() -> {
-          acceptClose = time.hasElapsed(Constants.FinalApproach.TIMEOUT_SECONDS);
-          return acceptClose || arrived() || replan;
-        });
+  /** After every loop of settling: goes on to a new plan once it is there, out of time or a point was added. */
+  private void checkSettled() {
+    acceptClose = settling.hasElapsed(Constants.FinalApproach.TIMEOUT_SECONDS);
+    if (acceptClose || arrived() || replan) {
+      drive.control().endSettling();
+      step = Step.PLAN;
+    } else {
+      step = Step.SETTLING;
+    }
   }
 
   private boolean stalled() {
@@ -347,16 +343,17 @@ public final class RouteDrive {
     return future;
   }
 
-  private Command attempt() {
+  private void plan() {
+    step = Step.PLAN_NEXT_LOOP; // unless a plan gets going below
     if (points.size() == 1 && arrived()) {
       reached = true;
-      return Commands.none();
+      return;
     }
     if (++attempts > MAX_PLANS) {
       fail("Blocked · stopped");
-      return Commands.none();
+      return;
     }
-    boolean moving = replan; // a point was added on the way: plan on the move, don't brake
+    moving = replan; // a point was added on the way: plan on the move, don't brake
     replan = false;
     if (!moving) stop();
     if (!moving) status.accept("Planning");
@@ -368,90 +365,148 @@ public final class RouteDrive {
     }
     canExtend = true;
     discardExtension(); // the new snapshot already includes all current points
-    final Pose2d start = from;
+    planStart = from;
     final var rest = legByLeg && points.size() > 1 ? java.util.List.copyOf(points.subList(1, points.size()))
         : java.util.List.<Translation2d>of();
     final var route = legByLeg ? java.util.List.of(points.get(0)) : java.util.List.copyOf(points);
     PathLimits limits = drive.startConstraints();
-    var future = planAsync(start, limits, route, rest);
-    return Commands.sequence(
-        Commands.waitUntil(future::isDone),
-        Commands.defer(() -> {
-          try {
-            if (replan) return Commands.none(); // skipped or passed a point while planning
-            RoutePath path = future.join();
-            if (path == null && !legByLeg && points.size() > 1) {
-              legByLeg = true; // try rolling through individual legs
-              attempts--; // finding that out isn't a failed attempt
-              if (moving) replan = true; // still on the move: the next plan must not brake either
-              return Commands.none();
-            }
-            if (path == null) {
-              fail("No clear route · stopped");
-              return Commands.none();
-            }
-            if (drive.getPose().getTranslation().getDistance(start.getTranslation()) > (moving ? 0.6 : 0.25)) {
-              return Commands.none(); // drifted while braking or the pose was corrected
-            }
-            return followDriverPath(path).andThen(settle().onlyIf(() -> !replan && (legByLeg || points.size() == 1)
-                && drive.getPose().getTranslation().getDistance(aim()) < 0.6));
-          } catch (RuntimeException ex) {
-            DriverStation.reportWarning("Route planning failed: " + ex, false);
-            fail("Planning failed · stopped");
-            return Commands.none();
-          }
-        }, Set.of(drive)))
-        .finallyDo(() -> future.cancel(false));
+    planning = planAsync(planStart, limits, route, rest);
+    step = Step.PLANNING;
   }
 
-  /** Retry from the actual pose if the follower ends somewhere else. */
-  Command command() {
-    Command route = Commands.repeatingSequence(Commands.defer(this::attempt, Set.of(drive)))
-        .beforeStarting(elapsed::restart)
-        .until(() -> {
-          if (failed) return true;
-          if (points.size() > 1 && legByLeg && !retriedCombined && elapsed.get() > 1.0) {
-            // Planned from a standstill there was no curve through the points. From out on the
-            // route there may be one, so try once more on the move.
-            retriedCombined = true;
-            attempts = 0;
-            legByLeg = false;
-            discardExtension();
-            replan = true;
-          }
-          boolean wentPast = points.size() > 1 && wentPast(points.get(0));
-          if (points.size() > 1 && legByLeg
-              && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
-            planner.passed(points.remove(0)); // through this point: on to the next without stopping
-            retriedCombined = false;
-            attempts = 0;
-            elapsed.restart();
-            discardExtension();
-            replan = true; // ends the follower now so the next leg is planned on the move
-            passed.run();
-            showRoute();
-            return false;
-          }
-          if (points.size() > 1 && !legByLeg
-              && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
-            planner.passed(points.remove(0));
-            elapsed.restart(); // the time limit is per leg
-            passed.run();
-            showRoute();
-          }
-          reached = points.size() == 1 && arrived();
-          if (!reached && elapsed.hasElapsed(Constants.AutoStart.MAX_DRIVE_SECONDS)) {
-            fail("Timed out · stopped");
-          }
-          return reached || failed;
-        })
-        .finallyDo(interrupted -> {
-          discardExtension();
-          stop();
-          routePoses = java.util.List.of();
-          showRoute();
-          if (!failed) status.accept(interrupted ? "Cancelled" : "Arrived");
-        });
-    return drive.control().patherTrip(route);
+  /** Drives the finished plan, or leaves it at PLAN_NEXT_LOOP to try again. */
+  private void usePlan() {
+    step = Step.PLAN_NEXT_LOOP;
+    if (replan) return; // skipped or passed a point while planning
+    RoutePath path;
+    try {
+      path = planning.join();
+    } catch (RuntimeException ex) {
+      DriverStation.reportWarning("Route planning failed: " + ex, false);
+      fail("Planning failed · stopped");
+      return;
+    }
+    if (path == null && !legByLeg && points.size() > 1) {
+      legByLeg = true; // try rolling through individual legs
+      attempts--; // finding that out isn't a failed attempt
+      if (moving) replan = true; // still on the move: the next plan must not brake either
+      return;
+    }
+    if (path == null) {
+      fail("No clear route · stopped");
+      return;
+    }
+    if (drive.getPose().getTranslation().getDistance(planStart.getTranslation()) > (moving ? 0.6 : 0.25)) {
+      return; // drifted while braking or the pose was corrected
+    }
+    startFollowing(path);
+  }
+
+  @Override
+  public String name() {
+    return "Drive to field point";
+  }
+
+  @Override
+  public void start() {
+    SmartDashboard.putBoolean(DriverPather.PREFIX + "Active", true);
+    status.accept("Planning");
+    step = Step.START;
+  }
+
+  @Override
+  public void update() {
+    if (step == Step.START) {
+      elapsed.restart();
+      step = Step.FIRST_PLAN;
+      return;
+    }
+    if (step == Step.PLAN) {
+      // Retry from the actual pose if the follower ended somewhere else.
+      plan();
+      runStep(); // a step after a plan already counts in the same loop, the first plan's in the next
+    } else if (step == Step.FIRST_PLAN) {
+      plan();
+    } else {
+      runStep();
+    }
+    checkProgress();
+  }
+
+  private void runStep() {
+    switch (step) {
+      case PLANNING -> {
+        if (planning.isDone()) usePlan();
+      }
+      case FOLLOWING -> follow();
+      case START_SETTLING -> {
+        if (!replan) drive.control().beginSettling();
+        checkSettled();
+      }
+      case SETTLING -> {
+        // A newly added point must skip this loop's slow settling request and keep the follower's last output.
+        if (!replan) drive.control().settle(finalPose());
+        checkSettled();
+      }
+      case PLAN_NEXT_LOOP -> step = Step.PLAN;
+      case START, FIRST_PLAN, PLAN -> {}
+    }
+  }
+
+  /** Passed a point, there, or out of time? */
+  private void checkProgress() {
+    if (failed) return;
+    if (points.size() > 1 && legByLeg && !retriedCombined && elapsed.get() > 1.0) {
+      // Planned from a standstill there was no curve through the points. From out on the
+      // route there may be one, so try once more on the move.
+      retriedCombined = true;
+      attempts = 0;
+      legByLeg = false;
+      discardExtension();
+      replan = true;
+    }
+    boolean wentPast = points.size() > 1 && wentPast(points.get(0));
+    if (points.size() > 1 && legByLeg
+        && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
+      planner.passed(points.remove(0)); // through this point: on to the next without stopping
+      retriedCombined = false;
+      attempts = 0;
+      elapsed.restart();
+      discardExtension();
+      replan = true; // ends the follower now so the next leg is planned on the move
+      passed.run();
+      showRoute();
+      return;
+    }
+    if (points.size() > 1 && !legByLeg
+        && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
+      planner.passed(points.remove(0));
+      elapsed.restart(); // the time limit is per leg
+      passed.run();
+      showRoute();
+    }
+    reached = points.size() == 1 && arrived();
+    if (!reached && elapsed.hasElapsed(Constants.AutoStart.MAX_DRIVE_SECONDS)) {
+      fail("Timed out · stopped");
+    }
+  }
+
+  @Override
+  public boolean done() {
+    return reached || failed;
+  }
+
+  @Override
+  public void end(boolean interrupted) {
+    if (step == Step.FOLLOWING) stopFollowing(true);
+    if (step == Step.SETTLING) drive.control().endSettling();
+    if (planning != null) planning.cancel(false);
+    if (interrupted) checkProgress(); // the robot has moved since: a point it reached by now still counts
+    discardExtension();
+    stop();
+    routePoses = java.util.List.of();
+    showRoute();
+    if (!failed) status.accept(interrupted ? "Cancelled" : "Arrived");
+    SmartDashboard.putBoolean(DriverPather.PREFIX + "Active", false);
   }
 }

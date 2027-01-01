@@ -9,7 +9,6 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,7 +46,7 @@ class OperatorOverrideTest {
     driver.setPOV(-1);
     operator.setPOV(-1);
     for (int i = 0; i < 10; i++) step();
-    container.coordinator.inputs.operatorEnabled = true;
+    container.superstructure.inputs.operatorEnabled = true;
   }
 
   @AfterEach
@@ -67,7 +66,7 @@ class OperatorOverrideTest {
     SimHooks.stepTiming(0.02);
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
-    CommandScheduler.getInstance().run();
+    container.periodic();
   }
 
   static double aimErrorDeg() {

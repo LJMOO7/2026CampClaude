@@ -8,7 +8,7 @@ import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.Subsystem;
 import frc.robot.Constants;
 import frc.robot.field.AllianceColor;
 import frc.robot.lib.BLine.FollowPath;
@@ -33,7 +33,8 @@ public final class BLinePaths {
     this.drive = drive;
     this.wheels = wheels;
     // No withPoseReset: Autonomous decides when the pose may be reset (see Test Start Anywhere).
-    builder = new FollowPath.Builder(drive, drive::getPose, drive::getRobotVelocity, this::send,
+    // BLine's follower is a WPILib command, so it asks for a subsystem. Nothing schedules it: we call it directly.
+    builder = new FollowPath.Builder(new Subsystem() {}, drive::getPose, drive::getRobotVelocity, this::send,
         new PIDController(Constants.BLine.TRANSLATION_KP, 0, 0),
         new PIDController(Constants.BLine.ROTATION_KP, 0, 0),
         new PIDController(Constants.BLine.CROSS_TRACK_KP, 0, 0))
@@ -85,20 +86,21 @@ public final class BLinePaths {
   }
 
   /** Drives a path drawn for the blue alliance from wherever the robot is. Stops at the end or when cancelled. */
-  Command followAuto(Path path) {
-    return new Follower(() -> path, true, true);
+  DriveAction followAuto(Path path) {
+    return new Follower("Auto path", () -> path, true, true);
   }
 
   /**
    * Drives a planned route, which is already in field coordinates. If it is cancelled or ends on the move the
    * wheels keep their last speed, so whatever comes next can take over without a jolt.
    */
-  Command followRoute(RoutePath route) {
-    return new Follower(() -> route.toBLine(drive.getPose().getTranslation()), false,
+  DriveAction followRoute(RoutePath route) {
+    return new Follower("Route", () -> route.toBLine(drive.getPose().getTranslation()), false,
         route.getEnd().velocityMPS() < 0.1);
   }
 
-  private final class Follower extends Command {
+  private final class Follower implements DriveAction {
+    private final String name;
     private final Supplier<Path> source;
     private final boolean auto;
     private final boolean stopsAtEnd;
@@ -106,15 +108,20 @@ public final class BLinePaths {
     private final Timer nearEnd = new Timer();
     private FollowPath follower;
 
-    Follower(Supplier<Path> source, boolean auto, boolean stopsAtEnd) {
+    Follower(String name, Supplier<Path> source, boolean auto, boolean stopsAtEnd) {
+      this.name = name;
       this.source = source;
       this.auto = auto;
       this.stopsAtEnd = stopsAtEnd;
-      addRequirements(drive);
     }
 
     @Override
-    public void initialize() {
+    public String name() {
+      return name;
+    }
+
+    @Override
+    public void start() {
       flip = auto && AllianceColor.isRed();
       followingAuto = auto;
       wheels.start(!auto);
@@ -126,7 +133,7 @@ public final class BLinePaths {
     }
 
     @Override
-    public void execute() {
+    public void update() {
       follower.execute();
       if (follower.getRemainingPathDistanceMeters() < Constants.BLine.NEAR_END_METERS) {
         nearEnd.start();
@@ -137,7 +144,7 @@ public final class BLinePaths {
     }
 
     @Override
-    public boolean isFinished() {
+    public boolean done() {
       // BLine itself never gives up. Wheel friction can hold the robot just outside the end tolerance.
       return follower.isFinished() || nearEnd.hasElapsed(Constants.BLine.END_TIMEOUT_SECONDS)
           || total.hasElapsed(Constants.BLine.TIMEOUT_SECONDS);

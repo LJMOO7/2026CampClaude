@@ -27,19 +27,19 @@ class AutoChoiceMemoryTest {
     var container = new RobotContainer();
     var nt = NetworkTableInstance.getDefault();
     assertEquals("High Trench Double Swipe", nt.getEntry("/SmartDashboard/Auto Chooser/default").getString(""));
-    assertEquals("High Trench Double Swipe", container.coordinator.autos.selectedAuto(), "nothing sent by the dashboard yet");
+    assertEquals("High Trench Double Swipe", container.superstructure.autos.selectedAuto(), "nothing sent by the dashboard yet");
 
     // A new pick is remembered for the next restart.
     nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Low Trench Double Swipe");
     SmartDashboard.updateValues();
-    assertEquals("Low Trench Double Swipe", container.coordinator.autos.selectedAuto());
+    assertEquals("Low Trench Double Swipe", container.superstructure.autos.selectedAuto());
     assertEquals("Low Trench Double Swipe", SmartDashboard.getString("Auto/Last Selected", ""));
 
     // A dashboard can still ask for an auto that has since been deleted. That must not crash the
     // robot program: nothing runs, and the last real pick stays remembered.
     nt.getEntry("/SmartDashboard/Auto Chooser/selected").setString("Deleted Auto");
     SmartDashboard.updateValues();
-    assertEquals("None", container.coordinator.autos.selectedAuto());
+    assertEquals("None", container.superstructure.autos.selectedAuto());
     assertEquals("Low Trench Double Swipe", SmartDashboard.getString("Auto/Last Selected", ""));
   }
 }

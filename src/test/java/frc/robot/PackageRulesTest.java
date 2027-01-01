@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Which package may use which. Dependencies go one way: robot wiring, pather, drive, pathing, field. If this
- * fails, move the code to the package that owns it, or pass the value in from RobotCoordinator, before
+ * fails, move the code to the package that owns it, or pass the value in from Superstructure, before
  * adding to a list here. See "Adding a feature" in the README.
  */
 class PackageRulesTest {
@@ -64,5 +64,25 @@ class PackageRulesTest {
     }
     assertTrue(seen.contains("subsystems.drive"), "the source was read");
     assertEquals(Set.of(), problems);
+  }
+
+  /** The robot runs on plain state machines: see DriveAction, and RobotContainer.periodic() for the loop. */
+  @Test
+  void nothingUsesTheCommandFramework() throws IOException {
+    var problems = new TreeSet<String>();
+    try (var files = Files.walk(Path.of("src"))) {
+      for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+        String name = file.getFileName().toString();
+        // This file names it, and DashboardButtonTest compares our button with WPILib's.
+        if (name.equals("PackageRulesTest.java") || name.equals("DashboardButtonTest.java")) continue;
+        String code = Files.readString(file).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        // BLine's builder, a library, insists on a Subsystem. Nothing is ever scheduled with it.
+        if (name.equals("BLinePaths.java")) {
+          code = code.replace("import edu.wpi.first.wpilibj2.command.Subsystem;", "");
+        }
+        if (code.contains("wpilibj2")) problems.add(name);
+      }
+    }
+    assertEquals(Set.of(), problems, "use a DriveAction or an enum of steps instead of a command");
   }
 }

@@ -19,7 +19,6 @@ import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.field.FieldGame;
 import java.io.File;
 import java.util.Map;
@@ -71,7 +70,7 @@ class DashboardContractTest {
   void release() {
     driver.setRightBumperButton(false);
     driver.setRightTriggerAxis(0);
-    CommandScheduler.getInstance().cancelAll();
+    robot.drivebase().control().cancelAll();
     pick();
     step(10);
   }
@@ -81,7 +80,7 @@ class DashboardContractTest {
       SimHooks.stepTiming(0.02);
       DriverStationSim.notifyNewData();
       DriverStation.refreshData();
-      CommandScheduler.getInstance().run();
+      robot.periodic();
     }
   }
 
@@ -102,7 +101,7 @@ class DashboardContractTest {
 
   @Test
   void everythingOnTheElasticLayoutsIsPublished() throws Exception {
-    CommandScheduler.getInstance().schedule(robot.startAutoCommand()); // publishes the start offset
+    robot.drivebase().control().request(robot.superstructure.autos.start()); // publishes the start offset
     step(1);
     var published = new TreeMap<String, String>();
     for (var topic : NetworkTableInstance.getDefault().getTopics()) {

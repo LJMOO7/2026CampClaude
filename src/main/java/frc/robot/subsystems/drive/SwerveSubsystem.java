@@ -15,8 +15,6 @@ import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.RoutePath;
 import frc.robot.Constants;
@@ -35,7 +33,7 @@ import swervelib.parser.SwerveParser;
 import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 import swervelib.telemetry.SwerveDriveTelemetry;
 
-public class SwerveSubsystem extends SubsystemBase {
+public class SwerveSubsystem {
 
   private final SwerveDrive swerveDrive;
   private final DriveOdometry odometry;
@@ -51,7 +49,7 @@ public class SwerveSubsystem extends SubsystemBase {
   private final BLinePaths blinePaths;
   private final DriveControl control;
   private final DriveAlignment alignment;
-  private final SwerveCommands commands;
+  private final TestActions testActions;
   /**
    * Enable vision odometry updates while driving.
    */
@@ -108,7 +106,7 @@ public class SwerveSubsystem extends SubsystemBase {
     paths = new DrivePaths(this);
     control = new DriveControl(this);
     alignment = new DriveAlignment(this);
-    commands = new SwerveCommands(this);
+    testActions = new TestActions(this);
     blinePaths = new BLinePaths(this, paths);
   }
 
@@ -170,7 +168,7 @@ public class SwerveSubsystem extends SubsystemBase {
     vision = new Vision();
   }
 
-  @Override
+  /** Once per loop, first: reads the sensors, updates the pose and publishes both. */
   public void periodic() {
     odometry.periodic(visionDriveTest ? vision : null);
     Logger.recordOutput("Drive/WantedState", wantedState());
@@ -197,12 +195,12 @@ public class SwerveSubsystem extends SubsystemBase {
   }
 
   /** Drives a path drawn in BLine Web, flipped for the red alliance. */
-  public Command followBLinePath(frc.robot.lib.BLine.Path path) {
+  public DriveAction followBLinePath(frc.robot.lib.BLine.Path path) {
     return blinePaths.followAuto(path);
   }
 
   /** Drives a route planned on the robot. It is in field coordinates and is not flipped. */
-  public Command followPath(RoutePath route) {
+  public DriveAction followPath(RoutePath route) {
     return blinePaths.followRoute(route);
   }
 
@@ -215,20 +213,8 @@ public class SwerveSubsystem extends SubsystemBase {
     return paths.startConstraints();
   }
 
-  public Command sysIdDriveMotorCommand() {
-    return commands.sysIdDriveMotorCommand();
-  }
-
-  public Command sysIdAngleMotorCommand() {
-    return commands.sysIdAngleMotorCommand();
-  }
-
-  public Command centerModulesCommand() {
-    return commands.centerModulesCommand();
-  }
-
-  public Command driveToDistanceCommand(double distanceInMeters, double speedInMetersPerSecond) {
-    return commands.driveToDistanceCommand(distanceInMeters, speedInMetersPerSecond);
+  public TestActions testActions() {
+    return testActions;
   }
 
   public void drive(Translation2d translation, double rotation, boolean fieldRelative) {
@@ -243,14 +229,13 @@ public class SwerveSubsystem extends SubsystemBase {
     swerveDrive.driveFieldOriented(velocity);
   }
 
-  public Command driveFieldOriented(Supplier<ChassisSpeeds> velocity) {
-    return run(() -> {
-      if (poseOnlyStopsWheels()) {
-        drivePoseOnly(velocity.get());
-        return;
-      }
-      driveFieldOriented(simFriction(simRamp(velocity.get())));
-    });
+  /** Field-relative stick speeds: they move the robot, or only its estimated position in pose-only driving. */
+  void driveFromSticks(ChassisSpeeds velocity) {
+    if (poseOnlyStopsWheels()) {
+      drivePoseOnly(velocity);
+      return;
+    }
+    driveFieldOriented(simFriction(simRamp(velocity)));
   }
 
   // Pose-only driving (Back toggles it): the wheels stay stopped and the sticks move only

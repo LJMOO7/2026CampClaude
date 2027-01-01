@@ -27,16 +27,17 @@ The Auto Chooser restores the last valid selection at startup. A fresh robot or 
 
 ## Adding a feature
 
-Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`. `PackageRulesTest` fails when a class uses a package it shouldn’t.
+Packages depend in one direction: `frc.robot` → `pather` → `subsystems/drive` → `pathing` → `field`. Any of them may use `util` and `Constants`. `PackageRulesTest` fails when a class uses a package it shouldn’t, or WPILib’s command framework, which this robot doesn’t use.
 
 | To change | Start in | Test with |
 | --- | --- | --- |
-| A button or trigger | `RobotContainer`; read new inputs in `DriverInputs` | `DriverControlsTest` |
+| A button or trigger | `RobotContainer`, whose `periodic()` is the whole robot loop in order; read new inputs in `DriverInputs` | `ModesAndButtonsTest`, `DriverControlsTest` |
+| Something new that takes the drive from the sticks | A `DriveAction`, started with `DriveControl.request`. Only one runs at a time. Give it an enum if it has steps, as `RouteDrive` does | `ModesAndButtonsTest`: what interrupts it, and what disabling does |
 | How the robot turns, aims or holds its heading | `subsystems/drive`: `DriveControl` decides what drives, `TurnController` how it turns to a target, `HeadingHold` how it keeps its heading | `AimTuningTest`, `HeadingHoldTest`, `DriveStateTest` |
 | Where a route goes | `pathing`; `TripPlanner` is the way in | `TripPlannerTest`, `AutoRouteTest`, and the route benchmark below |
 | What happens during a driver’s trip | `pather/RouteDrive`, or `DriverPather` for picking points and the page | `DriverPatherTest`, `TripPlanningTest` |
 | An auto | JSON in `src/main/deploy/autos`; new kinds of step in `AutoSequence` and `Autonomous` | `AutoSequenceTest`, `BLineAutoTest` |
-| What one subsystem tells another | Pass it in `RobotCoordinator`, as QuestNav gets the pose, instead of importing the other subsystem | That subsystem’s tests |
+| What one subsystem tells another | Pass it in `Superstructure`, as QuestNav gets the pose, instead of importing the other subsystem | That subsystem’s tests |
 | A tuning value | `Constants` | The test for whatever uses it |
 
 Dashboard and page topic names are used outside this code. `DashboardContractTest` fails when one on an Elastic layout or the field pather page goes missing.
@@ -92,7 +93,7 @@ a slow part or the end lower limits, as the existing paths do. Following gains a
 
 ## Loop timing
 
-Loops over 20 ms are counted in `Loop/20ms Overruns` on the dashboard. `Loop/Overrun Causes` says which part of the code took the longest in them, such as `Swerve 12, Memory cleanup 5`, and `Loop/Last Overrun` lists the time of every part in the latest one. The average and longest time of each part, every second, are under `LoopTiming` in the log and in AdvantageScope. AdvantageKit's own logging runs outside these; see `LoggedRobot/LogPeriodicMS`.
+Loops over 20 ms are counted in `Loop/20ms Overruns` on the dashboard. `Loop/Overrun Causes` says which part of the code took the longest in them, such as `Swerve 12, Memory cleanup 5`, and `Loop/Last Overrun` lists the time of every part in the latest one. The part called `Commands` is whatever has the drive: the driver, an auto or a trip. It keeps its old name so new logs compare with older ones. The average and longest time of each part, every second, are under `LoopTiming` in the log and in AdvantageScope. AdvantageKit's own logging runs outside these; see `LoggedRobot/LogPeriodicMS`.
 
 Status values sent every loop go through `Dashboard`, which skips repeats. Use `SmartDashboard` for anything the dashboard can also change.
 

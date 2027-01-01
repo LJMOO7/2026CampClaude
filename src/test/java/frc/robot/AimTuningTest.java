@@ -12,7 +12,6 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.subsystems.drive.GainSearch;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,7 +103,7 @@ class AimTuningTest {
     SimHooks.stepTiming(0.02);
     DriverStationSim.notifyNewData();
     DriverStation.refreshData();
-    CommandScheduler.getInstance().run();
+    container.periodic();
   }
 
   /** Aim error (deg) measured from where the robot is now. */
@@ -1394,15 +1393,15 @@ class AimTuningTest {
    * In Test mode (tuning only runs there), presses a Tuning button and steps until it
    * finishes (or maxSeconds). Returns the status.
    */
-  static String tune(edu.wpi.first.wpilibj2.command.Command button, double maxSeconds) {
+  static String tune(TestModeOnly button, double maxSeconds) {
     DriverStationSim.setTest(true);
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero)); // clear of the hub and walls
     for (int i = 0; i < 10; i++) step();
-    CommandScheduler.getInstance().schedule(button);
-    for (int i = 0; i < maxSeconds / 0.02 && button.isScheduled(); i++) step();
+    button.button().press(true);
+    for (int i = 0; i < maxSeconds / 0.02 && button.isRunning(); i++) step();
     return edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
   }
 
@@ -1410,12 +1409,12 @@ class AimTuningTest {
   void tuneButtonsStartLowAndTuneKpAndKd() throws Exception {
     setUp();
     try {
-      String aim = tune(container.coordinator.tuneAutoAim, 120);
+      String aim = tune(container.superstructure.tuneAutoAim, 120);
       System.out.println("TUNE AIM " + aim);
       assertTrue(aim.contains("done"), aim);
       assertTrue(turnSettings.aimKp > GainSearch.START_KP, "aim KP raised: " + turnSettings.aimKp);
       assertTrue(turnSettings.aimKd > 0, "aim KD tuned: " + turnSettings.aimKd);
-      String quick = tune(container.coordinator.tuneQuickTurn, 120);
+      String quick = tune(container.superstructure.tuneQuickTurn, 120);
       System.out.println("TUNE QUICK " + quick);
       assertTrue(quick.contains("done"), quick);
       assertTrue(turnSettings.quickTurnKp > GainSearch.START_KP, "quick KP raised: " + turnSettings.quickTurnKp);
@@ -1435,9 +1434,9 @@ class AimTuningTest {
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 10; i++) step();
-    CommandScheduler.getInstance().schedule(container.coordinator.tuneAutoAim);
+    container.superstructure.tuneAutoAim.button().press(true);
     boolean aimingOnTarget = false, facedAway = false, aimingOffTarget = false;
-    for (int i = 0; i < 120 / 0.02 && container.coordinator.tuneAutoAim.isScheduled(); i++) {
+    for (int i = 0; i < 120 / 0.02 && container.superstructure.tuneAutoAim.isRunning(); i++) {
       step();
       boolean aiming = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false);
       boolean onTarget = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/On Target", false);
@@ -1464,13 +1463,13 @@ class AimTuningTest {
   @Test
   void movingAStickStopsTuningAndPutsTheGainsBack() throws Exception {
     setUp();
-    tune(container.coordinator.tuneAutoAim, 1.5); // part way in
-    assertTrue(container.coordinator.tuneAutoAim.isScheduled(), "still tuning");
+    tune(container.superstructure.tuneAutoAim, 1.5); // part way in
+    assertTrue(container.superstructure.tuneAutoAim.isRunning(), "still tuning");
     driver.setLeftY(0.5);
     for (int i = 0; i < 3; i++) step();
     driver.setLeftY(0);
     String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-    assertFalse(container.coordinator.tuneAutoAim.isScheduled(), "stopped");
+    assertFalse(container.superstructure.tuneAutoAim.isRunning(), "stopped");
     assertTrue(status.contains("stopped") && status.contains("stick"), status);
     assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
     assertEquals(Constants.Aim.KD, turnSettings.aimKd, 1e-9);
@@ -1484,9 +1483,9 @@ class AimTuningTest {
     for (int i = 0; i < 10; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 25; i++) step();
-    for (var button : new edu.wpi.first.wpilibj2.command.Command[] {container.coordinator.tuneAutoAim, container.coordinator.tuneQuickTurn}) {
+    for (var button : new TestModeOnly[] {container.superstructure.tuneAutoAim, container.superstructure.tuneQuickTurn}) {
       Pose2d before = drive.getPose();
-      CommandScheduler.getInstance().schedule(button);
+      button.button().press(true);
       double mostTurn = 0, mostSpeed = 0;
       for (int i = 0; i < 100; i++) {
         step();
@@ -1495,14 +1494,14 @@ class AimTuningTest {
         mostSpeed = Math.max(mostSpeed, Math.hypot(v.vxMetersPerSecond, v.vyMetersPerSecond));
       }
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-      assertFalse(button.isScheduled(), "not running");
+      assertFalse(button.isRunning(), "not running");
       assertTrue(status.contains("only works in Test mode"), status);
       assertEquals(Constants.Aim.KP, turnSettings.aimKp, 1e-9);
       assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
       assertTrue(mostTurn < 2 && mostSpeed < 0.05, "didn't move: " + mostTurn + " deg/s, " + mostSpeed + " m/s");
       assertEquals(0, drive.getPose().getRotation().minus(before.getRotation()).getDegrees(), 1.0, "same heading");
       assertTrue(drive.getPose().getTranslation().getDistance(before.getTranslation()) < 0.02, "same place");
-      assertEquals(drive.getDefaultCommand(), drive.getCurrentCommand(), "sticks still drive");
+      assertEquals(null, drive.control().actionName(), "sticks still drive");
     }
   }
 
@@ -1511,12 +1510,12 @@ class AimTuningTest {
     setUp();
     var operator = new XboxControllerSim(1);
     try {
-      tune(container.coordinator.tuneQuickTurn, 1.5); // part way in
-      assertTrue(container.coordinator.tuneQuickTurn.isScheduled(), "still tuning");
+      tune(container.superstructure.tuneQuickTurn, 1.5); // part way in
+      assertTrue(container.superstructure.tuneQuickTurn.isRunning(), "still tuning");
       operator.setRightX(0.5);
       for (int i = 0; i < 3; i++) step();
       String status = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
-      assertFalse(container.coordinator.tuneQuickTurn.isScheduled(), "stopped");
+      assertFalse(container.superstructure.tuneQuickTurn.isRunning(), "stopped");
       assertTrue(status.contains("stopped") && status.contains("operator"), status);
       assertEquals(Constants.QUICK_TURN_KP, turnSettings.quickTurnKp, 1e-9);
       assertEquals(Constants.QUICK_TURN_KD, turnSettings.quickTurnKd, 1e-9);
@@ -1586,18 +1585,18 @@ class AimTuningTest {
     }
     double b = Constants.LEDs.BRIGHTNESS;
     for (int i = 0; i < 5; i++) step();
-    var shown = container.coordinator.leds.activeState();
-    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.coordinator.leds.sentPattern(), "teleop enabled (state " + shown + ")");
-    assertEquals(b, container.coordinator.leds.ledColor(0).green, 0.01, "teleop enabled: green on the strip");
-    assertEquals(0, container.coordinator.leds.ledColor(0).red, 0.01);
+    var shown = container.superstructure.leds.activeState();
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.superstructure.leds.sentPattern(), "teleop enabled (state " + shown + ")");
+    assertEquals(b, container.superstructure.leds.ledColor(0).green, 0.01, "teleop enabled: green on the strip");
+    assertEquals(0, container.superstructure.leds.ledColor(0).red, 0.01);
     DriverStationSim.setEnabled(false);
     for (int i = 0; i < 5; i++) step();
-    assertEquals(frc.robot.subsystems.leds.LEDEffect.RED, container.coordinator.leds.sentPattern(),
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.RED, container.superstructure.leds.sentPattern(),
         "disabled: red (the roboRIO keeps sending LED data while disabled)");
-    assertEquals(b, container.coordinator.leds.ledColor(0).red, 0.01);
+    assertEquals(b, container.superstructure.leds.ledColor(0).red, 0.01);
     DriverStationSim.setEnabled(true);
     for (int i = 0; i < 5; i++) step();
-    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.coordinator.leds.sentPattern());
+    assertEquals(frc.robot.subsystems.leds.LEDEffect.GREEN, container.superstructure.leds.sentPattern());
   }
 
   static void pressBack() {

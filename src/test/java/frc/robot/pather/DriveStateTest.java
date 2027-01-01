@@ -3,30 +3,24 @@ package frc.robot.pather;
 import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import edu.wpi.first.hal.AllianceStationID;
-import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.networktables.DoubleArrayPublisher;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj.simulation.SimHooks;
 import edu.wpi.first.wpilibj.simulation.XboxControllerSim;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import edu.wpi.first.wpilibj2.command.Commands;
-import frc.robot.RobotContainer;
+import frc.robot.RobotHarness;
+import frc.robot.subsystems.drive.DriveAction;
 import frc.robot.subsystems.drive.SwerveSubsystem;
 import frc.robot.subsystems.drive.SwerveSubsystem.DriveState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Exercise transitions through the same button loop, command requirements and physics used in sim. */
+/** Exercise transitions through the same buttons, drive ownership and physics used in sim. */
 class DriveStateTest {
-  private static final CommandScheduler scheduler = CommandScheduler.getInstance();
   private static final Pose2d START = new Pose2d(2, 2, Rotation2d.kZero);
   private static final Pose2d TARGET = new Pose2d(3.3, 2, Rotation2d.kZero);
   private static SwerveSubsystem drive;
@@ -35,42 +29,23 @@ class DriveStateTest {
 
   @BeforeAll
   static void startRobot() {
-    assertTrue(HAL.initialize(500, 0));
-    SimHooks.pauseTiming();
-    SimHooks.restartTiming();
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
-    DriverStationSim.notifyNewData();
-    drive = new RobotContainer().drivebase();
-    pad = new XboxControllerSim(0);
+    RobotHarness.start();
+    drive = RobotHarness.drive();
+    pad = RobotHarness.driver;
     picks = NetworkTableInstance.getDefault().getDoubleArrayTopic("/SmartDashboard/Pather/Request")
         .publish(PubSubOption.keepDuplicates(true));
   }
 
   private static void tick(int count) {
-    for (int i = 0; i < count; i++) {
-      SimHooks.stepTiming(0.02);
-      DriverStationSim.notifyNewData();
-      DriverStation.refreshData();
-      scheduler.run();
-    }
+    RobotHarness.step(count);
   }
 
   @BeforeEach
   void reset() {
-    scheduler.cancelAll();
-    pad.setPOV(-1);
-    pad.setRightBumperButton(false);
-    pad.setRightTriggerAxis(0);
-    pad.setRightX(0);
-    pad.setLeftY(0);
-    pad.setBButton(false);
-    pad.setBackButton(false);
-    drive.setPoseOnly(false);
+    RobotHarness.stopEverything();
     picks.set(new double[0]);
-    DriverStationSim.setEnabled(false);
     tick(3);
-    DriverStationSim.setEnabled(true);
+    RobotHarness.mode(RobotHarness.Mode.TELEOP);
     tick(3);
     drive.resetOdometry(START);
     drive.zeroSimVelocity();
@@ -199,71 +174,94 @@ class DriveStateTest {
     assertFalse(SmartDashboard.getBoolean("Pather/Active", true));
   }
 
+  /** Starts a trip and stops at the first loop of its final approach. */
+  private void startSettling() {
+    startTrip();
+    for (int i = 0; i < 200 && drive.currentState() != DRIVE_TO_POINT; i++) tick(1);
+    settling();
+  }
+
+  private void settling() {
+    assertEquals(PATHER_TRIP, drive.wantedState());
+    assertEquals(DRIVE_TO_POINT, drive.currentState());
+  }
+
+  private static double requestedVx() {
+    return swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj.vxMetersPerSecond;
+  }
+
   @Test
-  void drivingToAPointOwnsTheDriveUntilInterrupted() {
+  void settlingAtAPointOwnsTheDriveUntilInterrupted() {
     pressDown();
-    var correction = drive.control().driveToPoint(Commands.idle(drive));
-    scheduler.schedule(correction);
-    state(DRIVE_TO_POINT);
+    startSettling();
     pad.setRightTriggerAxis(1);
     pressDown();
-    state(DRIVE_TO_POINT);
+    settling();
+    pad.setBButton(true);
+    tick(2);
+    state(X_LOCK);
+    assertFalse(SmartDashboard.getBoolean("Pather/Active", true));
+  }
+
+  @Test
+  void aTripWaitsForWhateverElseHasTheDrive() {
+    var other = new DriveAction() {
+      @Override public String name() { return "Something else"; }
+      @Override public void start() {}
+      @Override public void update() {}
+      @Override public boolean done() { return false; }
+      @Override public void end(boolean interrupted) {}
+    };
+    assertTrue(drive.control().request(other));
     picks.set(new double[] {3, 1});
     tick(1);
     pad.setRightBumperButton(true);
     tick(1);
-    state(DRIVE_TO_POINT);
+    assertEquals("Drive is busy: Something else", SmartDashboard.getString("Pather/Status", ""));
+    assertTrue(drive.control().isRunning(other));
     pad.setBButton(true);
     tick(2);
     state(X_LOCK);
-    assertFalse(correction.isScheduled());
+    assertFalse(drive.control().isRunning(other));
   }
 
   @Test
-  void appendedPointBypassesSettlingOutputBeforeTheFinishCheck() {
-    boolean[] appended = {false};
-    var approach = drive.control().settleAt(() -> TARGET, () -> appended[0]);
-    var trip = drive.control().patherTrip(approach.andThen(Commands.idle(drive)));
-    scheduler.schedule(trip);
-    tick(1);
-    assertEquals(DRIVE_TO_POINT, drive.currentState());
+  void aPointAddedWhileSettlingSkipsThatLoopsSettlingRequest() {
+    startSettling();
     drive.driveFieldOriented(new edu.wpi.first.math.kinematics.ChassisSpeeds(3.6, 0, 0));
-    appended[0] = true;
+    picks.set(new double[] {5, 2});
     tick(1);
     state(PATHER_TRIP);
-    assertEquals(3.6, swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj.vxMetersPerSecond, 1e-6,
+    assertEquals(3.6, requestedVx(), 1e-6,
         "the hand-off must preserve the previous request instead of emitting a slow settling tick");
   }
 
   @Test
-  void pointControlReturnsToTripForTheNextLegAndDisableStopsBoth() {
-    var approach = drive.control().settleAt(() -> TARGET).withTimeout(0.1);
-    var trip = drive.control().patherTrip(approach.andThen(Commands.idle(drive)));
-    scheduler.schedule(trip);
-    tick(2);
-    assertEquals(PATHER_TRIP, drive.wantedState());
-    assertEquals(DRIVE_TO_POINT, drive.currentState());
-    assertTrue(swervelib.telemetry.SwerveDriveTelemetry.desiredChassisSpeedsObj.vxMetersPerSecond > 0.1);
+  void settlingReturnsToTheTripForTheNextLegAndDisableStopsBoth() {
+    startSettling();
+    tick(1);
+    settling();
+    assertTrue(requestedVx() > 0.1);
+    picks.set(new double[] {5, 2});
     tick(6);
     state(PATHER_TRIP);
-    DriverStationSim.setEnabled(false);
+    assertTrue(SmartDashboard.getBoolean("Pather/Active", false));
+    RobotHarness.mode(RobotHarness.Mode.DISABLED);
     tick(2);
     state(DRIVING);
-    assertFalse(trip.isScheduled());
+    assertFalse(SmartDashboard.getBoolean("Pather/Active", true));
   }
 
   @Test
-  void drivingToAPointCanBeCanceledAndDoesNotOverridePoseOnly() {
-    var point = drive.control().driveToPoint(Commands.idle(drive));
-    scheduler.schedule(point);
-    state(DRIVE_TO_POINT);
+  void settlingCanBeCanceledAndATripDoesNotOverridePoseOnly() {
+    startSettling();
     drive.setPoseOnly(true);
     tick(2);
-    assertFalse(point.isScheduled());
+    assertFalse(SmartDashboard.getBoolean("Pather/Active", true));
     state(POSE_ONLY);
-    scheduler.schedule(drive.control().driveToPoint(Commands.idle(drive)));
+    assertFalse(drive.control().requestTrip(new RouteDrive(drive, TARGET, text -> {})));
     tick(2);
     state(POSE_ONLY);
-    assertSame(drive.getDefaultCommand(), drive.getCurrentCommand());
+    assertNull(drive.control().actionName());
   }
 }
