@@ -5,7 +5,6 @@ import edu.wpi.first.math.geometry.Pose2d;
 
 /** Innovation test for the drive pose estimator's diagonal noise model. */
 public final class VisionInnovation {
-  public static final double LIMIT_1D = 6.63; // 99% chi-square, one measured axis
   public static final double LIMIT_3D = 11.34; // 99% chi-square, x, y and heading
 
   // WPILib does not expose the pose covariance. Use its default odometry noise

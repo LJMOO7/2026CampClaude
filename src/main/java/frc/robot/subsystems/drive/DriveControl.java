@@ -4,6 +4,7 @@ import static frc.robot.subsystems.drive.SwerveSubsystem.DriveState.*;
 
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
@@ -323,9 +324,13 @@ public final class DriveControl {
     return turns.guard.trippedWithin(seconds);
   }
 
+  /** The heading auto aim wants while an auto's path drives, if any. */
+  Optional<Rotation2d> pathAimHeading() {
+    return pathAutoAimRequested && turns.updateInZone() ? Optional.of(turns.facingHub()) : Optional.empty();
+  }
+
   public void aimDuringPath() {
     pathAutoAimRequested = true;
-    drive.setPathHeadingTarget(() -> turns.updateInZone() ? Optional.of(turns.facingHub()) : Optional.empty());
   }
 
   /** Run the same hub aim during an auto wait, while no path is controlling the wheels. */
@@ -359,7 +364,6 @@ public final class DriveControl {
   public void stopPathAutoAim() {
     pathAutoAimRequested = false;
     stopAimBetweenPaths();
-    drive.setPathHeadingTarget(Optional::empty);
   }
 
   /** The trip's last few centimetres: steer by position feedback, which settle does each loop, until endSettling. */

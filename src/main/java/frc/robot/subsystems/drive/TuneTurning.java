@@ -27,7 +27,7 @@ import java.util.function.BooleanSupplier;
 final class TuneTurning implements DriveAction {
   static final double PAUSE_SECONDS = 0.5; // still, between turns
   static final double TIMEOUT_SECONDS = 3.0; // a turn that hasn't settled by then is bad
-  static final double SETTLED_SECONDS = 0.5; // settled: within settledDegrees for this long
+  static final double SETTLED_SECONDS = 0.5; // settled: within toleranceDegrees for this long
   // Ends a trial early (as bad) once it has swung past the target this many times or this far, so gains
   // that are way off don't shake the robot for long.
   static final int MAX_CROSSINGS = 3;
@@ -48,9 +48,8 @@ final class TuneTurning implements DriveAction {
   // Settled within, and most it may swing past, in degrees: 1 for the quick turn, 2 for auto aim. Auto
   // aim's On Target tile allows 5, but its minimum push (Aim.MIN_TURN_DEG_PER_S) brings it within
   // Aim.SETTLE_DEGREES, so 2 is a fair test.
-  private final double settledDegrees, allowedSwingPast;
+  private final double toleranceDegrees;
   private int crossings;
-  private boolean oscillated;
   private double lastErrorSign;
   private GainSearch search;
   private double startKp, startKd;
@@ -75,8 +74,7 @@ final class TuneTurning implements DriveAction {
     this.operatorMoving = operatorMoving;
     this.quickTurn = quickTurn;
     this.name = quickTurn ? "Quick turn" : "Auto aim";
-    this.settledDegrees = quickTurn ? 1.0 : 2.0;
-    this.allowedSwingPast = quickTurn ? 1.0 : 2.0;
+    this.toleranceDegrees = quickTurn ? 1.0 : 2.0;
   }
 
   @Override
@@ -98,7 +96,7 @@ final class TuneTurning implements DriveAction {
   public void start() {
     startKp = quickTurn ? settings.quickTurnKp : settings.aimKp;
     startKd = quickTurn ? settings.quickTurnKd : settings.aimKd;
-    search = new GainSearch(100, 20, allowedSwingPast);
+    search = new GainSearch(100, 20, toleranceDegrees);
     setGains(search.kp(), search.kd());
     direction = 1;
     awaySide = 1;
@@ -113,23 +111,12 @@ final class TuneTurning implements DriveAction {
   @Override
   public void update() {
     double now = Timer.getFPGATimestamp();
-    if (driverMoving.getAsBoolean()) {
-      stopped = "driver moved a stick";
-      return;
-    }
-    if (operatorMoving.getAsBoolean()) {
-      stopped = "operator moved a stick";
-      return;
-    }
-    // Real robot only: the sim turns with maple-sim's simulated gyro, not the Pigeon 2.
-    if (RobotBase.isReal() && drivebase.isGyroDisconnected()) {
-      stopped = "gyro disconnected";
-      return;
-    }
-    if (!DriverStation.isTest()) {
-      stopped = "robot left Test mode";
-      return;
-    }
+    stopped = driverMoving.getAsBoolean() ? "driver moved a stick"
+        : operatorMoving.getAsBoolean() ? "operator moved a stick"
+        // Real robot only: the sim turns with maple-sim's simulated gyro, not the Pigeon 2.
+        : RobotBase.isReal() && drivebase.isGyroDisconnected() ? "gyro disconnected"
+        : !DriverStation.isTest() ? "robot left Test mode" : null;
+    if (stopped != null) return;
     if (step == Step.PAUSE) {
       drivebase.drive(new ChassisSpeeds());
       if (now - phaseStart >= PAUSE_SECONDS) {
@@ -153,7 +140,7 @@ final class TuneTurning implements DriveAction {
     drivebase.drive(new ChassisSpeeds(0, 0, rate));
     double errorDeg = Math.toDegrees(error);
     swingPast = Math.max(swingPast, -errorDeg * direction);
-    if (Math.abs(errorDeg) > settledDegrees) {
+    if (Math.abs(errorDeg) > toleranceDegrees) {
       lastOutside = now;
       double sign = Math.signum(errorDeg);
       if (lastErrorSign != 0 && sign != lastErrorSign) {
@@ -163,7 +150,6 @@ final class TuneTurning implements DriveAction {
     }
     boolean settled = now - lastOutside >= SETTLED_SECONDS;
     boolean wild = crossings >= MAX_CROSSINGS || swingPast > MAX_SWING_PAST_DEGREES;
-    oscillated = crossings >= MAX_CROSSINGS;
     if (settled || wild || now - phaseStart >= TIMEOUT_SECONDS) {
       finishTrial(now, settled);
     }
@@ -203,13 +189,12 @@ final class TuneTurning implements DriveAction {
     swingPast = 0;
     crossings = 0;
     lastErrorSign = 0;
-    oscillated = false;
   }
 
   private void finishTrial(double now, boolean settled) {
     double seconds = lastOutside - phaseStart;
     double kp = search.kp(), kd = search.kd();
-    search.report(settled, seconds, swingPast, oscillated);
+    search.report(settled, seconds, swingPast, crossings >= MAX_CROSSINGS);
     String result = settled ? String.format("%.2f s, %.1f° past", seconds, swingPast)
         : String.format("didn't settle, %.1f° past", swingPast);
     String verdict = search.lastSwung() ? "swings past"

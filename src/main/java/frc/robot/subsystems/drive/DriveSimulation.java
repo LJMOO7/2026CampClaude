@@ -8,7 +8,6 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Transform2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
-import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.Constants;
@@ -98,39 +97,6 @@ final class DriveSimulation {
       }
     } catch (ReflectiveOperationException | RuntimeException e) {
       DriverStation.reportWarning("Couldn't set up the sim field: " + e, false);
-    }
-  }
-
-  /**
-   * Sim only: the sim's field has three of the four trench walls (its list repeats the blue
-   * bottom one instead of adding the red top one), so the robot could drive through the red
-   * top trench. Adds the missing wall, the same size as the others.
-   */
-  @SuppressWarnings("unchecked")
-  static void addMissingTrenchWall() {
-    try {
-      var arena = swervelib.simulation.ironmaple.simulation.SimulatedArena.getInstance();
-      var field = swervelib.simulation.ironmaple.simulation.SimulatedArena.class.getDeclaredField("physicsWorld");
-      field.setAccessible(true);
-      var world = (org.dyn4j.world.World<org.dyn4j.dynamics.Body>) field.get(arena);
-      double x = 8.27 + Units.inchesToMeters(120.0) + Units.inchesToMeters(47.0 / 2);
-      double y = 4.035 + Units.inchesToMeters(73.0) + Units.inchesToMeters(47.0 / 2) + Units.inchesToMeters(6);
-      for (var body : world.getBodies()) {
-        var at = body.getTransform().getTranslation();
-        if (Math.abs(at.x - x) < 0.05 && Math.abs(at.y - y) < 0.05) {
-          return; // already there
-        }
-      }
-      var wall = new org.dyn4j.dynamics.Body();
-      wall.setMass(org.dyn4j.geometry.MassType.INFINITE);
-      var fixture = wall.addFixture(org.dyn4j.geometry.Geometry.createRectangle(
-          Units.inchesToMeters(53), Units.inchesToMeters(12)));
-      fixture.setFriction(0.6);
-      fixture.setRestitution(0.3);
-      wall.getTransform().setTranslation(x, y);
-      world.addBody(wall);
-    } catch (ReflectiveOperationException | RuntimeException e) {
-      DriverStation.reportWarning("Couldn't add the missing sim trench wall: " + e, false);
     }
   }
 

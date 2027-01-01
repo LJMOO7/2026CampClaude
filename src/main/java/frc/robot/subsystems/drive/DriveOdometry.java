@@ -68,21 +68,12 @@ final class DriveOdometry {
     this.simulation = simulation;
     driveIO = replay ? inputs -> {} : DriveIO.yagSl(swerveDrive);
     gyroIO = replay ? inputs -> {} : GyroIO.yagSl(swerveDrive);
-    if (RobotBase.isSimulation()) {
-      // In sim, resetOdometry also teleports the MapleSim chassis. Stop YAGSL's notifier
-      // once so the robot loop can safely reset just the public estimator when needed.
-      // YAGSL then uses five physics substeps per manual 20 ms update. Replay uses none.
-      swerveDrive.stopOdometryThread();
-    }
-    if (replay) {
-      slideOdometry = null;
-    } else if (RobotBase.isSimulation()) {
-      slideOdometry = SlideOdometry.install(swerveDrive);
-    } else {
-      swerveDrive.stopOdometryThread(); // not while its estimator is being replaced
-      slideOdometry = SlideOdometry.install(swerveDrive);
-      swerveDrive.setOdometryPeriod(0.02); // YAGSL's own setting; starts it again
-    }
+    // In sim, resetOdometry also teleports the MapleSim chassis, so the robot loop updates the odometry itself and
+    // can safely reset just the public estimator when needed. YAGSL then uses five physics substeps per manual
+    // 20 ms update. Replay uses none. On hardware the thread only stops while its estimator is being replaced.
+    swerveDrive.stopOdometryThread();
+    slideOdometry = replay ? null : SlideOdometry.install(swerveDrive);
+    if (RobotBase.isReal()) swerveDrive.setOdometryPeriod(0.02); // YAGSL's own setting; starts it again
   }
 
   void periodic(Vision vision) {

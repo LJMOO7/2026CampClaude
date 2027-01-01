@@ -29,7 +29,6 @@ import org.littletonrobotics.junction.wpilog.WPILOGReader;
 import org.littletonrobotics.junction.wpilog.WPILOGWriter;
 
 public class Robot extends LoggedRobot {
-  private static Robot instance;
   private RobotContainer m_robotContainer;
   private final PageKeyboard pageKeyboard;
 
@@ -70,7 +69,6 @@ public class Robot extends LoggedRobot {
 
   /** @param services false in tests: no log and no web server */
   Robot(boolean services) {
-    instance = this;
     // Before anything reads a button: the controllers aren't known until the Driver Station connects.
     DriverStation.silenceJoystickConnectionWarning(true);
     setLoopWarning(this, LOOP_WARNING_SECONDS);
@@ -116,10 +114,6 @@ public class Robot extends LoggedRobot {
   /** For tests. */
   frc.robot.subsystems.drive.SwerveSubsystem drivebase() {
     return m_robotContainer.drivebase();
-  }
-
-  public static Robot getInstance() {
-    return instance;
   }
 
   @Override

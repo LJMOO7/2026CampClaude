@@ -29,6 +29,11 @@ public final class AvoidObstacles {
       return new double[] {dx * Math.cos(t) - dy * Math.sin(t), dx * Math.sin(t) + dy * Math.cos(t)};
     }
 
+    /** A thin post can't be grazed: a few cm of tracking error puts the robot's edge on it. */
+    double padding() {
+      return hx < 0.1 && hy > 0.3 ? POST_MARGIN : 0;
+    }
+
     /** A direction in the box's frame turned back to the field's. */
     double[] toField(double nx, double ny) {
       double t = Math.toRadians(degrees);
@@ -101,15 +106,15 @@ public final class AvoidObstacles {
     return List.copyOf(all);
   }
 
-  /**
-   * Reefscape's rectangular obstacles, measured off the field render (17.55 x 8.05 m): the
-   * connector between the barges and the four slanted coral stations (the reefs are hexagons, {@link #REEFS}).
-   */
   /** Reefscape's reef centres; each is a regular hexagon, point up, REEF_RADIUS from centre to corner. */
   public static final double[][] REEFS = {{4.48, 4.03}, {13.07, 4.03}};
 
   public static final double REEF_RADIUS = 0.97;
 
+  /**
+   * Reefscape's rectangular obstacles, measured off the field render (17.55 x 8.05 m): the
+   * connector between the barges and the four slanted coral stations (the reefs are hexagons, {@link #REEFS}).
+   */
   public static List<Box> reefscape() {
     var all = new java.util.ArrayList<Box>();
     all.add(new Box(8.79, 4.03, 0.175, 0.175, 0)); // the square between the two barges (the barges are not obstacles)
@@ -146,7 +151,7 @@ public final class AvoidObstacles {
   private static final double TURN_BRAKE_RAD_PER_SEC_SQUARED = 12.0;
   private record Contact(double distance, double nx, double ny, Box box) {
     double padding() {
-      return box != null && box.hx < 0.1 && box.hy > 0.3 ? POST_MARGIN : 0;
+      return box == null ? 0 : box.padding();
     }
   }
 
@@ -180,9 +185,7 @@ public final class AvoidObstacles {
       // bumperReach is for the robot's heading in the field's frame. A box turned off the axes meets
       // the robot at another angle, so use the corner-to-centre distance, the worst case for any heading.
       double reach = bumperReach > 0 && b.degrees % 90 != 0 ? Math.max(bumperReach, CORNER_REACH) : bumperReach;
-      // A thin post can't be grazed: a few cm of tracking error puts the robot's edge on it.
-      double pad = b.hx < 0.1 && b.hy > 0.3 ? POST_MARGIN : 0;
-      best = Math.min(best, Math.min(distance - radius, face - reach) - pad);
+      best = Math.min(best, Math.min(distance - radius, face - reach) - b.padding());
     }
     return best;
   }

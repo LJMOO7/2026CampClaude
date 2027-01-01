@@ -12,6 +12,15 @@ import java.util.List;
 final class RouteGeometry {
   private RouteGeometry() {}
 
+  /** True if the point is in the box {x min, y min, x max, y max}, edges included. */
+  static boolean inside(double[] box, double x, double y) {
+    return x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
+  }
+
+  static List<Translation2d> points(List<Pose2d> poses) {
+    return poses.stream().map(Pose2d::getTranslation).toList();
+  }
+
   /**
    * Metres of path wasted near the targets: a clean pass through a point (even round a corner) spends
    * about 2 m of path within 1 m of it; overshooting and swinging back round spends more. That's a loop.
@@ -68,10 +77,7 @@ final class RouteGeometry {
 
   /** How many times the path crosses itself (a loop). */
   static int selfCrossings(List<Pose2d> poses) {
-    List<Translation2d> pts = new ArrayList<>();
-    for (var p : poses) {
-      pts.add(p.getTranslation());
-    }
+    var pts = points(poses);
     int n = 0;
     for (int i = 0; i + 1 < pts.size(); i++) {
       for (int j = i + 2; j + 1 < pts.size(); j++) {
@@ -103,13 +109,10 @@ final class RouteGeometry {
     return n;
   }
 
-  /** Length plus how much a leg turns (squared, so one hook costs more than a gentle arc), and the turn onward at its end. */
+  /** Length plus how much a leg turns (squared, so one hook costs more than a gentle arc), and the turn onward at its end if {@code out} isn't null. */
   static double approachCost(List<Translation2d> leg, Translation2d out) {
     var r = RouteSmoothing.resample(leg, 0.3);
-    double cost = 0;
-    for (int i = 1; i < r.size(); i++) {
-      cost += r.get(i).getDistance(r.get(i - 1));
-    }
+    double cost = length(r);
     for (int i = 1; i + 1 < r.size(); i++) {
       double t = r.get(i + 1).minus(r.get(i)).getAngle().minus(r.get(i).minus(r.get(i - 1)).getAngle()).getRadians();
       cost += 3 * t * t;
@@ -163,14 +166,12 @@ final class RouteGeometry {
   static boolean overOtherBump(Translation2d a, Translation2d b) {
     int steps = (int) Math.ceil(a.getDistance(b) / 0.1);
     for (double[] k : Constants.AutoStart.bumps()) {
-      boolean aOn = a.getX() >= k[0] && a.getX() <= k[2] && a.getY() >= k[1] && a.getY() <= k[3];
-      boolean bOn = b.getX() >= k[0] && b.getX() <= k[2] && b.getY() >= k[1] && b.getY() <= k[3];
-      if (aOn || bOn) {
+      if (inside(k, a.getX(), a.getY()) || inside(k, b.getX(), b.getY())) {
         continue;
       }
       for (int i = 0; i <= steps; i++) {
         var p = a.interpolate(b, steps == 0 ? 0 : (double) i / steps);
-        if (p.getX() >= k[0] && p.getX() <= k[2] && p.getY() >= k[1] && p.getY() <= k[3]) {
+        if (inside(k, p.getX(), p.getY())) {
           return true;
         }
       }
@@ -184,7 +185,7 @@ final class RouteGeometry {
     return Math.abs(in.getAngle().minus(out.getAngle()).getRadians());
   }
 
-  static double length2(List<Translation2d> line) {
+  static double length(List<Translation2d> line) {
     double sum = 0;
     for (int i = 1; i < line.size(); i++) {
       sum += line.get(i).getDistance(line.get(i - 1));
@@ -251,10 +252,7 @@ final class RouteGeometry {
     Translation2d start = a.get(ia), end = b.get(ib);
     Translation2d control = corner.times(2).minus(start.plus(end).times(0.5)); // the apex is the corner
     List<Translation2d> out = new ArrayList<>(a.subList(0, ia));
-    for (int k = 0; k <= 8; k++) {
-      double t = k / 8.0;
-      out.add(start.times((1 - t) * (1 - t)).plus(control.times(2 * t * (1 - t))).plus(end.times(t * t)));
-    }
+    RouteSmoothing.addCurve(out, start, control, end);
     out.addAll(b.subList(ib + 1, b.size()));
     return out;
   }
@@ -269,8 +267,8 @@ final class RouteGeometry {
     return from.getDistance(to) > 1e-6 ? to.minus(from).getAngle().getRadians() : 0;
   }
 
-  /** Sum of squared turns per 0.35 m step: a sharp corner costs far more than the same turn spread out. */
-  static double sharpness(List<Pose2d> raw) {
+  /** The first and last points, and those between that are at least 0.35 m apart. */
+  private static List<Translation2d> thinned(List<Pose2d> raw) {
     List<Translation2d> p = new ArrayList<>();
     p.add(raw.get(0).getTranslation());
     for (var q : raw) {
@@ -279,9 +277,15 @@ final class RouteGeometry {
       }
     }
     p.add(raw.get(raw.size() - 1).getTranslation());
+    return p;
+  }
+
+  /** Sum of squared turns per 0.35 m step: a sharp corner costs far more than the same turn spread out. */
+  static double sharpness(List<Pose2d> raw) {
+    var p = thinned(raw);
     double sum = 0;
     for (int i = 1; i < p.size() - 1; i++) {
-      double dt = edu.wpi.first.math.MathUtil.angleModulus(direction(p.get(i), p.get(i + 1))
+      double dt = MathUtil.angleModulus(direction(p.get(i), p.get(i + 1))
           - direction(p.get(i - 1), p.get(i)));
       sum += dt * dt;
     }
@@ -293,32 +297,17 @@ final class RouteGeometry {
     return roughness(poses) + CURVE_WEIGHT * sharpness(poses);
   }
 
-  static double length(List<Pose2d> poses) {
-    double sum = 0;
-    for (int i = 1; i < poses.size(); i++) {
-      sum += poses.get(i).getTranslation().getDistance(poses.get(i - 1).getTranslation());
-    }
-    return sum;
-  }
-
   /**
    * How much a path turns, wobbles (swings one way then the other) and bends tighter than the
    * robot should corner, judged every 0.35 m so spline noise doesn't count. Lower is smoother.
    */
   static double roughness(List<Pose2d> raw) {
-    List<Translation2d> p = new ArrayList<>();
-    p.add(raw.get(0).getTranslation());
-    for (var q : raw) {
-      if (q.getTranslation().getDistance(p.get(p.size() - 1)) >= 0.35) {
-        p.add(q.getTranslation());
-      }
-    }
-    p.add(raw.get(raw.size() - 1).getTranslation());
+    var p = thinned(raw);
     double turn = 0, wobble = 0, tight = 0, lastSign = 0;
     for (int i = 1; i < p.size() - 1; i++) {
       double h1 = direction(p.get(i - 1), p.get(i));
       double h2 = direction(p.get(i), p.get(i + 1));
-      double dt = edu.wpi.first.math.MathUtil.angleModulus(h2 - h1);
+      double dt = MathUtil.angleModulus(h2 - h1);
       turn += Math.abs(dt);
       double span = (p.get(i - 1).getDistance(p.get(i)) + p.get(i).getDistance(p.get(i + 1))) / 2;
       tight += Math.max(0, Math.abs(dt) / Math.max(span, 1e-6) - 2.0);
@@ -356,11 +345,7 @@ final class RouteGeometry {
     for (int i = 1; i < dense.size(); i++) {
       Translation2d mid = dense.get(i).plus(dense.get(i - 1)).div(2);
       double seg = dense.get(i).getDistance(dense.get(i - 1));
-      boolean bump = false;
-      for (double[] b : Constants.AutoStart.bumps()) {
-        bump |= mid.getX() >= b[0] && mid.getX() <= b[2] && mid.getY() >= b[1] && mid.getY() <= b[3];
-      }
-      total += seg * (bump ? 1 + Constants.AutoStart.BUMP_COST : 1);
+      total += seg * (AutoRoute.onBump(mid.getX(), mid.getY()) ? 1 + Constants.AutoStart.BUMP_COST : 1);
     }
     return total;
   }

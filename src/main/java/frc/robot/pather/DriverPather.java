@@ -65,12 +65,12 @@ public final class DriverPather {
     }
     // Numbered from the low-Y (right-hand wall side in the blue-left view) end of the field.
     // Rebuilt only: Crescendo has no trenches or bumps.
-    for (var side : FieldGame.crescendo() ? new String[0][] : new String[][] {{"Blue", "4.6255"}, {"Red", "11.915"}}) {
-      double x = Double.parseDouble(side[1]);
-      SPOTS.put(side[0] + " Trench 1", new Translation2d(x, 0.8));
-      SPOTS.put(side[0] + " Bump 1", new Translation2d(x, 2.5));
-      SPOTS.put(side[0] + " Bump 2", new Translation2d(x, 5.55));
-      SPOTS.put(side[0] + " Trench 2", new Translation2d(x, 7.3));
+    for (double x : FieldGame.crescendo() ? new double[0] : new double[] {4.6255, 11.915}) {
+      String side = x < Constants.Field.LENGTH / 2 ? "Blue" : "Red";
+      SPOTS.put(side + " Trench 1", new Translation2d(x, 0.8));
+      SPOTS.put(side + " Bump 1", new Translation2d(x, 2.5));
+      SPOTS.put(side + " Bump 2", new Translation2d(x, 5.55));
+      SPOTS.put(side + " Trench 2", new Translation2d(x, 7.3));
     }
   }
   private static final Translation2d NO_SPOT = new Translation2d(-1, -1);
@@ -83,11 +83,11 @@ public final class DriverPather {
   private final double startedAt = edu.wpi.first.wpilibj.Timer.getFPGATimestamp();
   private final SendableChooser<Translation2d> spotChooser = new SendableChooser<>();
   private Translation2d lastSpot = NO_SPOT;
+  /** The trip started last, until the loop after it ends. */
   private RouteDrive trip;
   private Translation2d target;
   /** Points picked during a trip, driven to one after another once the target is reached. */
   private final java.util.ArrayList<Translation2d> later = new java.util.ArrayList<>();
-  private RouteDrive active;
   private int drawnQueue;
   private boolean rbReleased;
   /**
@@ -348,8 +348,7 @@ public final class DriverPather {
     var route = new java.util.ArrayList<Translation2d>();
     route.add(target);
     route.addAll(later);
-    active = new RouteDrive(drive, goal, this::status).through(route, this::passedPoint);
-    trip = active;
+    trip = new RouteDrive(drive, goal, this::status).through(route, this::passedPoint);
     drive.control().requestTrip(trip);
   }
 
@@ -361,7 +360,7 @@ public final class DriverPather {
       // Picked while driving: keep going and visit this point after the current one.
       Translation2d added = snap(new Translation2d(xy[0], xy[1]));
       later.add(added);
-      if (active != null) active.append(added);
+      trip.append(added);
       showQueue();
       status("Point added · " + later.size() + " more after this one");
       return;
@@ -460,8 +459,8 @@ public final class DriverPather {
         return;
       }
       if (pressed) {
-        if (active != null && active.canSkip()) {
-          active.skip();
+        if (trip.canSkip()) {
+          trip.skip();
           if (!later.isEmpty()) show(later.remove(0));
           status("Skipped a point · " + later.size() + " more after this one");
         } else {
@@ -471,8 +470,8 @@ public final class DriverPather {
       }
       return;
     }
-    if (active != null) {
-      active = null;
+    if (trip != null) {
+      trip = null;
       preview(); // the trip stopped: show the plan again
     }
     if (pressed) {

@@ -70,7 +70,6 @@ final class Superstructure {
     SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount.button());
     SmartDashboard.putString("Tuning/Status",
         "In Test mode (enabled, 1 m clear), press Tune Auto Aim or Tune Quick Turn.");
-    DriverStation.silenceJoystickConnectionWarning(true);
   }
 
   /** First in the loop: every subsystem reads its sensors and publishes. */

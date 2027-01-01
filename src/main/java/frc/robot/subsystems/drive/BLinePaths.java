@@ -162,7 +162,7 @@ public final class BLinePaths {
 
   private void send(ChassisSpeeds speeds) {
     if (keepRolling) return;
-    var heading = followingAuto ? wheels.pathHeadingTarget() : Optional.<Rotation2d>empty();
+    var heading = followingAuto ? drive.control().pathAimHeading() : Optional.<Rotation2d>empty();
     if (heading.isPresent()) {
       // Auto Aim turns the robot; BLine keeps the translation. Done here and not with BLine's own
       // rotation override, which is one global switch that would outlive a cancelled auto.

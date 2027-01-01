@@ -44,27 +44,22 @@ public final class BezierRoute {
     }
     for (int round = 0; round <= MAX_ADDED; round++) {
       var handles = handles(anchors);
-      int bad = badLeg(anchors, handles);
-      if (bad < 0) {
-        int longest = -1;
+      int leg = badLeg(anchors, handles);
+      if (leg < 0) {
         double len = MAX_LEG;
         for (int i = 0; i + 1 < anchors.size(); i++) {
           if (at.get(i + 1) - at.get(i) >= 2 && anchors.get(i).getDistance(anchors.get(i + 1)) > len) {
             len = anchors.get(i).getDistance(anchors.get(i + 1));
-            longest = i;
+            leg = i;
           }
         }
-        if (longest < 0) return build(anchors, handles, at, planned, limits);
-        int mid = (at.get(longest) + at.get(longest + 1)) / 2;
-        anchors.add(longest + 1, guide.get(mid).getTranslation());
-        at.add(longest + 1, mid);
-        continue;
+        if (leg < 0) return build(anchors, handles, at, planned, limits);
+      } else if (at.get(leg + 1) - at.get(leg) < 2) {
+        return null;
       }
-      int ia = at.get(bad), ib = at.get(bad + 1);
-      if (ib - ia < 2) return null;
-      int mid = (ia + ib) / 2;
-      anchors.add(bad + 1, guide.get(mid).getTranslation());
-      at.add(bad + 1, mid);
+      int mid = (at.get(leg) + at.get(leg + 1)) / 2;
+      anchors.add(leg + 1, guide.get(mid).getTranslation());
+      at.add(leg + 1, mid);
     }
     return null;
   }
@@ -182,8 +177,7 @@ public final class BezierRoute {
     for (int i = 1; i + 1 < a.size(); i++) {
       Translation2d in = unit(a.get(i).minus(a.get(i - 1))), out = unit(a.get(i + 1).minus(a.get(i)));
       if (Math.toDegrees(Math.abs(in.getAngle().minus(out.getAngle()).getRadians())) > HAIRPIN_DEGREES) {
-        zones.add(new RoutePath.Zone(i - 0.6, i + 0.6, new PathLimits(HAIRPIN_SPEED,
-            limits.maxAccelerationMPSSq(), limits.maxAngularVelocityRadPerSec(), limits.maxAngularAccelerationRadPerSecSq())));
+        zones.add(new RoutePath.Zone(i - 0.6, i + 0.6, limits.withSpeed(HAIRPIN_SPEED)));
       }
     }
     var turns = new ArrayList<RoutePath.Turn>();

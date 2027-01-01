@@ -4,6 +4,8 @@
 
 package frc.robot.subsystems.drive;
 
+import static frc.robot.util.Dashboard.round;
+
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -296,11 +298,6 @@ final class TurnController {
     double limit = ownTurnLimit(settings.aimMaxTurnRate);
     lastAimTurnRate = MathUtil.clamp(turnRate, -limit, limit);
     return lastAimTurnRate;
-  }
-
-  private static double round(double value, int decimals) {
-    double scale = Math.pow(10, decimals);
-    return Math.round(value * scale) / scale;
   }
 
   boolean onTarget() {

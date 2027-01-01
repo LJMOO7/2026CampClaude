@@ -42,7 +42,7 @@ public final class GainSearch {
   private double bestKp = Double.NaN, bestKd = Double.NaN, bestSeconds = Double.POSITIVE_INFINITY;
   private double bestScore = Double.POSITIVE_INFINITY, lastScore = Double.POSITIVE_INFINITY;
   private int trials = 0, notFaster = 0;
-  private boolean lastGood, lastBetter, lastSwung;
+  private boolean lastBetter, lastSwung;
 
   public GainSearch(double maxKp, double maxKd, double maxSwingPastDegrees) {
     this.maxKp = maxKp;
@@ -59,7 +59,6 @@ public final class GainSearch {
   public double bestKd() { return bestKd; }
   public double bestSeconds() { return bestSeconds; }
   public int trials() { return trials; }
-  boolean lastGood() { return lastGood; }
   public boolean lastBetter() { return lastBetter; }
   public boolean lastSwung() { return lastSwung; }
 
@@ -74,12 +73,12 @@ public final class GainSearch {
   public void report(boolean settled, double seconds, double swingPastDegrees, boolean oscillated) {
     trials++;
     lastSwung = oscillated || swingPastDegrees > maxSwingPastDegrees;
-    lastGood = settled && !lastSwung;
+    boolean good = settled && !lastSwung;
     double score = seconds + SWING_PENALTY * Math.max(0, swingPastDegrees);
-    lastBetter = lastGood && score < bestScore * MIN_IMPROVEMENT;
+    lastBetter = good && score < bestScore * MIN_IMPROVEMENT;
     // Better than the trial before it: still improving, even if an earlier trial got lucky.
-    boolean improving = lastGood && score < lastScore * MIN_IMPROVEMENT;
-    lastScore = lastGood ? score : Double.POSITIVE_INFINITY;
+    boolean improving = good && score < lastScore * MIN_IMPROVEMENT;
+    lastScore = good ? score : Double.POSITIVE_INFINITY;
     if (lastBetter) {
       notFaster = 0;
       bestKp = kp;
@@ -100,7 +99,7 @@ public final class GainSearch {
       case ADD_KD:
         if (lastSwung) {
           addKd();
-        } else if (lastGood) {
+        } else if (good) {
           raiseKp(); // damped: see if more KP is faster now
         } else {
           trimKd(); // so much damping it's too slow: stop here

@@ -110,7 +110,7 @@ public class OpenTrapDoor {
   }
 
   public boolean isAgitating() {
-    return currentState == CurrentState.AGITATING_IN || currentState == CurrentState.AGITATING_OUT;
+    return wantedState == WantedState.AGITATE;
   }
 
   public void periodic() {
@@ -170,17 +170,13 @@ public class OpenTrapDoor {
   public void reachSetpoint(double setPoint) {
     wantedState = setPoint == Constants.TrapDoor.kClosedPosition ? WantedState.CLOSED : WantedState.POSITION;
     currentState = wantedState == WantedState.CLOSED ? CurrentState.CLOSED : CurrentState.POSITIONING;
-    applySetpoint(setPoint);
+    m_setpoint = setPoint;
   }
 
   private void swing(boolean inward) {
     currentState = inward ? CurrentState.AGITATING_IN : CurrentState.AGITATING_OUT;
     nextSwing = Timer.getFPGATimestamp() + Constants.TrapDoor.kAgitateSeconds;
-    applySetpoint(inward ? Constants.TrapDoor.kAgitatePosition : Constants.TrapDoor.kOpenPosition);
-  }
-
-  private void applySetpoint(double setPoint) {
-    m_setpoint = setPoint;
+    m_setpoint = inward ? Constants.TrapDoor.kAgitatePosition : Constants.TrapDoor.kOpenPosition;
   }
 
   /**

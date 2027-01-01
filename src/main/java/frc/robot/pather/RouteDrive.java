@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-/** One correction or driver trip. Only a successful correction may hand off to a moving auto. */
+/** A driver's trip through the picked points: plans on a background thread, follows the route and settles on the last point. */
 final class RouteDrive implements DriveAction {
   /** START and the two waits keep each hand-over a loop apart, which the drive timing was tuned with. */
   private enum Step { START, FIRST_PLAN, PLANNING, FOLLOWING, START_SETTLING, SETTLING, PLAN_NEXT_LOOP, PLAN }
@@ -48,8 +48,7 @@ final class RouteDrive implements DriveAction {
   private static final double HANDOFF_SECONDS = 0.14;
   private static final double MAX_HANDOFF_METERS = 0.5;
   private final SwerveSubsystem drive;
-  private Pose2d goal;
-  /** Points to pass through, the last being the goal. Only used for a driver's trip. */
+  /** Points still to pass through, the last being where it stops. */
   private final java.util.ArrayList<Translation2d> points = new java.util.ArrayList<>();
   private Runnable passed = () -> {};
   private boolean replan;
@@ -82,7 +81,6 @@ final class RouteDrive implements DriveAction {
   RouteDrive(SwerveSubsystem drive, Pose2d goal, Consumer<String> status) {
     this.drive = drive;
     planner = new TripPlanner(drive::getFieldVelocity);
-    this.goal = goal;
     finalHeading = goal.getRotation();
     this.status = status;
     points.add(goal.getTranslation());
@@ -92,7 +90,6 @@ final class RouteDrive implements DriveAction {
   RouteDrive through(java.util.List<Translation2d> route, Runnable passed) {
     points.clear();
     points.addAll(route);
-    goal = new Pose2d(points.get(points.size() - 1), goal.getRotation());
     this.passed = passed;
     return this;
   }
@@ -116,7 +113,6 @@ final class RouteDrive implements DriveAction {
   /** Append a destination without interrupting the current follower. */
   void append(Translation2d point) {
     points.add(point);
-    goal = new Pose2d(point, goal.getRotation());
     if (!canExtend) replan = true;
     else if (!legByLeg || points.size() == 2) extend = true;
     attempts = 0;
@@ -280,7 +276,7 @@ final class RouteDrive implements DriveAction {
 
   /** The next point for an individual leg, or the final destination for a combined path. */
   private Translation2d aim() {
-    return legByLeg && points.size() > 1 ? points.get(0) : goal.getTranslation();
+    return points.get(legByLeg ? 0 : points.size() - 1);
   }
 
   /**
@@ -355,8 +351,10 @@ final class RouteDrive implements DriveAction {
     }
     moving = replan; // a point was added on the way: plan on the move, don't brake
     replan = false;
-    if (!moving) stop();
-    if (!moving) status.accept("Planning");
+    if (!moving) {
+      stop();
+      status.accept("Planning");
+    }
     Pose2d from = drive.getPose();
     if (moving) { // where the robot will be by the time the route is ready
       var v = drive.getFieldVelocity();
@@ -465,25 +463,19 @@ final class RouteDrive implements DriveAction {
       discardExtension();
       replan = true;
     }
-    boolean wentPast = points.size() > 1 && wentPast(points.get(0));
-    if (points.size() > 1 && legByLeg
-        && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
-      planner.passed(points.remove(0)); // through this point: on to the next without stopping
-      retriedCombined = false;
-      attempts = 0;
-      elapsed.restart();
-      discardExtension();
-      replan = true; // ends the follower now so the next leg is planned on the move
-      passed.run();
-      showRoute();
-      return;
-    }
-    if (points.size() > 1 && !legByLeg
-        && (wentPast || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
+    if (points.size() > 1 && (wentPast(points.get(0))
+        || drive.getPose().getTranslation().getDistance(points.get(0)) < VIA_RADIUS)) {
       planner.passed(points.remove(0));
       elapsed.restart(); // the time limit is per leg
+      if (legByLeg) { // on to the next without stopping: end the follower so the next leg is planned on the move
+        retriedCombined = false;
+        attempts = 0;
+        discardExtension();
+        replan = true;
+      }
       passed.run();
       showRoute();
+      if (legByLeg) return;
     }
     reached = points.size() == 1 && arrived();
     if (!reached && elapsed.hasElapsed(Constants.AutoStart.MAX_DRIVE_SECONDS)) {

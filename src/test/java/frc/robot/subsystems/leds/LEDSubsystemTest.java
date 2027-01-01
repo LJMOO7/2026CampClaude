@@ -214,16 +214,16 @@ class LEDSubsystemTest {
   }
 
   @Test
-  void customPatternShowsAtMechanismPriority() {
+  void swerveLockShowsAtMechanismPriority() {
     leds.set(LEDState.TELEOP, true);
-    leds.setCustomPattern(LEDEffect.HOT_PINK);
+    leds.set(LEDState.SWERVE_LOCK, true);
     update();
-    assertSent(LEDEffect.HOT_PINK);
+    assertSent(LEDEffect.LARSON_SCANNER_RED);
     leds.set(LEDState.AIMING, true); // alignment beats mechanism
     update();
     assertSent(LEDEffect.YELLOW);
     leds.set(LEDState.AIMING, false);
-    leds.clearCustomPattern();
+    leds.set(LEDState.SWERVE_LOCK, false);
     update();
     assertSent(LEDEffect.GREEN);
   }

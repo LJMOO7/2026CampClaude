@@ -4,6 +4,8 @@
 
 package frc.robot;
 
+import static frc.robot.util.Dashboard.round;
+
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -256,7 +258,7 @@ final class Autonomous {
   /** Shows the chosen auto, sets the pose to its start if it should, and returns its steps. */
   private List<AutoSequence.Step> prepare() {
     String name = selectedAuto();
-    if (name == null || NO_AUTO.equals(name)) {
+    if (name.equals(NO_AUTO)) {
       SmartDashboard.putString("Auto/Start Status", "No auto selected");
       return List.of();
     }
@@ -324,10 +326,5 @@ final class Autonomous {
       return remembered;
     }
     return fallback;
-  }
-
-  private static double round(double value, int decimals) {
-    double scale = Math.pow(10, decimals);
-    return Math.round(value * scale) / scale;
   }
 }

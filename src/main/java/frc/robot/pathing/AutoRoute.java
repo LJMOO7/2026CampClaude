@@ -51,12 +51,7 @@ public final class AutoRoute {
 
   /** True if that field point is on open ground on the grid. */
   public boolean isFree(double x, double y) {
-    return free(blocked, x, y);
-  }
-
-  /** True if the straight line between the two field points is on open ground. */
-  public boolean isClear(Translation2d a, Translation2d b) {
-    return lineFree(blocked, a, b);
+    return x >= 0 && y >= 0 && x < cols() * node && y < rows() * node && !blocked[row(y)][col(x)];
   }
 
   /**
@@ -89,9 +84,9 @@ public final class AutoRoute {
   }
 
   /** True if the point is on a bump (the ramps either side of a hub). */
-  private static boolean onBump(double x, double y) {
+  static boolean onBump(double x, double y) {
     for (double[] b : Constants.AutoStart.bumps()) {
-      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
+      if (RouteGeometry.inside(b, x, y)) {
         return true;
       }
     }
@@ -103,13 +98,12 @@ public final class AutoRoute {
   private int row(double y) { return Math.max(0, Math.min(rows() - 1, (int) Math.floor(y / node))); }
   private int col(double x) { return Math.max(0, Math.min(cols() - 1, (int) Math.floor(x / node))); }
 
-  private boolean free(boolean[][] grid, double x, double y) {
-    return x >= 0 && y >= 0 && x < cols() * node && y < rows() * node && !grid[row(y)][col(x)];
-  }
-
-  /** Check every cell the segment enters, including short clips across a cell's corner. */
-  private boolean lineFree(boolean[][] grid, Translation2d a, Translation2d b) {
-    if (!free(grid, a.getX(), a.getY()) || !free(grid, b.getX(), b.getY())) {
+  /**
+   * True if the straight line between the two field points is on open ground. Checks every cell it enters,
+   * including short clips across a cell's corner.
+   */
+  public boolean isClear(Translation2d a, Translation2d b) {
+    if (!isFree(a.getX(), a.getY()) || !isFree(b.getX(), b.getY())) {
       return false;
     }
     int r = row(a.getY()), c = col(a.getX());
@@ -125,23 +119,11 @@ public final class AutoRoute {
       } else {
         r += dr;
       }
-      if (grid[r][c]) {
+      if (blocked[r][c]) {
         return false;
       }
     }
     return true;
-  }
-
-  /**
-   * The route from {@code from} to {@code to}: corner points only, first {@code from}, last
-   * {@code to}. {@code keepOut} boxes (opposite corners) are treated as obstacles. Null if
-   * there is no way. A padded endpoint connects to a nearby open cell with a clear exit.
-   */
-  public List<Translation2d> route(Translation2d from, Translation2d to,
-      List<Pair<Translation2d, Translation2d>> keepOut) {
-    AutoRoute grid = withKeepOut(keepOut);
-    var points = grid.cellRoute(from, to);
-    return points == null ? null : grid.shortcuts(points);
   }
 
   /** True when y is in a trench lane (outside the bump rows). */
@@ -156,30 +138,33 @@ public final class AutoRoute {
         : Constants.AutoStart.BUMP_DETOUR_RATIO;
   }
 
-  /** The A* route before rounding corners, as a fallback in tight spaces. */
+  /**
+   * The A* route from {@code from} to {@code to}, before rounding corners. Null if there is no way. A padded
+   * endpoint connects to a nearby open cell with a clear exit.
+   */
   List<Translation2d> cellRoute(Translation2d from, Translation2d to) {
     boolean startBlocked = !isFree(from.getX(), from.getY());
     boolean endBlocked = !isFree(to.getX(), to.getY());
     int[] g = endBlocked
-        ? escapeCell(blocked, to, new int[] {row(from.getY()), col(from.getX())})
+        ? escapeCell(to, new int[] {row(from.getY()), col(from.getX())})
         : new int[] {row(to.getY()), col(to.getX())};
     if (g == null) {
       return null;
     }
     int[] s = startBlocked
-        ? escapeCell(blocked, from, g)
+        ? escapeCell(from, g)
         : new int[] {row(from.getY()), col(from.getX())};
     if (s == null) {
       return null;
     }
     // Drivers want the trench only when the start and the target both line up with it.
     double trenchCost = inTrenchLane(from.getY()) && inTrenchLane(to.getY()) ? 0 : Constants.AutoStart.TRENCH_COST;
-    List<int[]> cells = aStar(blocked, s, g, Constants.AutoStart.BUMP_COST, trenchCost);
+    List<int[]> cells = aStar(s, g, Constants.AutoStart.BUMP_COST, trenchCost);
     if (cells == null) {
       return null;
     }
     if (bumpsCrossed(cells) > 0) { // prefer round a bump when that is not much longer
-      var around = aStar(blocked, s, g, Constants.AutoStart.BOTH_BUMPS_COST, 0); // never cross two bumps: the trench is allowed here
+      var around = aStar(s, g, Constants.AutoStart.BOTH_BUMPS_COST, 0); // never cross two bumps: the trench is allowed here
       if (around != null && (bumpsCrossed(around) == 0 && length(around) <= length(cells) * detourRatio(from, to)
           || bumpsCrossed(cells) > 1 && bumpsCrossed(around) < bumpsCrossed(cells))) {
         cells = around;
@@ -200,46 +185,11 @@ public final class AutoRoute {
     return pts;
   }
 
-  private List<Translation2d> shortcuts(List<Translation2d> pts) {
-    // Cut out the corners that aren't needed: from each point, jump to the farthest one it
-    // can see.
-    int[][] room = NavigationGrid.clearance(blocked);
-    List<Translation2d> out = new ArrayList<>();
-    int i = 0;
-    out.add(pts.get(0));
-    while (i < pts.size() - 1) {
-      int j = pts.size() - 1;
-      while (j > i + 1 && !(isClear(pts.get(i), pts.get(j))
-          && roomAlong(room, pts.get(i), pts.get(j)) && !newBump(pts, i, j))) {
-        j--;
-      }
-      out.add(pts.get(j));
-      i = j;
-    }
-    return out;
-  }
-
   /** The first open column by the blue tower is centred 1 cm too close to the field wall. */
   private Translation2d center(int r, int c) {
     double wall = Constants.Avoid.ROBOT_RADIUS_METERS + 0.03;
     return new Translation2d(Math.max(wall, Math.min(Constants.Field.LENGTH - wall, (c + 0.5) * node)),
         (r + 0.5) * node);
-  }
-
-  /**
-   * True if a shortcut keeps as much room as the route it replaces (up to {@code CLEAR_CELLS}):
-   * no cutting a corner close to an obstacle when the route had swung wide of it.
-   */
-  private boolean roomAlong(int[][] room, Translation2d a, Translation2d b) {
-    int want = Math.min(4, Math.min(roomAt(room, a), roomAt(room, b)));
-    double length = a.getDistance(b);
-    for (double d = 0; d <= length + 1e-9; d += node / 4) {
-      var p = a.interpolate(b, length == 0 ? 0 : Math.min(d, length) / length);
-      if (roomAt(room, p) < want) {
-        return false;
-      }
-    }
-    return true;
   }
 
   private int roomAt(int[][] room, Translation2d p) {
@@ -289,8 +239,8 @@ public final class AutoRoute {
           continue;
         }
         int want = Math.min(keepCells, roomAt(room, p.get(i)));
-        if (free(blocked, next.getX(), next.getY()) && roomAt(room, next) >= want
-            && lineFree(blocked, p.get(i - 1), next) && lineFree(blocked, next, p.get(i + 1))) {
+        if (isFree(next.getX(), next.getY()) && roomAt(room, next) >= want
+            && isClear(p.get(i - 1), next) && isClear(next, p.get(i + 1))) {
           p.set(i, next);
           moved = true;
         }
@@ -302,15 +252,9 @@ public final class AutoRoute {
     return p;
   }
 
-  /** Rounds the corners of a line, as far as the result stays on open ground. */
-  public List<Translation2d> smooth(List<Translation2d> pts) {
-    return smoothed(blocked, pts);
-  }
-
   /** Rounds the corners of a polyline (Chaikin), as far as the result stays on open ground. */
-  private List<Translation2d> smoothed(boolean[][] grid, List<Translation2d> pts) {
-    int[][] room = NavigationGrid.clearance(grid);
-    // the grid's path is a staircase of 0.3 m steps: first drop the points that lie on a line
+  public List<Translation2d> smooth(List<Translation2d> pts) {
+    int[][] room = NavigationGrid.clearance(blocked);
     List<Translation2d> cur = new ArrayList<>(pts);
     for (int round = 0; round < 3; round++) {
       List<Translation2d> next = new ArrayList<>();
@@ -324,7 +268,7 @@ public final class AutoRoute {
       next.add(cur.get(cur.size() - 1));
       boolean ok = true;
       for (int i = 0; i < next.size() - 1 && ok; i++) {
-        ok = lineFree(grid, next.get(i), next.get(i + 1)) && roomAt(room, next.get(i)) >= 1;
+        ok = isClear(next.get(i), next.get(i + 1)) && roomAt(room, next.get(i)) >= 1;
       }
       if (!ok) {
         break;
@@ -380,7 +324,7 @@ public final class AutoRoute {
    * space between an upright and the wall is along it, round one end), and of the ways out
    * that are close, the one that gives the shortest trip on to {@code goal}.
    */
-  private int[] escapeCell(boolean[][] grid, Translation2d from, int[] goal) {
+  private int[] escapeCell(Translation2d from, int[] goal) {
     record Candidate(int[] cell, double dist) {}
     List<Candidate> found = new ArrayList<>();
     double nearest = Double.MAX_VALUE;
@@ -391,7 +335,7 @@ public final class AutoRoute {
     double floor = startGap < 0 ? startGap - ESCAPE_SLACK_METERS : Math.min(startGap, 0.05);
     for (int r = 0; r < rows(); r++) {
       for (int c = 0; c < cols(); c++) {
-        if (grid[r][c]) {
+        if (blocked[r][c]) {
           continue;
         }
         var center = center(r, c);
@@ -411,10 +355,10 @@ public final class AutoRoute {
     double bestTotal = Double.MAX_VALUE;
     for (int i = 0; i < Math.min(found.size(), 60); i++) {
       var cand = found.get(i);
-      if (grid[goal[0]][goal[1]]) {
+      if (blocked[goal[0]][goal[1]]) {
         return cand.cell();
       }
-      var cells = aStar(grid, cand.cell(), goal, Constants.AutoStart.BUMP_COST);
+      var cells = aStar(cand.cell(), goal, Constants.AutoStart.BUMP_COST, 0);
       if (cells == null) {
         continue;
       }
@@ -438,14 +382,10 @@ public final class AutoRoute {
     return total;
   }
 
-  /** True if cutting straight from point i to j drives over a bump the longer way round did not. */
-  private boolean newBump(List<Translation2d> pts, int i, int j) {
-    return overBump(pts.get(i), pts.get(j)) && !overBump(pts, i, j);
-  }
-
-  private boolean overBump(List<Translation2d> pts, int i, int j) {
-    for (int k = i; k < j; k++) {
-      if (overBump(pts.get(k), pts.get(k + 1))) return true;
+  /** True if any stretch of the line drives over a bump. */
+  boolean overBump(List<Translation2d> line) {
+    for (int i = 1; i < line.size(); i++) {
+      if (overBump(line.get(i - 1), line.get(i))) return true;
     }
     return false;
   }
@@ -462,7 +402,7 @@ public final class AutoRoute {
   private boolean onSameBump(int[] a, int[] b) {
     double ax = (a[1] + 0.5) * node, ay = (a[0] + 0.5) * node, bx = (b[1] + 0.5) * node, by = (b[0] + 0.5) * node;
     for (double[] k : Constants.AutoStart.bumps()) {
-      if (ax >= k[0] && ax <= k[2] && ay >= k[1] && ay <= k[3] && bx >= k[0] && bx <= k[2] && by >= k[1] && by <= k[3]) return true;
+      if (RouteGeometry.inside(k, ax, ay) && RouteGeometry.inside(k, bx, by)) return true;
     }
     return false;
   }
@@ -498,7 +438,7 @@ public final class AutoRoute {
   private double wrongSideBump(double x, double y, int[] s, int[] g) {
     double sx = (s[1] + 0.5) * node, sy = (s[0] + 0.5) * node, gx = (g[1] + 0.5) * node, gy = (g[0] + 0.5) * node;
     for (double[] b : Constants.AutoStart.bumps()) {
-      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) {
+      if (RouteGeometry.inside(b, x, y)) {
         double bx = (b[0] + b[2]) / 2;
         double lineY = Math.abs(gx - sx) < 1e-6 ? (sy + gy) / 2 : sy + (gy - sy) * (bx - sx) / (gx - sx);
         boolean lineLow = lineY < Constants.AutoStart.FIELD_MID_Y;
@@ -509,12 +449,8 @@ public final class AutoRoute {
     return 0;
   }
 
-  private List<int[]> aStar(boolean[][] grid, int[] s, int[] g, double bumpCost) {
-    return aStar(grid, s, g, bumpCost, 0);
-  }
-
-  private List<int[]> aStar(boolean[][] grid, int[] s, int[] g, double bumpCost, double trenchCost) {
-    int[][] clear = NavigationGrid.clearance(grid);
+  private List<int[]> aStar(int[] s, int[] g, double bumpCost, double trenchCost) {
+    int[][] clear = NavigationGrid.clearance(blocked);
     int R = rows();
     int C = cols();
     double[][] cost = new double[R][C];
@@ -541,10 +477,10 @@ public final class AutoRoute {
         for (int dc = -1; dc <= 1; dc++) {
           int nr = r + dr;
           int nc = c + dc;
-          if ((dr == 0 && dc == 0) || nr < 0 || nc < 0 || nr >= R || nc >= C || grid[nr][nc]) {
+          if ((dr == 0 && dc == 0) || nr < 0 || nc < 0 || nr >= R || nc >= C || blocked[nr][nc]) {
             continue;
           }
-          if (dr != 0 && dc != 0 && (grid[r + dr][c] || grid[r][c + dc])) {
+          if (dr != 0 && dc != 0 && (blocked[r + dr][c] || blocked[r][c + dc])) {
             continue; // no squeezing between two corners
           }
           // keep to open ground: stepping next to an obstacle costs extra, so routes swing wide

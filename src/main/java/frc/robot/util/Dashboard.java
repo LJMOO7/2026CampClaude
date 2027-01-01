@@ -16,6 +16,11 @@ public final class Dashboard {
 
   private Dashboard() {}
 
+  public static double round(double value, int decimals) {
+    double scale = Math.pow(10, decimals);
+    return Math.round(value * scale) / scale;
+  }
+
   public static void putNumber(String key, double value) {
     double[] last = numbers.get(key);
     if (last == null) {

@@ -27,22 +27,17 @@ final class NavigationGrid {
       }
     }
     double node = json.get("nodeSizeMeters").asDouble();
-    if (FieldGame.rebuilt()) {
-      // The depots (against each alliance wall) are drivable: the robot goes straight through them.
-      for (double[] depot : new double[][] {{0, 5.9, 1.3, 7.3}, {15.2, 0.75, 16.6, 2.4}}) {
-        for (int r = 0; r < blocked.length; r++) {
-          for (int c = 0; c < blocked[r].length; c++) {
-            double cx = (c + 0.5) * node, cy = (r + 0.5) * node;
-            if (cx >= depot[0] && cx <= depot[2] && cy >= depot[1] && cy <= depot[3]) {
-              blocked[r][c] = false;
-            }
-          }
-        }
-      }
-    }
     if (!FieldGame.rebuilt()) {
       blockBoxes(blocked, node);
       return new AutoRoute(blocked, node);
+    }
+    // The depots (against each alliance wall) are drivable: the robot goes straight through them.
+    for (double[] depot : new double[][] {{0, 5.9, 1.3, 7.3}, {15.2, 0.75, 16.6, 2.4}}) {
+      for (int r = 0; r < blocked.length; r++) {
+        for (int c = 0; c < blocked[r].length; c++) {
+          if (RouteGeometry.inside(depot, (c + 0.5) * node, (r + 0.5) * node)) blocked[r][c] = false;
+        }
+      }
     }
     // The grid leaves a lane behind the red tower at x=16.35, where a robot would overlap
     // the wall. Move that lane to the last usable column, only where the robot actually fits.

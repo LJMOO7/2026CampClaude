@@ -20,9 +20,9 @@ public final class Traffic {
   public static final double TOUCH = 0.95;
   /** Stay this far from another robot's centre, driving at it or past it (the one giving way keeps further back). */
   private static final double HOLD_PRIORITY = 1.3, HOLD_YIELDING = 1.55;
-  /** Braking the robot is counted on for, m/s^2: well under what it can do, so it always has room. */
   /** Never closer than this to another robot's centre (the one giving way keeps a little further off). */
   private static final double RING_PRIORITY = 1.15, RING_YIELDING = 1.3;
+  /** Braking the robot is counted on for, m/s^2: well under what it can do, so it always has room. */
   private static final double BRAKE = 1.5;
 
   /** Blocked this long by a robot with the right of way and the one giving way steps aside. */
@@ -99,7 +99,6 @@ public final class Traffic {
       }
     }
     if (!limited) return robotRelative;
-    var out = ChassisSpeeds.fromFieldRelativeSpeeds(fx, fy, robotRelative.omegaRadiansPerSecond, me.getRotation());
-    return out;
+    return ChassisSpeeds.fromFieldRelativeSpeeds(fx, fy, robotRelative.omegaRadiansPerSecond, me.getRotation());
   }
 }

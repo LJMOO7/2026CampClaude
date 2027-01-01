@@ -4,6 +4,8 @@
 
 package frc.robot.subsystems.drive;
 
+import static frc.robot.util.Dashboard.round;
+
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 
@@ -84,10 +86,5 @@ public final class TurnSettings {
     }
     quickTurnKp = quickTurnKpBox.update(quickTurnKp);
     quickTurnKd = quickTurnKdBox.update(quickTurnKd);
-  }
-
-  private static double round(double value, int decimals) {
-    double scale = Math.pow(10, decimals);
-    return Math.round(value * scale) / scale;
   }
 }

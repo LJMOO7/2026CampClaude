@@ -56,7 +56,7 @@ final class LearnedRoutes {
             for (int i = 0; i < n; i++) {
               var src = c[1 + (reversed == 1 ? n - 1 - i : i)];
               out[1 + i] = turned == 1
-                  ? new double[] {Constants.AutoStart.FIELD_MAX_X - src[0], FIELD_HEIGHT - src[1]}
+                  ? new double[] {Constants.Field.LENGTH - src[0], FIELD_HEIGHT - src[1]}
                   : src.clone();
             }
             out[0] = out[n].clone(); // the target is where the line ends
@@ -70,10 +70,6 @@ final class LearnedRoutes {
 
   private static final double FIELD_HEIGHT = 8.052;
 
-  /**
-   * A route drawn by hand on the pather page for a trip like this one (same target, a start close
-   * to where that one began): drive that line instead of the planner's. Null if none fits.
-   */
   private static boolean clearOfHitboxes(RoutePath path, Translation2d start, Translation2d end) {
     double reach = AvoidObstacles.bumperReach(Rotation2d.kZero);
     for (var pose : path.getPathPoses()) {
@@ -86,6 +82,10 @@ final class LearnedRoutes {
     return true;
   }
 
+  /**
+   * A route drawn by hand on the pather page for a trip like this one (same target, a start close
+   * to where that one began): drive that line instead of the planner's. Null if none fits.
+   */
   static RoutePath learnedRoute(AutoRoute grid, Pose2d robot, Translation2d target,
       PathLimits constraints) {
     for (var c : correctionVariants()) {
@@ -105,37 +105,22 @@ final class LearnedRoutes {
         }
       }
       line.add(target);
-      // Your line, lightly rounded, if it keeps clear of every hitbox; otherwise the planner's route.
-      var drawn = line;
-      line = RouteSmoothing.simplify(line, 0.12); // the straight runs you drew, without the dots in between
-      var smooth = line;
-      for (int pass = 0; pass < 3; pass++) {
-        smooth = RouteSmoothing.chaikin(smooth);
-      }
-      RoutePath path = null;
       // Your line, rounded, if the squared-up robot clears every hitbox along it (checked on the
       // exact obstacle shapes, not the planner's grid cells); else the line as drawn; else the planner.
       // Smoothest first: your straight runs with the hand wobble taken out, then rounded into long curves.
       List<List<Translation2d>> drawings = new ArrayList<>();
       for (double tol : new double[] {0.6, 0.4, 0.25}) {
-        var calm = RouteSmoothing.simplify(drawn, tol);
-        for (int pass = 0; pass < 5; pass++) {
-          calm = RouteSmoothing.chaikin(calm);
-        }
-        drawings.add(calm);
+        drawings.add(RouteSmoothing.chaikin(RouteSmoothing.simplify(line, tol), 5));
       }
-      drawings.addAll(List.of(smooth, line, drawn));
+      var straight = RouteSmoothing.simplify(line, 0.12); // the straight runs you drew, without the dots in between
+      drawings.addAll(List.of(RouteSmoothing.chaikin(straight, 3), straight, line));
       for (var drawing : drawings) {
         var candidate = RouteSpline.spline(RouteSmoothing.sparse(drawing),
-            new Pose2d(target, AutoStart.arrivalHeading(target, robot.getRotation())), null, constraints);
+            new Pose2d(target, AutoStart.arrivalHeading(target, robot.getRotation())), constraints);
         if (clearOfHitboxes(candidate, robot.getTranslation(), target)
             || grid.forBumpers(AutoStart.pointReach(Rotation2d.kZero)).isTraversable(candidate.getPathPoses())) {
-          path = candidate;
-          break;
+          return candidate;
         }
-      }
-      if (path != null) {
-        return path;
       }
     }
     return null;

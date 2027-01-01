@@ -16,7 +16,7 @@ interface LEDIO {
     public int[] rgb = new int[0];
   }
 
-  void update(LEDState state, LEDEffect effect, boolean off, int[] rgb);
+  void update(int[] rgb);
 
   static LEDIO addressable(int port, int length) {
     AddressableLED strip = new AddressableLED(port);
@@ -25,7 +25,7 @@ interface LEDIO {
     strip.setLength(length);
     strip.setData(buffer);
     strip.start();
-    return (state, effect, off, rgb) -> {
+    return rgb -> {
       for (int i = 0; i < buffer.getLength(); i++) {
         int base = i * 3;
         buffer.setRGB(i, rgb[base], rgb[base + 1], rgb[base + 2]);
@@ -35,6 +35,6 @@ interface LEDIO {
   }
 
   static LEDIO replay() {
-    return (state, effect, off, rgb) -> {};
+    return rgb -> {};
   }
 }

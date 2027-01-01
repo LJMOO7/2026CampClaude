@@ -89,14 +89,14 @@ public final class Constants {
   }
 
   public static final class AutoStart {
+    /** Speed and acceleration limits for a driver's trip to a picked point (see RouteDrive.plan). */
+    public static final double POINT_MAX_SPEED = 4.3;
+    public static final double POINT_MAX_ACCEL = 2.2;
     /**
      * Extra room beyond the (heading-rotated) bumpers that a driver's point trip plans with. The
      * route grid is already padded round every wall and field element, so this stays zero:
      * more would shut the trench lanes and tower pockets, which a driver must be able to pick.
      */
-    /** Speed and acceleration limits for a driver's trip to a picked point (see RouteDrive.plan). */
-    public static final double POINT_MAX_SPEED = 4.3;
-    public static final double POINT_MAX_ACCEL = 2.2;
     public static final double POINT_MARGIN_METERS = 0.0;
     /** Match the path planner's minimum clearance at a picked destination. */
     public static final double POINT_MIN_GAP_METERS = 0.0;
@@ -148,6 +148,7 @@ public final class Constants {
     public static double TRENCH_COST = 2.5;
     /** Extra cost per metre on a bump on the far side of the field's middle from the straight line (fitted to driver answers). */
     public static double WRONG_SIDE_BUMP_COST = 6.0;
+    /** The middle of the field, side to side: which half of the field a robot or a bump is in. */
     public static final double FIELD_MID_Y = 4.03;
     /** The yellow squaring zone: the bot must be square to the field inside it. Trench: this far past each bump's x range. */
     public static final double TRENCH_ZONE_MARGIN_METERS = 0.4;
@@ -155,15 +156,12 @@ public final class Constants {
     public static final double TOWER_ZONE_METERS = 1.2, TOWER_ZONE_PAST_METERS = 0.0;
     /** Top edge of the field, for drawing the zone. */
     public static final double FIELD_MAX_Y = 8.07;
-    public static final double FIELD_MAX_X = 16.541;
     public static final double TRENCH_LANE_MAX_Y = 1.6;
     public static final double TRENCH_LANE_MIN_Y_HIGH = 6.45;
     /** Extra cost per metre on a bump when the cheapest route would cross two bumps: it goes round one. */
     public static final double BOTH_BUMPS_COST = 4.0;
     /** A route that goes round a bump to use another must be this much shorter to be taken. */
     public static final double BUMP_SWITCH_MARGIN_METERS = 0.5;
-    /** The middle of the field, side to side: which half of the field a robot or a bump is in. */
-    public static final double FIELD_MIDDLE_Y = 4.03;
     /** Using a bump on the far side of the field from the robot costs this much extra (m). */
     public static final double FAR_SIDE_BUMP_PENALTY_METERS = 1.5;
     /** The path never turns faster than this (about 65 degrees in 0.4 s). */
@@ -177,7 +175,6 @@ public final class Constants {
     /** A turn of more than this over a metre of route costs this many metres a degree over. */
     public static final double SHARP_FREE_DEGREES = 80;
     public static final double SHARP_METERS_PER_DEGREE = 0.08;
-    public static final double JOIN_SPEED_MPS = 3.8; // up to the path's top speed
   }
 
   // Robot size with bumpers, in meters (front to back, side to side). Used to tell when
@@ -186,7 +183,6 @@ public final class Constants {
   public static final double ROBOT_LENGTH_WITH_BUMPERS = 0.85;
   public static final double ROBOT_WIDTH_WITH_BUMPERS = 0.85;
 
-  /** Auto aim at the hub (hold right trigger in your alliance zone). */
   /**
    * Stopping the robot from turning itself (auto aim, D-pad down quick turn) into
    * something in the way: if it asks to turn at least MIN_TURN_DEG_PER_S but the gyro
@@ -203,7 +199,7 @@ public final class Constants {
     // How quickly the robot normally follows a turn command (seconds): the turn rate it
     // should reach is the command smoothed over this long. Driving fast leaves less of the
     // wheels' speed for turning, and the check expects that slower turn (see
-    // RobotContainer.possibleTurnRate), so it keeps working at any driving speed.
+    // TurnGuard.possibleTurnRate), so it keeps working at any driving speed.
     public static final double RESPONSE_SECONDS = 0.15;
     // While the robot's speed is more than SPEED_CHANGE_GAP (m/s) from the speed the driver
     // asks for and changing faster than SPEED_CHANGE_ACCEL (m/s^2), it's busy speeding up,
@@ -214,6 +210,7 @@ public final class Constants {
     public static final double SPEED_CHANGE_ACCEL = 3.0;
   }
 
+  /** Auto aim at the hub (hold right trigger in your alliance zone). */
   public static final class Aim {
     // Aim from where the robot will be this far in the future (seconds), based on its
     // current velocity. Just covers the delay in turning; the robot also turns at the rate
@@ -430,11 +427,11 @@ public final class Constants {
     // Turn it off from the dashboard (QuestNav/Use For Pose) if the headset gets bumped; that
     // lasts until the code restarts.
     public static final boolean USE_FOR_POSE = true;
-    // After the code tells the headset where it is, readings sent before the headset
-    // caught up are ignored for this long (seconds).
     // If the headset is gone this long (seconds) it has probably rebooted and lost the field,
     // so it must be aligned by AprilTags again before its pose is used.
     public static final double REINITIALIZE_AFTER_SECONDS = 3.0;
+    // After the code tells the headset where it is, readings sent before the headset
+    // caught up are ignored for this long (seconds).
     public static final double RESET_SETTLE_SECONDS = 0.25;
     // A reading this far (meters) outside the field walls is ignored as bad.
     public static final double FIELD_MARGIN = 0.25;

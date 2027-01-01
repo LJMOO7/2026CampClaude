@@ -140,10 +140,6 @@ public class QuestNavWebStatus {
     return position;
   }
 
-  public static Reading parseForTest(String body) {
-    return parse(body);
-  }
-
   static Reading parse(String body) {
     long newest = 0;
     double distance = 0;

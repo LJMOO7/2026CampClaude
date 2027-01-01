@@ -186,6 +186,13 @@ final class RouteSmoothing {
     return out;
   }
 
+  static List<Translation2d> chaikin(List<Translation2d> line, int passes) {
+    for (int pass = 0; pass < passes; pass++) {
+      line = chaikin(line);
+    }
+    return line;
+  }
+
   /** Drops every point a straight, clear line can skip, leaving the fewest legs. */
   static List<Translation2d> pullTight(AutoRoute grid, List<Translation2d> route) {
     return pullTight(grid, route, false);
@@ -235,13 +242,18 @@ final class RouteSmoothing {
       // be clear. Aim the curve's middle at the corner instead: it swings wide of the corner
       // and touches it only at the apex.
       Translation2d control = throughCorner ? corner.times(2).minus(start.plus(end).times(0.5)) : corner;
-      for (int k = 0; k <= 8; k++) {
-        double t = k / 8.0;
-        out.add(start.times((1 - t) * (1 - t)).plus(control.times(2 * t * (1 - t))).plus(end.times(t * t)));
-      }
+      addCurve(out, start, control, end);
     }
     out.add(poly.get(poly.size() - 1));
     return out;
+  }
+
+  /** Adds 9 points along the quadratic Bezier curve from {@code start} to {@code end}. */
+  static void addCurve(List<Translation2d> out, Translation2d start, Translation2d control, Translation2d end) {
+    for (int k = 0; k <= 8; k++) {
+      double t = k / 8.0;
+      out.add(start.times((1 - t) * (1 - t)).plus(control.times(2 * t * (1 - t))).plus(end.times(t * t)));
+    }
   }
 
   /**
@@ -251,11 +263,8 @@ final class RouteSmoothing {
    * of dozens of nearby points (each a small correction) becomes one clean sweep.
    */
   static List<Translation2d> sparse(List<Translation2d> line) {
-    var rounded = line;
-    for (int pass = 0; pass < 3; pass++) {
-      rounded = chaikin(rounded); // a smooth line first, so the few anchors sit on a curve, not at corners
-    }
-    var dense = resample(rounded, 0.1);
+    // a smooth line first, so the few anchors sit on a curve, not at corners
+    var dense = resample(chaikin(line, 3), 0.1);
     var anchors = simplify(dense, 0.04);
     List<Translation2d> out = new ArrayList<>();
     out.add(anchors.get(0));

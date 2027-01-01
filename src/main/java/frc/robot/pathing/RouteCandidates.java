@@ -19,7 +19,7 @@ final class RouteCandidates {
    * route that is clearly shorter wins.
    */
   static RoutePath bestRoute(AutoRoute grid, Translation2d robot, Translation2d target,
-      Translation2d lead, Function<AutoRoute, RoutePath> planner) {
+      Function<AutoRoute, RoutePath> planner) {
     double distance = robot.getDistance(target);
     if (!Double.isFinite(distance) || distance < 1e-6 || AvoidObstacles.gap(target) < 0) {
       return null;
@@ -35,9 +35,8 @@ final class RouteCandidates {
       double roundScore = bestScore - Constants.AutoStart.BUMP_SWITCH_MARGIN_METERS;
       List<Pair<Translation2d, Translation2d>> roundBlocked = null;
       for (double[] bump : Constants.AutoStart.bumps()) {
-        if (!crosses(best, bump) || onBump(bump, robot)
-            || onBump(bump, target) || onBump(bump, lead)) {
-          continue; // the robot or the start is on it: it can't be routed round
+        if (!crosses(best, bump) || onBump(bump, robot) || onBump(bump, target)) {
+          continue; // the robot or the target is on it: it can't be routed round
         }
         var box = new Pair<>(new Translation2d(bump[0] + 0.1, bump[1] + 0.1),
             new Translation2d(bump[2] - 0.1, bump[3] - 0.1));
@@ -71,16 +70,13 @@ final class RouteCandidates {
    * middle uses the lower bump unless the upper one is a good deal shorter).
    */
   private static double score(RoutePath path, Translation2d robot) {
-    List<Translation2d> pts = new ArrayList<>();
-    for (Pose2d pose : path.getPathPoses()) {
-      pts.add(pose.getTranslation());
-    }
+    var pts = RouteGeometry.points(path.getPathPoses());
     boolean stops = path.getEnd().velocityMPS() < 0.5;
     double total = RouteGeometry.cost(pts) + (stops ? Constants.AutoStart.STOP_PENALTY_METERS : RouteGeometry.sharpPenalty(pts))
         + RouteSpline.reversePenalty(path.getPathPoses());
     for (double[] bump : Constants.AutoStart.bumps()) {
       double bumpY = (bump[1] + bump[3]) / 2;
-      boolean farSide = (bumpY - Constants.AutoStart.FIELD_MIDDLE_Y) * (robot.getY() - Constants.AutoStart.FIELD_MIDDLE_Y) < 0;
+      boolean farSide = (bumpY - Constants.AutoStart.FIELD_MID_Y) * (robot.getY() - Constants.AutoStart.FIELD_MID_Y) < 0;
       if (farSide && crosses(path, bump)) {
         total += Constants.AutoStart.FAR_SIDE_BUMP_PENALTY_METERS;
       }
@@ -89,7 +85,7 @@ final class RouteCandidates {
   }
 
   private static boolean onBump(double[] bump, Translation2d p) {
-    return p.getX() >= bump[0] && p.getX() <= bump[2] && p.getY() >= bump[1] && p.getY() <= bump[3];
+    return RouteGeometry.inside(bump, p.getX(), p.getY());
   }
 
   private static boolean crosses(RoutePath path, double[] bump) {
@@ -107,7 +103,7 @@ final class RouteCandidates {
   static RoutePath stoppingPath(AutoRoute grid, Translation2d from, Pose2d goal,
       PathLimits constraints) {
     if (grid.isClear(from, goal.getTranslation()) && !grid.overBump(from, goal.getTranslation())) {
-      var direct = RouteSpline.makePath(grid, List.of(from, goal.getTranslation()), goal, null, constraints);
+      var direct = RouteSpline.makePath(grid, List.of(from, goal.getTranslation()), goal, constraints, true);
       if (direct != null) {
         return direct;
       }
@@ -173,10 +169,7 @@ final class RouteCandidates {
           in.add(target);
           double turn = Math.abs(lead.minus(route.get(k)).getAngle().minus(target.minus(lead).getAngle()).getRadians());
           if (turn < Math.toRadians(70)) { // a hairpin into the lead is not a way in
-            var eased = in;
-            for (int pass = 0; pass < 2; pass++) {
-              eased = RouteSmoothing.chaikin(eased);
-            }
+            var eased = RouteSmoothing.chaikin(in, 2);
             if (RouteSmoothing.allFree(grid, eased)) {
               ways.add(eased);
             }
@@ -206,10 +199,7 @@ final class RouteCandidates {
             leave.add(from);
             leave.add(out);
             leave.addAll(route.subList(k, route.size()));
-            var eased = leave;
-            for (int pass = 0; pass < 2; pass++) {
-              eased = RouteSmoothing.chaikin(eased);
-            }
+            var eased = RouteSmoothing.chaikin(leave, 2);
             if (RouteSmoothing.allFree(grid, eased)) {
               ways2.add(eased);
             }
@@ -243,23 +233,17 @@ final class RouteCandidates {
         }
       }
     }
-    boolean cellsOverBump = false; // a drawing of the route may not climb a bump the cell route went round
-    for (int i = 1; i < cells.size(); i++) {
-      cellsOverBump |= grid.overBump(cells.get(i - 1), cells.get(i));
-    }
+    boolean cellsOverBump = grid.overBump(cells); // a drawing of the route may not climb a bump the cell route went round
     List<Translation2d> bestLine = null;
     for (var line : lines) {
-      var candidate = RouteSpline.makePath(grid, line, goal, null, constraints, false); // judged dense: quick
+      var candidate = RouteSpline.makePath(grid, line, goal, constraints, false); // judged dense: quick
       if (candidate != null) {
         var poses = candidate.getPathPoses();
-        boolean onBump = false;
-        for (int i = 1; i < poses.size() && !onBump; i++) {
-          onBump = grid.overBump(poses.get(i - 1).getTranslation(), poses.get(i).getTranslation());
-        }
-        if (onBump && !cellsOverBump) {
+        var points = RouteGeometry.points(poses);
+        if (!cellsOverBump && grid.overBump(points)) {
           continue;
         }
-        double score = RouteGeometry.roughness(poses) + 0.35 * RouteGeometry.length(poses) + RouteGeometry.CURVE_WEIGHT * RouteGeometry.sharpness(poses) + RouteSpline.reversePenalty(poses);
+        double score = RouteGeometry.roughness(poses) + 0.35 * RouteGeometry.length(points) + RouteGeometry.CURVE_WEIGHT * RouteGeometry.sharpness(poses) + RouteSpline.reversePenalty(poses);
         if (score < bestScore) {
           bestScore = score;
           best = candidate;
@@ -268,20 +252,12 @@ final class RouteCandidates {
       }
     }
     if (best != null) {
-      var few = RouteSpline.makePath(grid, bestLine, goal, null, constraints, true); // the winner, with few anchors if as smooth
-      if (few != null) {
-        best = few;
-      }
+      var few = RouteSpline.makePath(grid, bestLine, goal, constraints, true); // the winner, with few anchors if as smooth
+      return few != null ? few : best;
     }
-    var path = best;
-    if (path == null) {
-      // Keep the cell centres exactly if rounding/resampling would cut into a tight corner.
-      path = RouteSpline.spline(cells, goal, null, constraints);
-      if (!grid.isTraversable(path.getPathPoses())) {
-        return null;
-      }
-    }
-    return path;
+    // Keep the cell centres exactly if rounding/resampling would cut into a tight corner.
+    var exact = RouteSpline.spline(cells, goal, constraints);
+    return grid.isTraversable(exact.getPathPoses()) ? exact : null;
   }
 
   /** The few best of many drawings by a quick look (length plus turning), so only those get the full, slower build. */
@@ -289,16 +265,7 @@ final class RouteCandidates {
     List<List<Translation2d>> sorted = new ArrayList<>(lines);
     java.util.Map<List<Translation2d>, Double> cost = new java.util.IdentityHashMap<>();
     for (var line : sorted) {
-      var r = RouteSmoothing.resample(line, 0.3);
-      double c = 0;
-      for (int i = 1; i < r.size(); i++) {
-        c += r.get(i).getDistance(r.get(i - 1));
-      }
-      for (int i = 1; i + 1 < r.size(); i++) {
-        double t = r.get(i + 1).minus(r.get(i)).getAngle().minus(r.get(i).minus(r.get(i - 1)).getAngle()).getRadians();
-        c += 3 * t * t;
-      }
-      cost.put(line, c);
+      cost.put(line, RouteGeometry.approachCost(line, null));
     }
     sorted.sort(java.util.Comparator.comparingDouble(cost::get));
     return sorted.subList(0, Math.min(keep, sorted.size()));

@@ -39,7 +39,7 @@ final class DriverInputs {
   }
 
   boolean turningByHand() {
-    return Math.abs(driveRotationAxis()) >= OperatorConstants.DEADBAND;
+    return deflected(driveRotationAxis());
   }
 
   boolean aimHeld() {
@@ -131,32 +131,29 @@ final class DriverInputs {
     return c.getRightX();
   }
 
-  /** True while the driver's sticks are outside the deadband (drive or turn). */
-  boolean driverIsDriving() {
-    return Math.abs(driverXbox.getLeftX()) >= OperatorConstants.DEADBAND
-        || Math.abs(driverXbox.getLeftY()) >= OperatorConstants.DEADBAND
-        || Math.abs(driverXbox.getRightX()) >= OperatorConstants.DEADBAND;
+  private static boolean deflected(double axis) {
+    return Math.abs(axis) >= OperatorConstants.DEADBAND;
   }
 
-  /**
-   * True while the operator's sticks are outside the deadband (drive or turn).
-   */
+  /** True while the pad's sticks are outside the deadband (drive or turn). */
+  private static boolean sticksDeflected(XboxController pad) {
+    return deflected(pad.getLeftX()) || deflected(pad.getLeftY()) || deflected(pad.getRightX());
+  }
+
+  boolean driverIsDriving() {
+    return sticksDeflected(driverXbox);
+  }
+
   boolean operatorIsDriving() {
-    return Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
-        || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND
-        || Math.abs(opXbox.getRightX()) >= OperatorConstants.DEADBAND;
+    return sticksDeflected(opXbox);
   }
 
   void updateOperatorStatus() {
-    boolean turnOverridden = operatorTurnLocked()
-        && Math.abs(opXbox.getRightX()) >= OperatorConstants.DEADBAND;
-    if (drivebase.control().quickTurnInProgress()) {
-      // The quick turn stops the operator from driving too.
-      turnOverridden |= Math.abs(opXbox.getLeftX()) >= OperatorConstants.DEADBAND
-          || Math.abs(opXbox.getLeftY()) >= OperatorConstants.DEADBAND;
-    }
+    // The quick turn stops the operator from driving too, auto aim only from turning.
+    boolean overridden = drivebase.control().quickTurnInProgress() ? operatorIsDriving()
+        : drivebase.control().isAiming() && deflected(opXbox.getRightX());
     Dashboard.putBoolean("Operator/Overridden",
-        DriverStation.isEnabled() && operatorEnabled && (driverIsDriving() || turnOverridden));
+        DriverStation.isEnabled() && operatorEnabled && (driverIsDriving() || overridden));
   }
 
   /**
@@ -172,18 +169,19 @@ final class DriverInputs {
     return left ? c.getLeftTriggerAxis() : c.getRightTriggerAxis();
   }
 
-  double trapdoorTriggerFraction() {
+  /** The further-pressed left trigger of the pads in use. */
+  private double trapdoorAxis() {
     double axis = leftOrRightTrigger(driverXbox, true);
-    if (operatorEnabled) {
-      axis = Math.max(axis, leftOrRightTrigger(opXbox, true));
-    }
+    return operatorEnabled ? Math.max(axis, leftOrRightTrigger(opXbox, true)) : axis;
+  }
+
+  double trapdoorTriggerFraction() {
     double deadband = Constants.TrapDoor.kTriggerDeadband;
-    return MathUtil.clamp((axis - deadband) / (1 - deadband), 0, 1);
+    return MathUtil.clamp((trapdoorAxis() - deadband) / (1 - deadband), 0, 1);
   }
 
   boolean trapdoorHeld() {
-    return leftOrRightTrigger(driverXbox, true) > Constants.TrapDoor.kTriggerDeadband
-        || (operatorEnabled && leftOrRightTrigger(opXbox, true) > Constants.TrapDoor.kTriggerDeadband);
+    return trapdoorAxis() > Constants.TrapDoor.kTriggerDeadband;
   }
 
   boolean operatorAgitateHeld() {

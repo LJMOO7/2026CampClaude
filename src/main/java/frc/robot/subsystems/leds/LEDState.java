@@ -18,8 +18,6 @@ public enum LEDState {
   TELEOP(LEDPriority.MODE, LEDEffect.GREEN),
   TEST_MODE(LEDPriority.MODE, LEDEffect.GREEN),
 
-  /** Effect set with {@link LEDSubsystem#setCustomPattern}. */
-  CUSTOM_PATTERN(LEDPriority.MECHANISM, null),
   TRAP_DOOR_OPEN(LEDPriority.MECHANISM, LEDEffect.GOLD),
   AGITATING(LEDPriority.MECHANISM, LEDEffect.FIRE),
   SWERVE_LOCK(LEDPriority.MECHANISM, LEDEffect.LARSON_SCANNER_RED),
@@ -40,16 +38,12 @@ public enum LEDState {
   OFF(LEDPriority.TEST, LEDEffect.OFF);
 
   final LEDPriority priority;
-  /** null: the subsystem supplies the pattern (custom pattern, dashboard test). */
+  /** null: the subsystem supplies the pattern (dashboard test). */
   final LEDEffect pattern;
 
   LEDState(LEDPriority priority, LEDEffect pattern) {
     this.priority = priority;
     this.pattern = pattern;
-  }
-
-  public LEDPriority priority() {
-    return priority;
   }
 
   public LEDEffect pattern() {

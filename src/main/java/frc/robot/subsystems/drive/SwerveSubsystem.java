@@ -22,13 +22,9 @@ import frc.robot.subsystems.vision.Vision;
 import frc.robot.util.LoopTiming;
 import java.io.File;
 import java.util.Arrays;
-import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import swervelib.SwerveDrive;
-import swervelib.parser.SwerveControllerConfiguration;
-import swervelib.parser.SwerveDriveConfiguration;
 import swervelib.parser.SwerveParser;
 import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 import swervelib.telemetry.SwerveDriveTelemetry;
@@ -83,7 +79,6 @@ public class SwerveSubsystem {
     // POSE adds the Field widget (/SmartDashboard/Field).
     SwerveDriveTelemetry.verbosity = RobotBase.isSimulation() ? TelemetryVerbosity.HIGH : TelemetryVerbosity.POSE;
     if (RobotBase.isSimulation()) {
-      DriveSimulation.addMissingTrenchWall();
       applySimField();
     }
     try {
@@ -91,10 +86,6 @@ public class SwerveSubsystem {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
-  }
-
-  public SwerveSubsystem(SwerveDriveConfiguration driveCfg, SwerveControllerConfiguration controllerCfg) {
-    this(new SwerveDrive(driveCfg, controllerCfg, Constants.MAX_SPEED, new Pose2d(2, 0, Rotation2d.kZero)));
   }
 
   private SwerveSubsystem(SwerveDrive swerveDrive) {
@@ -132,10 +123,6 @@ public class SwerveSubsystem {
 
   public void adjustTopSpeed(double stepFeetPerSecond) {
     speeds.adjustTopSpeed(stepFeetPerSecond);
-  }
-
-  public void setTopSpeed(double feetPerSecond) {
-    speeds.setTopSpeed(feetPerSecond);
   }
 
   public boolean isGyroDisconnected() {
@@ -190,10 +177,6 @@ public class SwerveSubsystem {
     }
   }
 
-  public void setPathHeadingTarget(Supplier<Optional<Rotation2d>> headingTarget) {
-    paths.setPathHeadingTarget(headingTarget);
-  }
-
   /** Drives a path drawn in BLine Web, flipped for the red alliance. */
   public DriveAction followBLinePath(frc.robot.lib.BLine.Path path) {
     return blinePaths.followAuto(path);
@@ -215,13 +198,6 @@ public class SwerveSubsystem {
 
   public TestActions testActions() {
     return testActions;
-  }
-
-  public void drive(Translation2d translation, double rotation, boolean fieldRelative) {
-    swerveDrive.drive(translation,
-        rotation,
-        fieldRelative,
-        false); // Open loop is disabled since it shouldn't be used most of the time.
   }
 
   public void driveFieldOriented(ChassisSpeeds velocity) {
@@ -391,10 +367,6 @@ public class SwerveSubsystem {
     return odometry.getPose();
   }
 
-  public void setChassisSpeeds(ChassisSpeeds chassisSpeeds) {
-    swerveDrive.setChassisSpeeds(chassisSpeeds);
-  }
-
   public void zeroGyro() {
     odometry.zeroGyro();
   }
@@ -435,12 +407,8 @@ public class SwerveSubsystem {
     return currentState() == DriveState.X_LOCK;
   }
 
-  String lockMode() {
-    return brake.lockMode(isXLocked());
-  }
-
   private void publishLockMode() {
-    SmartDashboard.putString("Drive/Lock Mode", lockMode());
+    SmartDashboard.putString("Drive/Lock Mode", brake.lockMode(isXLocked()));
   }
 
   /**

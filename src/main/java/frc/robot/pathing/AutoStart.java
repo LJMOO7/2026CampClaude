@@ -76,11 +76,15 @@ public final class AutoStart {
       // take that over a turned route that swings away from it (unless that clips outside the gap).
       if (path == null || squared != null && (bumpEntries(squared) < bumpEntries(path)
           || usesTightSpot(squared) && clearWhenTurned(grid, squared, robot.getRotation())
-              && (!usesTightSpot(path) || RouteGeometry.length(squared.getPathPoses()) < RouteGeometry.length(path.getPathPoses()) - 0.3))) {
+              && (!usesTightSpot(path) || length(squared) < length(path) - 0.3))) {
         path = squared;
       }
     }
     return path;
+  }
+
+  private static double length(RoutePath path) {
+    return RouteGeometry.length(RouteGeometry.points(path.getPathPoses()));
   }
 
   /** Outside the tight spots (where it squares up) the robot keeps its own heading: is the route clear for that? */
@@ -118,7 +122,7 @@ public final class AutoStart {
       PathLimits constraints, Rotation2d footprint) {
     Pose2d goal = new Pose2d(target, arrivalHeading(target, robot.getRotation()));
     if (!pointIsReachable(target, robot.getRotation())) return null;
-    return RouteCandidates.bestRoute(grid.forBumpers(pointReach(footprint)), robot.getTranslation(), target, target,
+    return RouteCandidates.bestRoute(grid.forBumpers(pointReach(footprint)), robot.getTranslation(), target,
         candidate -> RouteCandidates.stoppingPath(candidate, robot.getTranslation(), goal, constraints));
   }
 
@@ -147,96 +151,19 @@ public final class AutoStart {
       }
       // Both ways: as the robot is turned, and squared up (which opens the trenches and the tower).
       // The shorter wins, so a trench is used when it saves real distance, as a single target does.
-      List<Translation2d> leg = null;
-      boolean squaredLeg = false;
-      for (var g : new AutoRoute[] {roomy, squaredGrid}) {
-        List<Translation2d> way = null;
-        if ((g.isClear(from, point) || RouteGeometry.clearBetweenEnds(g, from, point, 0.8)) && !RouteGeometry.overOtherBump(from, point)) {
-          way = List.of(from, point);
-        } else {
-          var cells = g.cellRoute(from, point);
-          if (cells != null) {
-            var plain = g.smooth(cells);
-            var centered = RouteSmoothing.centerInTightSpots(plain);
-            way = RouteSmoothing.pullTight(g, centered != plain && RouteSmoothing.allFree(g, centered) ? centered : plain, true);
-          }
-        }
-        if (way != null && (leg == null || RouteGeometry.length2(way) < RouteGeometry.length2(leg) - 0.3)) {
-          leg = way;
-          squaredLeg = g == squaredGrid;
-        }
-      }
-      anySquared |= squaredLeg;
+      var leg = shortestLeg(roomy, from, point);
+      var squaredLeg = shortestLeg(squaredGrid, from, point);
+      boolean squared = squaredLeg != null
+          && (leg == null || RouteGeometry.length(squaredLeg) < RouteGeometry.length(leg) - 0.3);
+      if (squared) leg = squaredLeg;
+      anySquared |= squared;
       if (leg == null) {
         leg = List.of(from, from.interpolate(point, 0.5), point); // no clear way: straight through
       }
-      // Any angle in: the shortest way may arrive at a bad angle (a hook at the end). Try arriving along
-      // every 15 degrees, leaving the route where it first has a clear run to the lead point, and keep the smoothest.
-      if (leg.size() >= 2) {
-        var g = squaredLeg ? squaredGrid : roomy;
-        int atPoint = points.indexOf(point);
-        Translation2d out = atPoint >= 0 && atPoint < points.size() - 1 ? points.get(atPoint + 1).minus(point) : null;
-        var base = RouteSmoothing.resample(leg, 0.3);
-        double bestCost = RouteGeometry.approachCost(leg, out);
-        List<Translation2d> bestLeg = leg;
-        for (double dist : new double[] {1.2, 2.4}) {
-          for (int deg = 0; deg < 360; deg += 15) {
-            var lead = point.plus(new Translation2d(dist, Rotation2d.fromDegrees(deg)));
-            if (lead.getX() < 0 || lead.getY() < 0 || lead.getX() > Constants.Field.LENGTH || lead.getY() > Constants.Field.WIDTH
-                || !g.isFree(lead.getX(), lead.getY()) || !(g.isClear(lead, point) || RouteGeometry.clearBetweenEnds(g, lead, point, 0))
-                || RouteGeometry.overOtherBump(lead, point)) {
-              continue;
-            }
-            int k = -1;
-            for (int i = 0; i < base.size() - 1; i++) {
-              if (g.isClear(base.get(i), lead) || (i == 0 && RouteGeometry.clearBetweenEnds(g, base.get(i), lead, 0))) {
-                k = i;
-                break;
-              }
-            }
-            if (k < 0) {
-              continue;
-            }
-            List<Translation2d> way = new ArrayList<>(base.subList(0, k + 1));
-            way.add(lead);
-            way.add(point);
-            double cost = RouteGeometry.approachCost(way, out);
-            if (cost < bestCost - 0.05) {
-              bestCost = cost;
-              bestLeg = way;
-            }
-          }
-        }
-        leg = bestLeg;
-      }
-      // Don't arrive facing back the way the next leg goes: if the shortest way in would need a
-      // reversal at this point, come in from the far side of it instead (round the obstacle the other way).
       int at = points.indexOf(point);
-      if (at >= 0 && at < points.size() - 1 && leg.size() >= 2) {
-        var out = points.get(at + 1).minus(point);
-        if (out.getNorm() > 0.5) {
-          double turn = RouteGeometry.turnAt(leg, out);
-          if (turn > Math.toRadians(70)) {
-            var lead = point.minus(out.div(out.getNorm()).times(1.6));
-            for (var g : new AutoRoute[] {roomy, squaredGrid}) {
-              if (!g.isFree(lead.getX(), lead.getY()) || !g.isClear(lead, point)) {
-                continue;
-              }
-              var cells = g.cellRoute(from, lead);
-              if (cells == null) {
-                continue;
-              }
-              List<Translation2d> other = new ArrayList<>(RouteSmoothing.pullTight(g, g.smooth(cells)));
-              other.add(point);
-              if (RouteGeometry.turnAt(other, out) < turn - Math.toRadians(30) && RouteGeometry.length2(other) < RouteGeometry.length2(leg) + 2.0 /* a bigger swing round makes a loop */) {
-                leg = other;
-              }
-              break;
-            }
-          }
-        }
-      }
-      legs.add(leg);
+      Translation2d out = at < points.size() - 1 ? points.get(at + 1).minus(point) : null;
+      leg = smoothestArrival(squared ? squaredGrid : roomy, leg, out);
+      legs.add(withoutReversal(new AutoRoute[] {roomy, squaredGrid}, leg, out));
       from = point;
     }
     if (legs.isEmpty()) {
@@ -248,6 +175,79 @@ public final class AutoStart {
     } finally {
       RouteGeometry.KEEP.remove();
     }
+  }
+
+  /** The shortest clear way between two points, or null. Either end may sit in a tight spot. */
+  private static List<Translation2d> shortestLeg(AutoRoute grid, Translation2d from, Translation2d point) {
+    if ((grid.isClear(from, point) || RouteGeometry.clearBetweenEnds(grid, from, point, 0.8))
+        && !RouteGeometry.overOtherBump(from, point)) {
+      return List.of(from, point);
+    }
+    var cells = grid.cellRoute(from, point);
+    if (cells == null) return null;
+    var plain = grid.smooth(cells);
+    var centered = RouteSmoothing.centerInTightSpots(plain);
+    return RouteSmoothing.pullTight(grid, RouteSmoothing.allFree(grid, centered) ? centered : plain, true);
+  }
+
+  /**
+   * Any angle in: the shortest way may arrive at a bad angle (a hook at the end). Tries arriving along every
+   * 15 degrees, leaving the leg where it first has a clear run to the lead point, and keeps the smoothest.
+   *
+   * @param out the way on from the end of the leg, or null at the last point
+   */
+  private static List<Translation2d> smoothestArrival(AutoRoute grid, List<Translation2d> leg, Translation2d out) {
+    var point = leg.get(leg.size() - 1);
+    var base = RouteSmoothing.resample(leg, 0.3);
+    double bestCost = RouteGeometry.approachCost(leg, out);
+    List<Translation2d> best = leg;
+    for (double dist : new double[] {1.2, 2.4}) {
+      for (int deg = 0; deg < 360; deg += 15) {
+        var lead = point.plus(new Translation2d(dist, Rotation2d.fromDegrees(deg)));
+        if (lead.getX() < 0 || lead.getY() < 0 || lead.getX() > Constants.Field.LENGTH || lead.getY() > Constants.Field.WIDTH
+            || !grid.isFree(lead.getX(), lead.getY())
+            || !(grid.isClear(lead, point) || RouteGeometry.clearBetweenEnds(grid, lead, point, 0))
+            || RouteGeometry.overOtherBump(lead, point)) {
+          continue;
+        }
+        for (int i = 0; i < base.size() - 1; i++) {
+          if (grid.isClear(base.get(i), lead) || (i == 0 && RouteGeometry.clearBetweenEnds(grid, base.get(i), lead, 0))) {
+            List<Translation2d> way = new ArrayList<>(base.subList(0, i + 1));
+            way.add(lead);
+            way.add(point);
+            double cost = RouteGeometry.approachCost(way, out);
+            if (cost < bestCost - 0.05) {
+              bestCost = cost;
+              best = way;
+            }
+            break;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Don't arrive facing back the way the next leg goes: if the leg would need a reversal at its end, come in
+   * from the far side of it instead (round the obstacle the other way).
+   */
+  private static List<Translation2d> withoutReversal(AutoRoute[] grids, List<Translation2d> leg, Translation2d out) {
+    if (out == null || out.getNorm() <= 0.5) return leg;
+    double turn = RouteGeometry.turnAt(leg, out);
+    if (turn <= Math.toRadians(70)) return leg;
+    var point = leg.get(leg.size() - 1);
+    var lead = point.minus(out.div(out.getNorm()).times(1.6));
+    for (var grid : grids) {
+      if (!grid.isFree(lead.getX(), lead.getY()) || !grid.isClear(lead, point)) continue;
+      var cells = grid.cellRoute(leg.get(0), lead);
+      if (cells == null) continue;
+      List<Translation2d> other = new ArrayList<>(RouteSmoothing.pullTight(grid, grid.smooth(cells)));
+      other.add(point);
+      return RouteGeometry.turnAt(other, out) < turn - Math.toRadians(30)
+          && RouteGeometry.length(other) < RouteGeometry.length(leg) + 2.0 /* a bigger swing round makes a loop */ ? other : leg;
+    }
+    return leg;
   }
 
   private static RoutePath throughLegs(AutoRoute roomy, AutoRoute squaredGrid, List<List<Translation2d>> legs,
@@ -264,15 +264,10 @@ public final class AutoStart {
         line = RouteGeometry.joinLegs(line, legs.get(k), setback);
       }
       // the joined line as it is, and eased into long arcs: no jagged corners where legs meet
-      List<List<Translation2d>> drawings = new ArrayList<>();
-      drawings.add(line);
-      for (double radius : new double[] {1.0}) {
-        drawings.add(RouteSmoothing.blur(RouteSmoothing.blur(line, radius), radius));
-      }
-      for (var drawing : drawings) {
-        var candidate = RouteSpline.makePath(roomy, drawing, goal, null, constraints, false);
+      for (var drawing : List.of(line, RouteSmoothing.blur(RouteSmoothing.blur(line, 1.0), 1.0))) {
+        var candidate = RouteSpline.makePath(roomy, drawing, goal, constraints, false);
         if (candidate == null) {
-          candidate = RouteSpline.spline(RouteSmoothing.resample(drawing, Constants.AutoStart.WAYPOINT_SPACING_METERS), goal, null, constraints);
+          candidate = RouteSpline.spline(RouteSmoothing.resample(drawing, Constants.AutoStart.WAYPOINT_SPACING_METERS), goal, constraints);
         }
         var poses = candidate.getPathPoses();
         // In order of importance: clear of every hitbox (the curve itself, not the line it was drawn
@@ -312,22 +307,21 @@ public final class AutoStart {
   public static double[] towerZone(double[] upright) {
     double wide = Constants.AutoStart.TOWER_ZONE_METERS;
     double past = Constants.AutoStart.TOWER_ZONE_PAST_METERS;
-    boolean left = upright[0] < Constants.AutoStart.FIELD_MAX_X / 2;
+    boolean left = upright[0] < Constants.Field.LENGTH / 2;
     return new double[] {left ? 0 : upright[0] - past, Math.min(upright[1], upright[3]) - wide,
-        left ? upright[0] + past : Constants.AutoStart.FIELD_MAX_X, Math.max(upright[1], upright[3]) + wide};
+        left ? upright[0] + past : Constants.Field.LENGTH, Math.max(upright[1], upright[3]) + wide};
   }
 
   /** True in a trench lane (between the bumps' x ranges, beside the wall) or in a tower's zone. */
   static boolean tightSpot(Translation2d p) {
     for (double[] b : Constants.AutoStart.bumps()) {
       if (p.getX() > b[0] - Constants.AutoStart.TRENCH_ZONE_MARGIN_METERS && p.getX() < b[2] + Constants.AutoStart.TRENCH_ZONE_MARGIN_METERS
-          && (p.getY() < Constants.AutoStart.TRENCH_LANE_MAX_Y || p.getY() > Constants.AutoStart.TRENCH_LANE_MIN_Y_HIGH)) {
+          && AutoRoute.inTrenchLane(p.getY())) {
         return true;
       }
     }
     for (double[] seg : Constants.AutoStart.towerUprights()) {
-      double[] z = towerZone(seg);
-      if (p.getX() >= z[0] && p.getX() <= z[2] && p.getY() >= z[1] && p.getY() <= z[3]) {
+      if (RouteGeometry.inside(towerZone(seg), p.getX(), p.getY())) {
         return true;
       }
     }

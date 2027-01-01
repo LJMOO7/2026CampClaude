@@ -5,7 +5,6 @@
 package frc.robot.subsystems.drive;
 
 import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.util.Units;
@@ -13,8 +12,6 @@ import frc.robot.Constants;
 import frc.robot.pathing.AvoidObstacles;
 import frc.robot.pathing.PathLimits;
 import frc.robot.pathing.Traffic;
-import java.util.Optional;
-import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
 import swervelib.SwerveDrive;
 
@@ -22,7 +19,6 @@ import swervelib.SwerveDrive;
 final class DrivePaths {
   private final SwerveSubsystem drive;
   private final SwerveDrive swerveDrive;
-  private Supplier<Optional<Rotation2d>> headingTarget = Optional::empty;
   private boolean avoidObstacles;
   private double lastRequest; // m/s
 
@@ -44,15 +40,6 @@ final class DrivePaths {
         new ChassisSpeeds(wanted.getX(), wanted.getY(), field.omegaRadiansPerSecond),
         drive.getFieldVelocity());
     return ChassisSpeeds.fromFieldRelativeSpeeds(safe, pose.getRotation());
-  }
-
-  public void setPathHeadingTarget(Supplier<Optional<Rotation2d>> headingTarget) {
-    this.headingTarget = headingTarget;
-  }
-
-  /** The heading an Auto Aim event wants, if any. */
-  Optional<Rotation2d> pathHeadingTarget() {
-    return headingTarget.get();
   }
 
   /** @param avoidObstacles steer clear of obstacles, a safety net on top of a planned route */

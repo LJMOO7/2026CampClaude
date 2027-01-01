@@ -90,7 +90,6 @@ class AimTuningTest {
     drive.simFollowsRealPose = true;
     drive.simRampSeconds = 0;
     drive.setSimFriction(0);
-    quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
     secondPressLoop = 5;
     secondPressPov = 180;
     DriverStationSim.setTest(false); // back to teleop (the tuning tests use Test mode)
@@ -126,12 +125,11 @@ class AimTuningTest {
    * seconds after stopping until within 1.5 deg of the hub and staying there,
    * how far it swings past the hub after stopping (deg)}.
    */
-  static double[] run(double lookahead, double kp, double kd, double coast, double stick, double moveSeconds,
-      boolean print) {
-    turnSettings.aimKd = kd;
-    turnSettings.aimLookaheadSeconds = lookahead;
-    turnSettings.aimKp = kp;
-    turnSettings.aimSpeedChangeSeconds = coast;
+  static double[] run(double stick, double moveSeconds) {
+    turnSettings.aimKd = Constants.Aim.KD;
+    turnSettings.aimLookaheadSeconds = Constants.Aim.LOOKAHEAD_SECONDS;
+    turnSettings.aimKp = Constants.Aim.KP;
+    turnSettings.aimSpeedChangeSeconds = Constants.Aim.SPEED_CHANGE_SECONDS;
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightTriggerAxis(0);
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 0.8, Rotation2d.kZero));
@@ -147,7 +145,6 @@ class AimTuningTest {
         maxTrack = Math.max(maxTrack, Math.abs(aimErrorDeg()));
         maxNowError = Math.max(maxNowError, Math.abs(errorDeg()));
       }
-      if (print && i % 10 == 0) System.out.printf("  t=%.2f vsHub=%6.2f vsAimPoint=%6.2f%n", i * 0.02, errorDeg(), aimErrorDeg());
     }
     double leadSign = Math.signum(errorDeg());
     driver.setLeftX(0); // stop, still holding the trigger
@@ -157,7 +154,6 @@ class AimTuningTest {
       double e = errorDeg();
       if (Math.abs(e) > 1.5) settle = -1; else if (settle < 0) settle = (i + 1) * 0.02;
       if (Math.signum(e) == -leadSign) swingPast = Math.max(swingPast, Math.abs(e));
-      if (print && i % 5 == 0) System.out.printf("  stop+%.2f vsHub=%6.2f%n", i * 0.02, e);
     }
     return new double[] {maxTrack, settle, swingPast};
   }
@@ -171,8 +167,7 @@ class AimTuningTest {
     drive.simFollowsRealPose = false;
     try {
     for (double stick : new double[] {0.6, 1.0}) {
-      double[] r = run(Constants.Aim.LOOKAHEAD_SECONDS, Constants.Aim.KP, Constants.Aim.KD,
-          Constants.Aim.SPEED_CHANGE_SECONDS, stick, stick == 1.0 ? 0.8 : 1.2, false);
+      double[] r = run(stick, stick == 1.0 ? 0.8 : 1.2);
       System.out.printf("AIM stick=%.1f  error while moving max=%.2f deg  vs aim point=%.2f deg  settle=%.2f s  swing past=%.2f deg%n",
           stick, maxNowError, r[0], r[1], r[2]);
       org.junit.jupiter.api.Assertions.assertTrue(maxNowError < 2, "stays within 2 deg of the hub while moving");
@@ -187,7 +182,7 @@ class AimTuningTest {
 
 
   /** Robot straddling the red zone line, trigger held, no stick: count how often aiming flips on/off. */
-  static int[] straddle(double x, double headingDeg, boolean print) {
+  static int[] straddle(double x, double headingDeg) {
     DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightTriggerAxis(0);
     for (int i = 0; i < 25; i++) step();
@@ -208,7 +203,6 @@ class AimTuningTest {
       // Wobble = spread of heading change since 1 s in, so the +-180 wrap doesn't read as 360.
       if (i == 50) ref = drive.getPose().getRotation();
       if (i > 50) { double d = drive.getPose().getRotation().minus(ref).getDegrees(); minH = Math.min(minH, d); maxH = Math.max(maxH, d); }
-      if (print && i % 10 == 0) System.out.printf("  t=%.1f x=%.3f heading=%6.1f aiming=%s%n", i * 0.02, drive.getPose().getX(), h, on);
     }
     driver.setRightTriggerAxis(0);
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
@@ -222,7 +216,7 @@ class AimTuningTest {
     int worst = 0;
     for (double offset : new double[] {0.40, 0.45, 0.50, 0.55}) {
       for (double heading : new double[] {0, 45, 135, 180}) {
-        int[] r = straddle(line - offset, heading, false);
+        int[] r = straddle(line - offset, heading);
         System.out.printf("STRADDLE center %.2f m from line, start heading %3.0f: aiming flips=%d  on %d/150 loops  heading wobble after 1 s=%.1f deg%n",
             offset, heading, r[0], r[1], r[2] / 10.0);
         worst = Math.max(worst, r[0]);
@@ -235,7 +229,7 @@ class AimTuningTest {
    * Robot just outside the red zone, trigger held, driver holding the turn stick: turning
    * swings a corner into the zone. Counts how often aiming flips on/off.
    */
-  static int turnIntoZone(double x, double turnStick, boolean print) {
+  static int turnIntoZone(double x, double turnStick) {
     DriverStationSim.setAllianceStationId(AllianceStationID.Red1);
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0);
     for (int i = 0; i < 25; i++) step();
@@ -250,7 +244,6 @@ class AimTuningTest {
       boolean on = edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getBoolean("Aim/Aiming", false);
       if (i > 0 && on != last) flips++;
       last = on;
-      if (print && i % 5 == 0) System.out.printf("  t=%.2f heading=%6.1f aiming=%s%n", i * 0.02, drive.getPose().getRotation().getDegrees(), on);
     }
     driver.setRightX(0); driver.setRightTriggerAxis(0);
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
@@ -264,7 +257,7 @@ class AimTuningTest {
     int worst = 0;
     for (double offset : new double[] {0.46, 0.50, 0.55, 0.60}) {
       for (double stick : new double[] {0.5, 1.0, -1.0}) {
-        int flips = turnIntoZone(line - offset, stick, false);
+        int flips = turnIntoZone(line - offset, stick);
         System.out.printf("TURNIN center %.2f m from line, turn stick %4.1f: aiming flips=%d%n", offset, stick, flips);
         worst = Math.max(worst, flips);
       }
@@ -386,8 +379,6 @@ class AimTuningTest {
     for (int i = 0; i < 40; i++) step();
   }
 
-  // "Settled" = within the quick turn's tuned settle band.
-  static double quickTol = Constants.QUICK_TURN_SETTLE_DEGREES;
   // A quick turn stops once within QUICK_TURN_SETTLE_DEGREES, so it can end up to that far off
   // the field heading.
   static final double QUICK_LAND_DEGREES = Constants.QUICK_TURN_SETTLE_DEGREES;
@@ -417,10 +408,7 @@ class AimTuningTest {
       mostCcw = Math.max(mostCcw, total);
       mostCw = Math.min(mostCw, total);
       double err = Math.abs(h.minus(Rotation2d.fromDegrees(expectedHeading)).getDegrees());
-      if (err <= quickTol) { if (done < 0) done = (i + 1) * 0.02; } else done = -1;
-      if (System.getenv("QUICK_PRINT") != null && i % 3 == 0 && i < 60)
-        System.out.printf("  QT t=%.2f heading=%8.3f rate=%7.2f deg/s%n", (i + 1) * 0.02, h.getDegrees(),
-            Math.toDegrees(drive.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond));
+      if (err <= QUICK_LAND_DEGREES) { if (done < 0) done = (i + 1) * 0.02; } else done = -1;
     }
     return new double[] {drive.getPose().getRotation().getDegrees(), total, mostCcw, done, mostCw};
   }
@@ -728,7 +716,7 @@ class AimTuningTest {
     quickTurn(10, false, -90);
     quickTurn(80, true, 180);
     org.junit.jupiter.api.Assertions.assertEquals(before, blockedCount(), 0, "normal quick turns aren't 'blocked'");
-    run(Constants.Aim.LOOKAHEAD_SECONDS, Constants.Aim.KP, Constants.Aim.KD, Constants.Aim.SPEED_CHANGE_SECONDS, 1.0, 0.8, false);
+    run(1.0, 0.8);
     org.junit.jupiter.api.Assertions.assertEquals(before, blockedCount(), 0, "normal aiming isn't 'blocked'");
     driver.setRightTriggerAxis(0); driver.setLeftX(0);
 
@@ -828,22 +816,6 @@ class AimTuningTest {
     for (int i = 0; i < 5; i++) step();
   }
 
-  /** Seconds from the start of a pinned quick turn until it's detected (-1 = never). */
-  static double pinnedQuickTurnDetect() {
-    cancelQuickTurn();
-    double before = blockedCount();
-    Pose2d pinned = new Pose2d(8, 4, Rotation2d.fromDegrees(10));
-    drive.resetOdometry(pinned);
-    for (int i = 0; i < 10; i++) step();
-    driver.setPOV(180); step(); driver.setPOV(-1);
-    for (int i = 0; i < 100; i++) {
-      drive.resetOdometry(pinned);
-      step();
-      if (blockedCount() > before) return (i + 2) * 0.02 - Constants.QUICK_TURN_DOUBLE_PRESS_SECONDS;
-    }
-    return -1;
-  }
-
   /**
    * Pinned against something (can't move or turn) while the driver drives at {@code stick}
    * (keyboard WASD is always full speed) and quick turns. Seconds from the start of the
@@ -920,7 +892,7 @@ class AimTuningTest {
     double qtHalf = pinnedQuickTurnWhileDriving(0.6);
     double falseAlarms = quickTurnsWhileDriving(1.0);
     double before = blockedCount();
-    run(Constants.Aim.LOOKAHEAD_SECONDS, Constants.Aim.KP, Constants.Aim.KD, Constants.Aim.SPEED_CHANGE_SECONDS, 1.0, 1.2, false);
+    run(1.0, 1.2);
     driver.setRightTriggerAxis(0); driver.setLeftX(0);
     aimFromStandstill(-170);
     falseAlarms += blockedCount() - before;
@@ -942,7 +914,7 @@ class AimTuningTest {
    * many times the blocked-turn safety went off (nothing is in the way: all false alarms;
    * x = 1.2 would touch the tower at the middle of the alliance wall).
    */
-  static double aimZigzag(double x, double stick, double legSeconds, boolean print) {
+  static double aimZigzag(double x, double stick, double legSeconds) {
     cancelQuickTurn();
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     step(); // let the alliance change go through before setting the pose (followAllianceChange)
@@ -966,15 +938,6 @@ class AimTuningTest {
         double dx = Math.max(0, Math.abs(sim.getX() - Constants.Field.BLUE_HUB.getX()) - 0.6);
         double dy = Math.max(0, Math.abs(sim.getY() - Constants.Field.BLUE_HUB.getY()) - 0.6);
         clearance = Math.min(clearance, Math.min(Math.hypot(dx, dy), Math.min(sim.getY(), 8.07 - sim.getY())) - 0.6);
-        if (print) {
-          System.out.printf("ZZ x=%.2f hdg=%6.1f simX=%.2f simY=%.2f ", drive.getPose().getX(), drive.getPose().getRotation().getDegrees(),
-              drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getX(),
-              drive.getSwerveDrive().getMapleSimDrive().get().getSimulatedDriveTrainPose().getY());
-          System.out.printf("ZZ leg=%d t=%.2f y=%.2f vy=%5.2f cmd=%7.1f expect=%7.1f actual=%7.1f blocked=%.0f%n", leg, i * 0.02,
-              drive.getPose().getY(), drive.getFieldVelocity().vyMetersPerSecond, Math.toDegrees(drive.control().requestedTurnRate()),
-              Math.toDegrees(drive.control().expectedTurnRate()),
-              Math.toDegrees(drive.getSwerveDrive().getRobotVelocity().omegaRadiansPerSecond), blockedCount() - before);
-        }
       }
     }
     driver.setLeftX(0); driver.setRightTriggerAxis(0);
@@ -1341,7 +1304,7 @@ class AimTuningTest {
             double x = lane[0], leg = lane[1];
             if (ramp > 0 && leg > 1) continue; // drifts into the hub
             {
-              double n = aimZigzag(x, stick, leg, false);
+              double n = aimZigzag(x, stick, leg);
               System.out.printf("ZIGZAG ramp=%.2f x=%.1f stick=%.1f leg=%.2f s  y %.1f..%.1f  room %.2f m  false alarms=%.0f%n",
                   ramp, x, stick, leg, minY, maxY, clearance, n);
               org.junit.jupiter.api.Assertions.assertTrue(clearance > 0, "lane stays clear of the hub and walls");

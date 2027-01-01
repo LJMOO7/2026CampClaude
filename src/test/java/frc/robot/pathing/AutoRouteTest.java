@@ -15,21 +15,6 @@ import org.junit.jupiter.api.Test;
 class AutoRouteTest {
   private static final Pose2d START = new Pose2d(4.43, 7.44, Rotation2d.fromDegrees(-90));
   private static final Rotation2d TRAVEL = Rotation2d.kZero; // the sweep leaves along +x
-  private static final double[][] SPOTS = {
-      {6.5, 1.5}, {3.0, 1.0}, {8.0, 4.0}, {14.0, 3.0}, {15.5, 7.5}, {1.0, 7.5}, {9.0, 7.5}, {2.0, 4.0}};
-
-  private static void assertPolylineOpen(AutoRoute grid, List<Translation2d> pts) {
-    for (int i = 0; i < pts.size() - 1; i++) {
-      for (double t = 0; t <= 1; t += 0.02) {
-        var p = pts.get(i).interpolate(pts.get(i + 1), t);
-        // a robot standing in the padding along a wall has to drive out of it
-        if (p.getDistance(pts.get(0)) < 0.6) {
-          continue;
-        }
-        assertTrue(grid.isFree(p.getX(), p.getY()), "route crosses an obstacle near " + p);
-      }
-    }
-  }
 
   private static void assertNoCollisions(RoutePath path) {
     for (int i = 1; i < path.numPoints(); i++) {
@@ -107,7 +92,7 @@ class AutoRouteTest {
     double[][] pockets = {{0.73, 4.0}, {0.73, 3.8}, {0.8, 4.3}, {15.9, 4.3}, {15.85, 4.0}};
     for (double[] spot : pockets) {
       var from = new Translation2d(spot[0], spot[1]);
-      var route = grid.route(from, lead, List.of());
+      var route = grid.cellRoute(from, lead);
       assertNotNull(route, "a route from " + from);
       for (int i = 0; i < route.size() - 1; i++) {
         for (double t = 0; t <= 1; t += 0.02) {

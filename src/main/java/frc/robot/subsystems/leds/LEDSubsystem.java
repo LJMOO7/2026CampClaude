@@ -34,21 +34,18 @@ import java.util.EnumMap;
 public class LEDSubsystem {
   private static final LEDState[] STATES = LEDState.values();
   private static final String NORMAL = "Normal (robot state)";
-  private static final String OFF = "Off";
 
   private final LEDIO io;
   private final boolean replay = Logger.hasReplaySource();
   private final int ledLength;
   // State -> time (FPGA seconds) it stops; +infinity until cleared. IDLE is implied.
   private final EnumMap<LEDState, Double> activeUntil = new EnumMap<>(LEDState.class);
-  private final SendableChooser<String> testEffect = new SendableChooser<>();
+  private final SendableChooser<LEDEffect> testEffect = new SendableChooser<>();
   private final EnumMap<LEDEffect, LEDPattern> dimmed = new EnumMap<>(LEDEffect.class);
-  private LEDEffect customEffect = LEDEffect.OFF;
   private LEDEffect testPattern = null;
   private boolean off = false;
   private LEDEffect sent = null;
   private LEDState currentState;
-  private LEDEffect shownEffect = null;
   private final LEDIOInputsAutoLogged inputs = new LEDIOInputsAutoLogged();
   private final AddressableLEDBuffer buffer;
 
@@ -64,12 +61,10 @@ public class LEDSubsystem {
     for (LEDEffect effect : LEDEffect.values()) {
       dimmed.put(effect, effect.pattern().atBrightness(Percent.of(LEDs.BRIGHTNESS * 100)));
     }
-    testEffect.setDefaultOption(NORMAL, NORMAL);
-    testEffect.addOption(OFF, OFF);
+    testEffect.setDefaultOption(NORMAL, null);
+    testEffect.addOption("Off", LEDEffect.OFF); // wins over faults too
     for (LEDEffect effect : LEDEffect.values()) {
-      if (effect != LEDEffect.OFF) { // "Off" above already does this, and wins over faults too
-        testEffect.addOption(effect.label(), effect.name());
-      }
+      if (effect != LEDEffect.OFF) testEffect.addOption(effect.label(), effect);
     }
     SmartDashboard.putData("LEDs/Test Effect", testEffect);
     SmartDashboard.putNumber("LEDs/PWM Port", pwmPort);
@@ -100,27 +95,10 @@ public class LEDSubsystem {
    */
   public void set(LEDState state, boolean on) {
     if (on) {
-      if (activeUntil.get(state) == null || activeUntil.get(state) != Double.POSITIVE_INFINITY) {
-        request(state);
-      }
-    } else if (activeUntil.containsKey(state)) {
+      request(state);
+    } else {
       clear(state);
     }
-  }
-
-  public boolean isRequested(LEDState state) {
-    Double until = activeUntil.get(state);
-    return until != null && until > Timer.getFPGATimestamp();
-  }
-
-  /** Shows an effect (MECHANISM priority) until {@link #clearCustomPattern}. */
-  public void setCustomPattern(LEDEffect effect) {
-    customEffect = effect;
-    request(LEDState.CUSTOM_PATTERN);
-  }
-
-  public void clearCustomPattern() {
-    clear(LEDState.CUSTOM_PATTERN);
   }
 
   /** Highest-priority active robot indication. */
@@ -189,24 +167,20 @@ public class LEDSubsystem {
     inputs.priority = off ? "NONE" : next.priority.name();
     inputs.off = off;
     Logger.processInputs("LEDs", inputs);
-    io.update(next, effect, off, inputs.rgb);
-    sent = effect;
+    io.update(inputs.rgb);
     if (next != currentState) {
       currentState = next;
       SmartDashboard.putString("LEDs/State", next.name());
       SmartDashboard.putString("LEDs/Priority", off ? "NONE" : next.priority.name());
     }
-    if (effect != shownEffect) {
-      shownEffect = effect;
+    if (effect != sent) {
+      sent = effect;
       SmartDashboard.putString("LEDs/Pattern", effect.label());
     }
     LoopTiming.mark("LEDs");
   }
 
   private LEDEffect effectFor(LEDState state) {
-    if (state == LEDState.CUSTOM_PATTERN) {
-      return customEffect;
-    }
     if (state == LEDState.DASHBOARD_TEST) {
       return testPattern != null ? testPattern : LEDState.IDLE.pattern;
     }
@@ -215,16 +189,9 @@ public class LEDSubsystem {
 
   /** The dropdown's choice: normal, off, or an effect. */
   private void updateDashboardTest() {
-    String chosen = testEffect.getSelected();
-    off = OFF.equals(chosen);
-    testPattern = null;
-    if (chosen != null && !chosen.equals(NORMAL) && !off) {
-      try {
-        testPattern = LEDEffect.valueOf(chosen);
-      } catch (IllegalArgumentException e) {
-        testPattern = null;
-      }
-    }
+    LEDEffect chosen = testEffect.getSelected(); // null: show the robot's state
+    off = chosen == LEDEffect.OFF;
+    testPattern = off ? null : chosen;
     set(LEDState.DASHBOARD_TEST, testPattern != null);
   }
 }
