@@ -7,10 +7,8 @@ package frc.robot;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.util.Units;
 import frc.robot.field.FieldGame;
-import swervelib.math.Matter;
 
 public final class Constants {
 
@@ -235,8 +233,6 @@ public final class Constants {
     public static final double SETTLE_DEGREES = 1.7;
   }
 
-  public static final double ROBOT_MASS = (148 - 20.3) * 0.453592; // 32lbs * kg per pound
-  public static final Matter CHASSIS = new Matter(new Translation3d(0, 0, Units.inchesToMeters(8)), ROBOT_MASS);
   public static final double MAX_SPEED = Units.feetToMeters(15);
   // D-pad down: a second press within this many seconds of the first is a double press
   // (turn clockwise). A single press waits this long before turning counterclockwise.

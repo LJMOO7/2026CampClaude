@@ -18,7 +18,7 @@ import java.util.List;
  * spins the robot in place for a bit over one turn, records the headset's own poses, and fits the
  * circle they trace (see {@link QuestMountCalibration}). The answer goes to the dashboard's
  * QuestNav tab; copy it into Constants by hand. The robot turns on its own, so the dashboard
- * button runs this in Test mode only (see TestModeOnly).
+ * button runs this in Test mode only (see Superstructure).
  */
 public final class CalibrateMount implements DriveAction {
   public static final String STATUS_KEY = "QuestNav/Calibration Status";

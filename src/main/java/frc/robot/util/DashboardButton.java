@@ -27,9 +27,13 @@ public final class DashboardButton implements Sendable {
     this.stop = stop;
   }
 
+  public boolean isRunning() {
+    return running.getAsBoolean();
+  }
+
   /** What the dashboard asked for: true to run, false to stop. */
   public void press(boolean run) {
-    if (run == running.getAsBoolean()) return;
+    if (run == isRunning()) return;
     if (!run) {
       stop.run();
     } else if (worksWhileDisabled || DriverStation.isEnabled()) {

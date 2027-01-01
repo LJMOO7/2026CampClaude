@@ -18,6 +18,7 @@ import frc.robot.subsystems.leds.LEDSubsystem;
 import frc.robot.subsystems.questnav.CalibrateMount;
 import frc.robot.subsystems.questnav.QuestNavSubsystem;
 import frc.robot.subsystems.trapdoor.OpenTrapDoor;
+import frc.robot.util.DashboardButton;
 import frc.robot.util.LoopTiming;
 import java.io.File;
 
@@ -43,12 +44,12 @@ final class Superstructure {
       });
   final DriverPather pather = new DriverPather(drivebase, inputs.driverXbox);
   final Autonomous autos = new Autonomous(drivebase);
-  final TestModeOnly tuneAutoAim = new TestModeOnly(drivebase, drivebase.control().tuneTurning(false,
+  final DashboardButton tuneAutoAim = testModeButton(drivebase.control().tuneTurning(false,
       inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
-  final TestModeOnly tuneQuickTurn = new TestModeOnly(drivebase, drivebase.control().tuneTurning(true,
+  final DashboardButton tuneQuickTurn = testModeButton(drivebase.control().tuneTurning(true,
       inputs::driverIsDriving, inputs::operatorIsDriving), "Tuning/Status");
-  final TestModeOnly calibrateQuestMount = new TestModeOnly(drivebase,
-      new CalibrateMount(questNav, drivebase), CalibrateMount.STATUS_KEY);
+  final DashboardButton calibrateQuestMount = testModeButton(new CalibrateMount(questNav, drivebase),
+      CalibrateMount.STATUS_KEY);
 
   private final Debouncer lowBatteryForLeds = new Debouncer(3.0);
   private final Debouncer gyroLostForLeds = new Debouncer(0.5);
@@ -65,11 +66,33 @@ final class Superstructure {
     drivebase.setXLocked(false);
     drivebase.control().setDriver(inputs.driveAngularVelocity, questNav::getHeadsetHeadingRadians, inputs::ready);
     SmartDashboard.putBoolean("Drive/Speed", true);
-    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim.button());
-    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn.button());
-    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount.button());
+    SmartDashboard.putData("Tuning/Tune Auto Aim", tuneAutoAim);
+    SmartDashboard.putData("Tuning/Tune Quick Turn", tuneQuickTurn);
+    SmartDashboard.putData("QuestNav/Calibrate Mount", calibrateQuestMount);
     SmartDashboard.putString("Tuning/Status",
         "In Test mode (enabled, 1 m clear), press Tune Auto Aim or Tune Quick Turn.");
+  }
+
+  /**
+   * Dashboard button for a tuning action: starts it only in Test mode (sim and real robot), since tuning
+   * turns the robot on its own with the blocked-turn safety off. In any other mode, or while disabled, a
+   * press only shows a message in {@code statusKey}, so it doesn't interrupt the driver.
+   */
+  private DashboardButton testModeButton(DriveAction action, String statusKey) {
+    var control = drivebase.control();
+    String name = action.name();
+    return new DashboardButton(name, true, () -> control.isRunning(action), () -> {
+      if (DriverStation.isTestEnabled()) {
+        control.request(action);
+        return;
+      }
+      String text = DriverStation.isTest()
+          ? "Tuning needs the robot enabled: enable it in Test mode, then press " + name + " again."
+          : "Tuning only works in Test mode: select Test in the Driver Station, enable, then press "
+              + name + " again.";
+      SmartDashboard.putString(statusKey, text);
+      System.out.println("[Tuning] " + text);
+    }, () -> control.cancel(action));
   }
 
   /** First in the loop: every subsystem reads its sensors and publishes. */

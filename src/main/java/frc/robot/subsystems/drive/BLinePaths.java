@@ -13,25 +13,29 @@ import frc.robot.Constants;
 import frc.robot.field.AllianceColor;
 import frc.robot.lib.BLine.FollowPath;
 import frc.robot.lib.BLine.Path;
+import frc.robot.pathing.AvoidObstacles;
 import frc.robot.pathing.RoutePath;
+import frc.robot.pathing.Traffic;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.littletonrobotics.junction.Logger;
+import swervelib.SwerveDrive;
 
 /** Follows every path with BLine: the ones drawn in BLine Web (deploy/autos) and the routes planned on the robot. */
 public final class BLinePaths {
   private final SwerveSubsystem drive;
-  private final DrivePaths wheels;
+  private final SwerveDrive swerveDrive;
   private final FollowPath.Builder builder;
   private boolean flip;
   private boolean followingAuto;
   /** A path that is handed over to the next one on the move may not brake as it ends. */
   private boolean keepRolling;
+  private double lastRequest; // m/s
 
-  BLinePaths(SwerveSubsystem drive, DrivePaths wheels) {
+  BLinePaths(SwerveSubsystem drive) {
     this.drive = drive;
-    this.wheels = wheels;
+    swerveDrive = drive.getSwerveDrive();
     // No withPoseReset: Autonomous decides when the pose may be reset (see Test Start Anywhere).
     // BLine's follower is a WPILib command, so it asks for a subsystem. Nothing schedules it: we call it directly.
     builder = new FollowPath.Builder(new Subsystem() {}, drive::getPose, drive::getRobotVelocity, this::send,
@@ -124,7 +128,8 @@ public final class BLinePaths {
     public void start() {
       flip = auto && AllianceColor.isRed();
       followingAuto = auto;
-      wheels.start(!auto);
+      var speed = drive.getRobotVelocity();
+      if (Math.hypot(speed.vxMetersPerSecond, speed.vyMetersPerSecond) < 0.3) lastRequest = 0;
       follower = builder.build(source.get());
       follower.initialize();
       total.restart();
@@ -154,7 +159,10 @@ public final class BLinePaths {
     public void end(boolean interrupted) {
       keepRolling = !stopsAtEnd || (interrupted && !auto);
       follower.end(interrupted); // always asks for zero speed
-      if (!keepRolling) wheels.stop();
+      if (!keepRolling) {
+        lastRequest = 0;
+        swerveDrive.setChassisSpeeds(new ChassisSpeeds());
+      }
       keepRolling = false;
       if (auto) followingAuto = false;
     }
@@ -171,6 +179,46 @@ public final class BLinePaths {
       speeds = new ChassisSpeeds(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond,
           MathUtil.clamp(Constants.BLine.ROTATION_KP * error, -limit, limit));
     }
-    wheels.output(speeds);
+    output(speeds);
+  }
+
+  /** Drives at these robot relative speeds. A planned route also steers clear of obstacles, as a safety net. */
+  private void output(ChassisSpeeds speeds) {
+    speeds = speedUpGently(speeds);
+    speeds = Traffic.giveWay(speeds, drive.getPose());
+    if (!followingAuto) {
+      speeds = avoid(speeds);
+    }
+    Logger.recordOutput("Drive/RobotRelativeRequest", speeds);
+    swerveDrive.setChassisSpeeds(speeds);
+  }
+
+  /**
+   * BLine's acceleration limit also has to cover steering, so it is set higher than the wheels can grip when
+   * launching. This limits only how fast the speed rises; turning and braking are left alone.
+   */
+  private ChassisSpeeds speedUpGently(ChassisSpeeds speeds) {
+    double speed = Math.hypot(speeds.vxMetersPerSecond, speeds.vyMetersPerSecond);
+    double allowed = lastRequest + Constants.BLine.SPEED_UP_MPS2 * 0.02;
+    lastRequest = Math.min(speed, allowed);
+    if (speed <= allowed) return speeds;
+    double scale = allowed / speed;
+    return new ChassisSpeeds(speeds.vxMetersPerSecond * scale, speeds.vyMetersPerSecond * scale,
+        speeds.omegaRadiansPerSecond);
+  }
+
+  private ChassisSpeeds avoid(ChassisSpeeds robotRelative) {
+    Pose2d pose = drive.getPose();
+    ChassisSpeeds field = ChassisSpeeds.fromRobotRelativeSpeeds(robotRelative, pose.getRotation());
+    // Judge the obstacles by what the robot will actually do.
+    Translation2d wanted = new Translation2d(field.vxMetersPerSecond, field.vyMetersPerSecond);
+    double top = swerveDrive.getMaximumChassisVelocity();
+    if (wanted.getNorm() > top) {
+      wanted = wanted.times(top / wanted.getNorm());
+    }
+    var safe = AvoidObstacles.adjust(pose,
+        new ChassisSpeeds(wanted.getX(), wanted.getY(), field.omegaRadiansPerSecond),
+        drive.getFieldVelocity());
+    return ChassisSpeeds.fromFieldRelativeSpeeds(safe, pose.getRotation());
   }
 }

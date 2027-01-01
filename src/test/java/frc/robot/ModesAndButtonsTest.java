@@ -254,6 +254,21 @@ class ModesAndButtonsTest {
     assertEquals(java.util.List.of(2, 22, 29, 35), topSpeedSteps(40));
   }
 
+  /** Right straight to left and back, with no loop in between where neither is pressed. */
+  @Test
+  void slidingAcrossTheDpadRepeatsTheNewDirection() {
+    mode(TELEOP);
+    step(5);
+    driver.setPOV(90);
+    step(10);
+    driver.setPOV(270);
+    assertEquals(java.util.List.of(2, 22, 29, 35), topSpeedSteps(38));
+    driver.setPOV(90);
+    assertEquals(java.util.List.of(2, 22, 29, 35), topSpeedSteps(40));
+    driver.setPOV(-1);
+    step(2);
+  }
+
   // Agitating
 
   @Test

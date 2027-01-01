@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.subsystems.drive.TurnSettings;
+import frc.robot.util.DashboardButton;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import swervelib.SwerveDrive;
@@ -1356,14 +1357,14 @@ class AimTuningTest {
    * In Test mode (tuning only runs there), presses a Tuning button and steps until it
    * finishes (or maxSeconds). Returns the status.
    */
-  static String tune(TestModeOnly button, double maxSeconds) {
+  static String tune(DashboardButton button, double maxSeconds) {
     DriverStationSim.setTest(true);
     DriverStationSim.setAllianceStationId(AllianceStationID.Blue1);
     driver.setLeftX(0); driver.setLeftY(0); driver.setRightX(0); driver.setRightTriggerAxis(0); driver.setPOV(-1);
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero)); // clear of the hub and walls
     for (int i = 0; i < 10; i++) step();
-    button.button().press(true);
+    button.press(true);
     for (int i = 0; i < maxSeconds / 0.02 && button.isRunning(); i++) step();
     return edu.wpi.first.wpilibj.smartdashboard.SmartDashboard.getString("Tuning/Status", "");
   }
@@ -1397,7 +1398,7 @@ class AimTuningTest {
     for (int i = 0; i < 25; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 10; i++) step();
-    container.superstructure.tuneAutoAim.button().press(true);
+    container.superstructure.tuneAutoAim.press(true);
     boolean aimingOnTarget = false, facedAway = false, aimingOffTarget = false;
     for (int i = 0; i < 120 / 0.02 && container.superstructure.tuneAutoAim.isRunning(); i++) {
       step();
@@ -1446,9 +1447,9 @@ class AimTuningTest {
     for (int i = 0; i < 10; i++) step();
     drive.resetOdometry(new Pose2d(2.0, 2.0, Rotation2d.kZero));
     for (int i = 0; i < 25; i++) step();
-    for (var button : new TestModeOnly[] {container.superstructure.tuneAutoAim, container.superstructure.tuneQuickTurn}) {
+    for (var button : new DashboardButton[] {container.superstructure.tuneAutoAim, container.superstructure.tuneQuickTurn}) {
       Pose2d before = drive.getPose();
-      button.button().press(true);
+      button.press(true);
       double mostTurn = 0, mostSpeed = 0;
       for (int i = 0; i < 100; i++) {
         step();

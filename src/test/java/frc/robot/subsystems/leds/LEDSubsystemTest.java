@@ -84,7 +84,7 @@ class LEDSubsystemTest {
   @Test
   void higherPriorityWinsAndLowerComesBack() {
     assertEquals(LEDState.IDLE, leds.activeState(), "default with nothing requested");
-    assertSent(LEDState.IDLE.pattern());
+    assertSent(LEDState.IDLE.pattern);
     leds.set(LEDState.TELEOP, true);
     leds.request(LEDState.FAULT);
     leds.set(LEDState.AIMING, true); // lower than FAULT, requested later
@@ -232,8 +232,8 @@ class LEDSubsystemTest {
   void everyStateHasADistinctLookExceptTheEnabledModes() {
     Set<LEDEffect> used = new HashSet<>();
     for (LEDState s : LEDState.values()) {
-      if (s.pattern() == null || s == LEDState.AUTONOMOUS || s == LEDState.TEST_MODE) continue;
-      assertTrue(used.add(s.pattern()), s + " shares its effect");
+      if (s.pattern == null || s == LEDState.AUTONOMOUS || s == LEDState.TEST_MODE) continue;
+      assertTrue(used.add(s.pattern), s + " shares its effect");
     }
   }
 

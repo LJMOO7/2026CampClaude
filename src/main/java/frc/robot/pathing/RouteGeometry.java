@@ -125,7 +125,7 @@ final class RouteGeometry {
   }
 
   /** A straight line whose ends may sit in tight spots (a target on a bump or by a wall): only its middle has to be free. */
-  static boolean clearBetweenEnds(AutoRoute g, Translation2d a, Translation2d b, double margin) {
+  static boolean clearBetweenEnds(AutoRoute g, Translation2d a, Translation2d b) {
     double len = a.getDistance(b);
     if (len < 1e-6) {
       return true;

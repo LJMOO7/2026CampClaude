@@ -20,7 +20,7 @@ import java.util.function.BooleanSupplier;
  * gentle fixed turn, not part of the test), then aims at the hub with the real auto aim, so the Aim
  * tiles in Elastic (Aiming, Align Error, On Target) show each try. Keeps the fastest gains that settle
  * without swinging past, and shows them on the tab; copy them into Constants. Only runs in Test mode
- * (see TestModeOnly). The blocked-turn safety is off while tuning (bad gains on purpose would set it
+ * (see Superstructure). The blocked-turn safety is off while tuning (bad gains on purpose would set it
  * off), so keep the space clear. Moving a driver or operator stick, the gyro disconnecting, or leaving
  * Test mode stops it and puts the gains back.
  */

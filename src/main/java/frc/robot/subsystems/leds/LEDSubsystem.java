@@ -16,7 +16,7 @@ import java.util.EnumMap;
 /**
  * Owns the addressable LED strip and decides what it shows. Any code can ask for an
  * indication ({@link LEDState}) with request/set/clear; each loop the active state with the
- * highest {@link LEDPriority} is drawn on the strip, so a lower one can never cover a higher
+ * highest {@link LEDState.Priority} is drawn on the strip, so a lower one can never cover a higher
  * one, and when a state is cleared or expires the next one (finally the default effect) comes
  * back. Requests don't take over any subsystem, so nothing fights over the
  * LEDs.

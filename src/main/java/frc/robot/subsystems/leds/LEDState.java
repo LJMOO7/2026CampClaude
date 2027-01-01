@@ -10,43 +10,61 @@ import frc.robot.Constants.LEDs;
  */
 public enum LEDState {
   /** Nothing else requested. Always active. */
-  IDLE(LEDPriority.DEFAULT, LEDs.DEFAULT_EFFECT),
+  IDLE(Priority.DEFAULT, LEDs.DEFAULT_EFFECT),
 
   // Robot state: red while disabled, green while enabled (any mode).
-  DISABLED(LEDPriority.MODE, LEDEffect.RED),
-  AUTONOMOUS(LEDPriority.MODE, LEDEffect.GREEN),
-  TELEOP(LEDPriority.MODE, LEDEffect.GREEN),
-  TEST_MODE(LEDPriority.MODE, LEDEffect.GREEN),
+  DISABLED(Priority.MODE, LEDEffect.RED),
+  AUTONOMOUS(Priority.MODE, LEDEffect.GREEN),
+  TELEOP(Priority.MODE, LEDEffect.GREEN),
+  TEST_MODE(Priority.MODE, LEDEffect.GREEN),
 
-  TRAP_DOOR_OPEN(LEDPriority.MECHANISM, LEDEffect.GOLD),
-  AGITATING(LEDPriority.MECHANISM, LEDEffect.FIRE),
-  SWERVE_LOCK(LEDPriority.MECHANISM, LEDEffect.LARSON_SCANNER_RED),
-  TUNING(LEDPriority.MECHANISM, LEDEffect.VIOLET),
+  TRAP_DOOR_OPEN(Priority.MECHANISM, LEDEffect.GOLD),
+  AGITATING(Priority.MECHANISM, LEDEffect.FIRE),
+  SWERVE_LOCK(Priority.MECHANISM, LEDEffect.LARSON_SCANNER_RED),
+  TUNING(Priority.MECHANISM, LEDEffect.VIOLET),
 
-  AIMING(LEDPriority.ALIGNMENT, LEDEffect.YELLOW),
-  ON_TARGET(LEDPriority.ALIGNMENT, LEDEffect.STROBE_WHITE),
+  AIMING(Priority.ALIGNMENT, LEDEffect.YELLOW),
+  ON_TARGET(Priority.ALIGNMENT, LEDEffect.STROBE_WHITE),
 
-  LOW_BATTERY(LEDPriority.WARNING, LEDEffect.STROBE_GOLD),
-  TURN_BLOCKED(LEDPriority.WARNING, LEDEffect.STROBE_BLUE),
+  LOW_BATTERY(Priority.WARNING, LEDEffect.STROBE_GOLD),
+  TURN_BLOCKED(Priority.WARNING, LEDEffect.STROBE_BLUE),
 
   /** Dashboard test pattern (LEDs tab dropdown). */
-  DASHBOARD_TEST(LEDPriority.TEST, null),
+  DASHBOARD_TEST(Priority.TEST, null),
 
-  FAULT(LEDPriority.FAULT, LEDEffect.STROBE_RED),
+  FAULT(Priority.FAULT, LEDEffect.STROBE_RED),
 
   /** Explicit dashboard blackout. */
-  OFF(LEDPriority.TEST, LEDEffect.OFF);
+  OFF(Priority.TEST, LEDEffect.OFF);
 
-  final LEDPriority priority;
+  /**
+   * Which LED indication wins when several are requested at once: a higher level (later in
+   * this list) always overrides a lower one. Within one level, the state listed later in
+   * LEDState wins.
+   */
+  public enum Priority {
+    /** Nothing else asked: the default color. */
+    DEFAULT,
+    /** Robot mode: disabled, autonomous, teleop, test. */
+    MODE,
+    /** A mechanism is doing something: trap door, agitating, swerve lock, tuning. */
+    MECHANISM,
+    /** Auto aim: aiming, on target. */
+    ALIGNMENT,
+    /** Something the driver should notice: blocked turn, low battery. */
+    WARNING,
+    /** Dashboard LED tests (LEDs tab in Elastic). */
+    TEST,
+    /** Faults: brownout, gyro disconnected. Always shown. */
+    FAULT
+  }
+
+  final Priority priority;
   /** null: the subsystem supplies the pattern (dashboard test). */
   final LEDEffect pattern;
 
-  LEDState(LEDPriority priority, LEDEffect pattern) {
+  LEDState(Priority priority, LEDEffect pattern) {
     this.priority = priority;
     this.pattern = pattern;
-  }
-
-  public LEDEffect pattern() {
-    return pattern;
   }
 }

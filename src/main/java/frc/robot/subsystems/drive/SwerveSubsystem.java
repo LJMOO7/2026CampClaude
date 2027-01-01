@@ -13,6 +13,7 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
+import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.pathing.PathLimits;
@@ -41,11 +42,9 @@ public class SwerveSubsystem {
   private final DriveSpeeds speeds;
   private final DriveSimulation simulation;
   private final DriveBrake brake;
-  private final DrivePaths paths;
   private final BLinePaths blinePaths;
   private final DriveControl control;
   private final DriveAlignment alignment;
-  private final TestActions testActions;
   /**
    * Enable vision odometry updates while driving.
    */
@@ -64,7 +63,7 @@ public class SwerveSubsystem {
     setSimGyroModel(SIM_GYRO_DRIFT_DEG_PER_30S, SIM_GYRO_RATE_NOISE);
     swerveDrive.setModuleEncoderAutoSynchronize(false, 1);
     if (visionDriveTest) {
-      setupPhotonVision();
+      vision = new Vision();
       swerveDrive.stopOdometryThread();
     }
   }
@@ -94,11 +93,9 @@ public class SwerveSubsystem {
     simulation = new DriveSimulation(this);
     odometry = new DriveOdometry(swerveDrive, simulation);
     brake = new DriveBrake(swerveDrive);
-    paths = new DrivePaths(this);
     control = new DriveControl(this);
     alignment = new DriveAlignment(this);
-    testActions = new TestActions(this);
-    blinePaths = new BLinePaths(this, paths);
+    blinePaths = new BLinePaths(this);
   }
 
   public DriveControl control() {
@@ -151,10 +148,6 @@ public class SwerveSubsystem {
     return odometry.isPhysicsSimulation();
   }
 
-  public void setupPhotonVision() {
-    vision = new Vision();
-  }
-
   /** Once per loop, first: reads the sensors, updates the pose and publishes both. */
   public void periodic() {
     odometry.periodic(visionDriveTest ? vision : null);
@@ -192,12 +185,11 @@ public class SwerveSubsystem {
     return blinePaths.isFollowingAuto();
   }
 
+  /** The most the drivetrain can do, for planning trips. */
   public PathLimits startConstraints() {
-    return paths.startConstraints();
-  }
-
-  public TestActions testActions() {
-    return testActions;
+    return new PathLimits(
+        swerveDrive.getMaximumChassisVelocity(), 5.0,
+        swerveDrive.getMaximumChassisAngularVelocity(), Units.degreesToRadians(720));
   }
 
   public void driveFieldOriented(ChassisSpeeds velocity) {

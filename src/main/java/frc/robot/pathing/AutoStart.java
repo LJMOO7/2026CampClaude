@@ -179,7 +179,7 @@ public final class AutoStart {
 
   /** The shortest clear way between two points, or null. Either end may sit in a tight spot. */
   private static List<Translation2d> shortestLeg(AutoRoute grid, Translation2d from, Translation2d point) {
-    if ((grid.isClear(from, point) || RouteGeometry.clearBetweenEnds(grid, from, point, 0.8))
+    if ((grid.isClear(from, point) || RouteGeometry.clearBetweenEnds(grid, from, point))
         && !RouteGeometry.overOtherBump(from, point)) {
       return List.of(from, point);
     }
@@ -206,12 +206,12 @@ public final class AutoStart {
         var lead = point.plus(new Translation2d(dist, Rotation2d.fromDegrees(deg)));
         if (lead.getX() < 0 || lead.getY() < 0 || lead.getX() > Constants.Field.LENGTH || lead.getY() > Constants.Field.WIDTH
             || !grid.isFree(lead.getX(), lead.getY())
-            || !(grid.isClear(lead, point) || RouteGeometry.clearBetweenEnds(grid, lead, point, 0))
+            || !(grid.isClear(lead, point) || RouteGeometry.clearBetweenEnds(grid, lead, point))
             || RouteGeometry.overOtherBump(lead, point)) {
           continue;
         }
         for (int i = 0; i < base.size() - 1; i++) {
-          if (grid.isClear(base.get(i), lead) || (i == 0 && RouteGeometry.clearBetweenEnds(grid, base.get(i), lead, 0))) {
+          if (grid.isClear(base.get(i), lead) || (i == 0 && RouteGeometry.clearBetweenEnds(grid, base.get(i), lead))) {
             List<Translation2d> way = new ArrayList<>(base.subList(0, i + 1));
             way.add(lead);
             way.add(point);

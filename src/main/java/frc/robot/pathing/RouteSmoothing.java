@@ -206,7 +206,7 @@ final class RouteSmoothing {
     while (i < route.size() - 1) {
       int j = route.size() - 1;
       while (j > i + 1 && !grid.isClear(route.get(i), route.get(j))
-          && !(tightEnds && RouteGeometry.clearBetweenEnds(grid, route.get(i), route.get(j), 0))) {
+          && !(tightEnds && RouteGeometry.clearBetweenEnds(grid, route.get(i), route.get(j)))) {
         j--;
       }
       out.add(route.get(j));

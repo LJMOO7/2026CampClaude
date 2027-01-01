@@ -6,7 +6,6 @@ package frc.robot;
 
 import static frc.robot.util.Dashboard.round;
 
-import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
@@ -312,8 +311,7 @@ final class Autonomous {
 
   /** Degrees (0 to 180) between the two headings. */
   static double offsetDegrees(Pose2d current, Pose2d start) {
-    return Math.abs(MathUtil.inputModulus(
-        current.getRotation().minus(start.getRotation()).getDegrees(), -180, 180));
+    return Math.abs(current.getRotation().minus(start.getRotation()).getDegrees());
   }
 
   /**
